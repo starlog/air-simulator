@@ -1,0 +1,20 @@
+{
+  "name": "@airsim/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./config-schema": "./src/config-schema.js",
+    "./opkey": "./src/opkey.js",
+    "./semver": "./src/semver.js",
+    "./overlay": "./src/overlay.js",
+    "./events": "./src/events.js",
+    "./plan": "./src/plan.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "semver": "^7.8.5",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "@airsim/proxy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./config": "./src/config.js",
+    "./netif": "./src/netif.js",
+    "./plan-client": "./src/plan-client.js",
+    "./ingest-client": "./src/ingest-client.js",
+    "./metrics": "./src/metrics.js",
+    "./control": "./src/control.js",
+    "./matcher": "./src/matcher.js",
+    "./synth": "./src/synth.js",
+    "./validate": "./src/validate.js",
+    "./capture": "./src/capture.js",
+    "./ingress": "./src/ingress.js",
+    "./egress": "./src/egress.js",
+    "./tcp": "./src/tcp.js",
+    "./probe": "./src/probe.js",
+    "./driver": "./src/driver.js",
+    "./main": "./src/main.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "start": "node src/main.js"
+  },
+  "dependencies": {
+    "@airsim/shared": "*",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1"
+  }
+}

@@ -1,0 +1,119 @@
+:root {
+  --bg: #ffffff;
+  --bg-elevated: #f6f7f9;
+  --fg: #1d2129;
+  --fg-muted: #5c6370;
+  --border: #dde1e6;
+  --accent: #2f6feb;
+  --accent-fg: #ffffff;
+  --ok: #1f883d;
+  --warn: #b7791f;
+  --error: #cf222e;
+  --decision-bypass: #1f883d;
+  --decision-simulate: #8250df;
+  --decision-reject: #cf222e;
+  --decision-adapt: #b7791f;
+  --decision-passthrough: #6e7781;
+  --radius: 6px;
+  --font: system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --bg-elevated: #181b21;
+    --fg: #e6e8eb;
+    --fg-muted: #9aa1ab;
+    --border: #2c313a;
+    --accent: #4c8dff;
+    --accent-fg: #0f1115;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --error: #f85149;
+    --decision-bypass: #3fb950;
+    --decision-simulate: #a371f7;
+    --decision-reject: #f85149;
+    --decision-adapt: #d29922;
+    --decision-passthrough: #8b949e;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.app-header .brand {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.app-header nav {
+  display: flex;
+  gap: 12px;
+  flex: 1;
+}
+
+.lang-toggle {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--fg);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.app-main {
+  flex: 1;
+  padding: 20px;
+}
+
+.page-title {
+  margin: 0 0 16px;
+  font-size: 20px;
+}
+
+.empty {
+  color: var(--fg-muted);
+}

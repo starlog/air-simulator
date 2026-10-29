@@ -1,0 +1,26 @@
+{
+  "name": "air-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AIR Simulator: runs module containers behind enforced proxies and simulates new protocol operations",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "postinstall": "node scripts/link-designer.mjs",
+    "test": "node --test \"packages/*/test/**/*.test.js\"",
+    "test:e2e": "AIRSIM_E2E=1 AIRSIM_DOCKER_TESTS=1 node --test --test-concurrency=1 \"packages/*/test/e2e/*.test.js\"",
+    "build:client": "vite build --config packages/protocol-server/client/vite.config.js",
+    "build:proxy": "node packages/proxy/build.mjs && docker build -t aircode/air-proxy:0.1.0 packages/proxy",
+    "start": "node packages/protocol-server/server/index.js"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.1.2",
+    "esbuild": "^0.28.2",
+    "vite": "^8.3.5"
+  }
+}

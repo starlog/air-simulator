@@ -1,0 +1,19 @@
+{
+  "name": "@airsim/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "airsim": "./bin/airsim.js"
+  },
+  "exports": {
+    "./args": "./src/args.js",
+    "./api": "./src/api.js",
+    "./load-config": "./src/load-config.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@airsim/shared": "*",
+    "yaml": "^2.9.1"
+  }
+}

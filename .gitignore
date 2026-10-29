@@ -1,9 +1,9 @@
 node_modules/
 dist/
-.env
-.env.*
-.DS_Store
 .ralph-worktrees/
 .ralph-logs/
-coverage/
+packages/proxy/dist/
+examples/**/dist/
+.env
+.DS_Store
 *.log
