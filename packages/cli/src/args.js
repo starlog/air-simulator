@@ -19,6 +19,13 @@ const OPTIONS = {
   select: { type: 'string' },
   'include-unsafe': { type: 'boolean' },
   all: { type: 'boolean' },
+  ttl: { type: 'string' },
+  pin: { type: 'boolean' },
+  baseline: { type: 'string' },
+  note: { type: 'string' },
+  force: { type: 'boolean' },
+  token: { type: 'string' },
+  owners: { type: 'string' },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };

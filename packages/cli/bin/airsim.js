@@ -7,7 +7,7 @@ import { parseArgs } from '../src/args.js';
 import { createApi, ApiError } from '../src/api.js';
 import { loadConfigFile } from '../src/load-config.js';
 
-export const COMMANDS = ['validate', 'plan', 'up', 'down', 'status', 'logs', 'prune', 'restart', 'conform', 'export'];
+export const COMMANDS = ['validate', 'plan', 'up', 'down', 'status', 'logs', 'prune', 'restart', 'conform', 'export', 'login', 'image', 'baseline', 'extend'];
 
 export const USAGE = `사용법: airsim <명령> [옵션]
 
@@ -22,6 +22,10 @@ export const USAGE = `사용법: airsim <명령> [옵션]
   restart <service>     Run의 서비스 재시작
   conform [runId]       적합성 테스트 실행
   export [runId]        이벤트/리포트 내보내기 (-o <파일>)
+  login                 서버 로그인 (--token <pat>, --server <url>)
+  image <하위명령>      이미지 관리: image push|ls|rm|adopt|owners
+  baseline <하위명령>   베이스라인 관리: baseline ls|get|push
+  extend <runId>        Run 수명 연장 (--ttl 2h)
 
 공통 옵션:
   --set k=v             설정 변수 (반복 가능)
@@ -29,16 +33,25 @@ export const USAGE = `사용법: airsim <명령> [옵션]
   --virtual svc         서비스를 가상(simulate)으로 실행 (반복 가능)
   --only a,b            지정한 서비스만 실행
   --declare svc:+sel    호환성 선언 추가/제거 (svc:-sel)
+  --baseline <name[@rev]>  up: 베이스라인으로 Run 시작 (--set K=V, --pin 과 함께 사용)
+  --pin                 베이스라인 기록 이미지 ID 고정
+  --ttl <기간>          extend: 연장할 기간 (예: 2h)
+  --note <문구>         baseline push: 리비전 메모
+  --force               확인 없이 강제 실행
+  --token <pat>         개인 API 토큰
+  --owners <a,b>        image owners: 소유자 이메일 목록
   --server <url>        Protocol Server URL (기본 http://localhost:4300)
   --json                JSON 출력
   -h, --help            도움말
 
-종료 코드: 0 성공, 2 설정 오류, 3 준비 실패, 4 시작 실패, 5 서버 연결 불가
+종료 코드: 0 성공, 2 설정 오류, 3 준비 실패, 4 시작 실패, 5 서버 연결 불가, 6 인증/권한 오류, 7 쿼터/용량 초과
 `;
 
 /** Maps an ApiError code to a CLI exit code. */
 export function exitCodeFor(err) {
   const code = err?.code || '';
+  if (err?.status === 401 || err?.status === 403 || code === 'unauthenticated' || code === 'forbidden' || code === 'csrf') return 6;
+  if (code === 'quota-exceeded' || code === 'capacity-exceeded') return 7;
   if (code === 'server-unreachable') return 5;
   if (code === 'config-invalid') return 2;
   if (code === 'images-missing' || code.startsWith('metadata-') || code.startsWith('supported-version-')) return 3;
