@@ -1,6 +1,7 @@
 // Ingest pipeline: proxy tokens, auth, events, heartbeat deltas, plans and the control channel.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HttpError } from '../errors.js';
+import { createMetaVerifier } from '../runs/meta-verify.js';
 
 const FINISHED = new Set(['stopped', 'failed']);
 const ACK_TIMEOUT_MS = 10000;
@@ -383,13 +384,36 @@ export function createIngest(ctx) {
     return { ok: true, deltas: docs.length };
   }
 
+  // Runtime metadata verification (FR-2.3). ctx.ingest is resolved at call time; until it is assigned
+  // the verifier falls back to this module's own control channel.
+  let verifier = null;
+  const metaVerifier = () => {
+    if (!verifier) verifier = createMetaVerifier(Object.assign(Object.create(ctx), { localControl: control }));
+    return verifier;
+  };
+
+  /**
+   * Stores the proxy's metadata endpoint result ({ ok, status?, metadata?, error?, attempts }) and
+   * verifies it against the prepared metadata (mismatch -> recompile or fail, see runs/meta-verify.js).
+   */
   async function storeProbeMeta(proxy, body = {}) {
+    const metadata = body?.ok ? body.metadata ?? null : null;
     await store.services.upsert(proxy.runId, proxy.serviceId, {
-      runtimeMetadata: body.ok ? body.metadata ?? null : null,
-      runtimeMetadataError: body.ok ? null : body.error ?? 'probe failed',
+      runtimeMetadata: metadata,
+      runtimeMetadataError: body?.ok ? null : body?.error ?? 'probe failed',
       runtimeMetadataAt: new Date(),
     });
-    return { ok: true };
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return { ok: true };
+    try {
+      const r = await metaVerifier().verify(proxy.runId, proxy.serviceId, metadata);
+      return {
+        ok: true,
+        verification: { action: r?.action ?? 'none', ...(r?.revision !== undefined && { revision: r.revision }) },
+      };
+    } catch (err) {
+      ctx.log?.warn?.({ err: err?.message, runId: proxy.runId, serviceId: proxy.serviceId }, 'metadata verification failed');
+      return { ok: true, verification: { action: 'error', error: err?.message ?? String(err) } };
+    }
   }
 
   return {

@@ -44,9 +44,13 @@ function tcpConnect(host, port, timeoutMs) {
 }
 
 /**
- * Target health prober and metadata probe.
- * @param {object} deps { plan, capture, ingest, targetHost, postMeta, metaRetries, metaDelayMs }.
- * @returns {object} { start(), stop(), current(), status(), probeMeta() }
+ * Target health prober and metadata probe (FR-2.3).
+ *
+ * When the Target becomes healthy (starting -> healthy, unhealthy -> healthy, or healthy again after
+ * failed probes, i.e. a Target restart) and plan.system.metaEndpoint is set, probeMeta() runs
+ * automatically. probeMeta() posts { ok, status?, metadata?, error?, attempts } through postMeta.
+ * @param {object} deps { plan, capture, ingest, targetHost, postMeta, metaRetries, metaDelayMs, autoMeta = true }.
+ * @returns {object} { start(), stop(), current(), status(), tick(), probeMeta(), metaIdle() }
  */
 export function createProber(deps = {}) {
   const targetHost = deps.targetHost || deps.cfg?.targetHost || 'target';
@@ -61,6 +65,8 @@ export function createProber(deps = {}) {
   let timer = null;
   let stopped = true;
   let running = false;
+  let metaInFlight = null;
+  const autoMeta = deps.autoMeta !== false;
 
   function emitSystem(path, res, method = 'GET') {
     const capture = getCapture();
@@ -112,8 +118,11 @@ export function createProber(deps = {}) {
       if (!r || stopped) return;
       const retries = Number.isInteger(health.retries) && health.retries > 0 ? health.retries : 3;
       if (r.ok) {
+        // Became healthy (first time, after unhealthy, or after failed probes = Target restart).
+        const recovered = state.status !== 'healthy' || failures > 0;
         failures = 0;
         state = { status: 'healthy', detail: r.detail, lastCheckedAt: new Date().toISOString() };
+        if (recovered) autoProbeMeta();
       } else {
         failures += 1;
         const status = failures >= retries ? 'unhealthy' : state.status;
@@ -122,6 +131,17 @@ export function createProber(deps = {}) {
     } finally {
       running = false;
     }
+  }
+
+  function autoProbeMeta() {
+    if (!autoMeta || metaInFlight || stopped) return;
+    if (!getPlan()?.system?.metaEndpoint) return;
+    metaInFlight = prober
+      .probeMeta()
+      .catch(() => null)
+      .finally(() => {
+        metaInFlight = null;
+      });
   }
 
   function schedule() {
@@ -154,6 +174,10 @@ export function createProber(deps = {}) {
     },
     /** Runs one probe cycle immediately (also used by tests). */
     tick,
+    /** Resolves when no automatic metadata probe is running. */
+    metaIdle() {
+      return metaInFlight ? metaInFlight.then(() => undefined) : Promise.resolve();
+    },
     async probeMeta() {
       const plan = getPlan();
       const ep = plan?.system?.metaEndpoint;
@@ -170,13 +194,21 @@ export function createProber(deps = {}) {
         emitSystem(path, r);
         if (!r.error && r.status >= 200 && r.status < 300) {
           try {
-            result = { ok: true, status: r.status, meta: JSON.parse(r.body), attempts: i + 1 };
+            const metadata = JSON.parse(r.body);
+            result = { ok: true, status: r.status, metadata, attempts: i + 1 };
+            // Deprecated in-process alias (pre-M2 name); non-enumerable so it is never sent on the wire.
+            Object.defineProperty(result, 'meta', { value: metadata, enumerable: false });
             break;
           } catch (err) {
-            result = { ok: false, error: `invalid JSON: ${err.message}`, attempts: i + 1 };
+            result = { ok: false, status: r.status, error: `invalid JSON: ${err.message}`, attempts: i + 1 };
           }
         } else {
-          result = { ok: false, error: r.error ? String(r.error.message) : `HTTP ${r.status}`, attempts: i + 1 };
+          result = {
+            ok: false,
+            ...(r.error ? {} : { status: r.status }),
+            error: r.error ? String(r.error.message) : `HTTP ${r.status}`,
+            attempts: i + 1,
+          };
         }
         if (i < attempts - 1) await sleepMs(delay);
       }
