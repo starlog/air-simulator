@@ -14,6 +14,7 @@ import { createMetricsRouter } from './routes/metrics.js';
 import { createConformanceRouter } from './routes/conformance.js';
 import { createStreamRouter } from './routes/stream.js';
 import { createIngestRouter } from './routes/ingest.js';
+import { createAdminRouter } from './routes/admin.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CLIENT_DIST = path.resolve(here, '..', 'client', 'dist');
@@ -37,6 +38,7 @@ export function createAdminApp(ctx = {}) {
   app.use('/api/sim/runs', createConformanceRouter(ctx));
   app.use('/api/sim/runs', createStreamRouter(ctx));
   app.use('/api/sim/runs', createRunsRouter(ctx));
+  app.use('/api/sim', createAdminRouter(ctx));
 
   app.use('/api', (req, res, next) => {
     next(new HttpError(404, 'not_found', `no such endpoint: ${req.method} ${req.originalUrl}`));
