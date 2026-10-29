@@ -50,6 +50,9 @@ export async function request(method, path, { query, body, signal } = {}) {
       data = { error: text };
     }
   }
+  if (res.status === 401 && typeof window !== 'undefined' && !String(window.location.hash).startsWith('#/login')) {
+    window.location.hash = '#/login';
+  }
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }

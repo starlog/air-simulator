@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
-import { t, setLanguage, useLang } from './i18n.js';
-import { getJSON } from './api.js';
+import { t, setLanguage, useLang, getLanguage } from './i18n.js';
+import { getJSON, postJSON } from './api.js';
+import { Pill } from './components/ui.jsx';
+import LoginPage from './pages/LoginPage.jsx';
+import MePage from './pages/MePage.jsx';
+import ImagesPage from './pages/ImagesPage.jsx';
+import BaselinesPage from './pages/BaselinesPage.jsx';
+import AdminPage from './pages/AdminPage.jsx';
 import RunsPage from './pages/RunsPage.jsx';
 import RunDashboardPage from './pages/RunDashboardPage.jsx';
 import ServicePage from './pages/ServicePage.jsx';
@@ -16,6 +22,13 @@ export function parseRoute(hash) {
   const raw = String(hash || '').replace(/^#/, '');
   const [pathPart] = raw.split('?');
   const parts = pathPart.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+  if (parts[0] === 'login') return { name: 'login', params: {} };
+  if (parts[0] === 'me') return { name: 'me', params: {} };
+  if (parts[0] === 'images') return { name: 'images', params: {} };
+  if (parts[0] === 'admin') return { name: 'admin', params: {} };
+  if (parts[0] === 'baselines') {
+    return parts[1] ? { name: 'baseline', params: { name: parts.slice(1).join('/') } } : { name: 'baselines', params: {} };
+  }
   if (parts[0] !== 'runs') return { name: 'runs', params: {} };
   if (parts.length === 1) return { name: 'runs', params: {} };
   const runId = parts[1];
@@ -58,10 +71,43 @@ function useHealth() {
   return state;
 }
 
+const NAV = {
+  ko: { images: '이미지', baselines: 'Baseline', admin: '관리', logout: '로그아웃' },
+  en: { images: 'Images', baselines: 'Baselines', admin: 'Admin', logout: 'Log out' },
+};
+
+function useMe(routeName) {
+  const [me, setMe] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    getJSON('/me')
+      .then((m) => alive && setMe(m))
+      .catch(() => alive && setMe(null));
+    return () => {
+      alive = false;
+    };
+  }, [routeName === 'login']);
+  return [me, setMe];
+}
+
 export default function App() {
   const route = useHashRoute();
   const lang = useLang();
   const health = useHealth();
+  const [me, setMe] = useMe(route.name);
+  const L = NAV[getLanguage()] || NAV.ko;
+  const authMode = me?.server?.authMode;
+  const isAdmin = me?.user?.role === 'admin';
+
+  const logout = async () => {
+    try {
+      await postJSON('/auth/logout');
+    } catch {
+      // ignore: leave to login page anyway
+    }
+    setMe(null);
+    window.location.hash = '#/login';
+  };
 
   const toggleLanguage = () => setLanguage(lang === 'ko' ? 'en' : 'ko');
 
@@ -79,6 +125,22 @@ export default function App() {
     case 'conformance':
       page = <ConformancePage runId={route.params.runId} reportId={route.params.reportId} />;
       break;
+    case 'login':
+      page = <LoginPage />;
+      break;
+    case 'me':
+      page = <MePage />;
+      break;
+    case 'images':
+      page = <ImagesPage />;
+      break;
+    case 'baselines':
+    case 'baseline':
+      page = <BaselinesPage name={route.params.name} />;
+      break;
+    case 'admin':
+      page = <AdminPage />;
+      break;
     case 'notFound':
       page = <p className="empty">{t('common.notFound')}</p>;
       break;
@@ -92,7 +154,18 @@ export default function App() {
         <a className="brand" href="#/runs">{t('app.title')}</a>
         <nav>
           <a href="#/runs">{t('nav.runs')}</a>
+          <a href="#/images">{L.images}</a>
+          <a href="#/baselines">{L.baselines}</a>
+          {isAdmin && <a href="#/admin">{L.admin}</a>}
         </nav>
+        {me?.user && (
+          <a className="app-user" href="#/me" title={me.user.name}>
+            {me.user.email} <Pill value={me.user.role}>{me.user.role}</Pill>
+          </a>
+        )}
+        {me && authMode === 'google' && (
+          <button type="button" className="lang-toggle" onClick={logout}>{L.logout}</button>
+        )}
         <span className={`health health-${health}`} title={t(`health.${health}`)}>
           <span className="dot" />
           {t(`health.${health}`)}
