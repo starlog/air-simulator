@@ -70,7 +70,7 @@ async function protocolIdOf(catalog, protocol) {
 }
 
 /** Builds the compiler declaration from the resolver's `declared` block. */
-async function buildDeclaration(catalog, protocolId, declared, warn) {
+export async function buildDeclaration(catalog, protocolId, declared, warn) {
   if (!declared) return undefined;
   const hasExtra = nonEmpty(declared.extraFeatures);
   const hasPending = nonEmpty(declared.pendingFeatures);

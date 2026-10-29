@@ -8,11 +8,9 @@
 import { normalizeVersion } from '@airsim/shared/semver';
 import { readImageMetadata, resolveSupportedVersion } from '../metadata/index.js';
 import { compilePlan } from '../compiler/index.js';
-import { compatRules, isPassthrough } from './prepare.js';
+import { buildDeclaration, compatRules, isPassthrough } from './prepare.js';
 
 const lower = (s) => String(s ?? '').toLowerCase();
-const nonEmpty = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '');
-const asList = (v) => (Array.isArray(v) ? v : nonEmpty(v) ? [v] : []);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const FINISHED = new Set(['stopped', 'stopping', 'failed']);
 
@@ -83,31 +81,6 @@ function endpointMetadata(prepared, runtime) {
     sources: { serverName: 'endpoint', releaseVersion: 'endpoint', protocols: m.protocols.length ? 'endpoint' : null },
     unverified: false,
   };
-}
-
-/** Compiler declaration from the resolver's `declared` block (same rules as prepareRun). */
-async function declarationOf(catalog, protocolId, declared, warn) {
-  if (!declared) return undefined;
-  const hasExtra = nonEmpty(declared.extraFeatures);
-  const hasPending = nonEmpty(declared.pendingFeatures);
-  if (!hasExtra && !hasPending) return undefined;
-  const decl = {
-    kind: hasExtra ? 'extra' : 'pending',
-    selectors: asList(hasExtra ? declared.extraFeatures : declared.pendingFeatures),
-    source: declared.source || 'config',
-    ...(declared.declaredBasePath !== undefined && declared.declaredBasePath !== null && { declaredBasePath: declared.declaredBasePath }),
-  };
-  if (hasExtra) {
-    decl.featuresVersion = declared.featuresVersion;
-    if (declared.featuresVersion) {
-      try {
-        decl.featuresSnapshot = await catalog.getVersion(protocolId, declared.featuresVersion);
-      } catch (err) {
-        warn({ code: 'features-version-unavailable', message: `featuresVersion ${declared.featuresVersion} could not be loaded: ${err.message}` });
-      }
-    }
-  }
-  return decl;
 }
 
 /**
@@ -185,7 +158,7 @@ export function createMetaVerifier(ctx) {
         T = await catalog.getVersion(protocolId, record.targetVersion);
         targetSpecified = true;
       }
-      const declared = await declarationOf(catalog, protocolId, resolved.declared, pWarn);
+      const declared = await buildDeclaration(catalog, protocolId, resolved.declared, pWarn);
       compilerServes.push({
         protocolId,
         name: record.name,
@@ -212,9 +185,11 @@ export function createMetaVerifier(ctx) {
       });
     }
 
+    const services = run.config?.services || [];
     const plan = await compilePlan({
       runId: run._id ?? service.runId,
       serviceId: service.serviceId,
+      serviceIndex: Math.max(0, services.indexOf(svcCfg)),
       revision,
       ...(prevPlan?.designerVersion ? { designerVersion: prevPlan.designerVersion } : {}),
       simulation: svcCfg.simulation || {},
@@ -281,7 +256,20 @@ export function createMetaVerifier(ctx) {
     }
 
     const revision = prevRevision + 1;
-    const { plan, serveRecords } = await recompile({ run, svcCfg, service, prevPlan, metadata, revision, fields });
+    let compiled;
+    try {
+      compiled = await recompile({ run, svcCfg, service, prevPlan, metadata, revision, fields });
+    } catch (err) {
+      // The runtime S can invalidate the config (e.g. a trigger on a message that is no longer added): keep the
+      // current plan, record why and tell the GUI instead of failing the probe report.
+      const error = { code: err.code || 'recompile-failed', message: err.message, ...(err.details ? { details: err.details } : {}) };
+      const metadataMismatch = { fields, action: 'recompile-failed', planRevision: prevRevision, error };
+      await store.services.upsert(runId, serviceId, { metadataMismatch });
+      publish(runId, 'alert', { kind: 'metadata-mismatch', serviceId, fields, action: 'recompile-failed', error });
+      log.warn?.({ runId, serviceId, fields, err: err.message }, 'metadata mismatch: plan recompile failed');
+      return { action: 'recompile-failed', fields, error };
+    }
+    const { plan, serveRecords } = compiled;
     await store.plans.save(plan);
     const metadataMismatch = { fields, action: 'recompiled', planRevision: revision };
     await store.services.upsert(runId, serviceId, {

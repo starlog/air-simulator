@@ -254,6 +254,26 @@ test('strictMetadata: mismatch marks the service failed (metadata-mismatch), no 
   assert.equal(published.some((p) => p.type === 'plan.updated'), false);
 });
 
+test('recompile failure (runtime S below every released version) keeps the plan and reports recompile-failed', async () => {
+  const runId = 'run-recompile-fail';
+  await seedRun(runId);
+  const body = await proberBody(runtimeDoc('0.0.1'));
+  published.length = 0;
+  sent.length = 0;
+  const res = await ctx.ingest.storeProbeMeta({ runId, serviceId: 'store' }, body);
+  assert.equal(res.ok, true);
+  assert.equal(res.verification.action, 'recompile-failed');
+  assert.equal((await store.plans.latest(runId, 'store')).revision, 1);
+  assert.equal(sent.length, 0);
+  const svc = await store.services.get(runId, 'store');
+  assert.equal(svc.metadataMismatch.action, 'recompile-failed');
+  assert.equal(svc.metadataMismatch.planRevision, 1);
+  assert.ok(svc.metadataMismatch.error.message);
+  const alert = published.find((p) => p.type === 'alert');
+  assert.equal(alert?.data.action, 'recompile-failed');
+  assert.equal(published.some((p) => p.type === 'plan.updated'), false);
+});
+
 test('identical runtime metadata -> nothing changes', async () => {
   const runId = 'run-same';
   await seedRun(runId);
