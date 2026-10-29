@@ -240,6 +240,10 @@ const topSchema = strictObj({
     cleanupOnFailure: z.boolean().optional(),
     keepContainers: z.boolean().optional(),
     allowUnsafe: z.boolean().optional(),
+    ttl: duration
+      .refine((ms) => ms <= 24 * 3600000, { message: 'ttl must be at most 24h' })
+      .optional(),
+    idleTimeout: duration.optional(),
   }).optional(),
   defaults: strictObj(tunables).optional(),
   services: z.array(serviceSchema).optional(),
@@ -286,6 +290,8 @@ export const BUILTIN_DEFAULTS = deepFreeze({
     cleanupOnFailure: true,
     keepContainers: false,
     allowUnsafe: false,
+    ttl: 8 * 3600000,
+    idleTimeout: 2 * 3600000,
   },
   conformance: { timeout: 10000 },
 });
