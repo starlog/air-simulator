@@ -90,8 +90,11 @@ t('masking: Authorization is stored masked in egress and ingress, trace filter r
       || e.request?.headers?.Authorization === 'Bearer ****abcd');
   }, 60000, 'masked egress event');
   assert.ok(egress.traceId);
+  // Since M3 the web-client fixture forwards the inbound x-air-trace-id, so the trace also holds the host ->
+  // store-web ingress event of /call; the store-web -> store-api hop is its egress + ingress pair.
   const events = await waitFor(async () => {
-    const items = await listAll(runId, { trace: egress.traceId });
+    const items = (await listAll(runId, { trace: egress.traceId }))
+      .filter((e) => (e.direction === 'egress' && e.serviceId === 'store-web') || (e.direction === 'ingress' && e.serviceId === 'store-api'));
     return items.length >= 2 ? items : null;
   }, 60000, 'trace events');
   assert.equal(events.length, 2, JSON.stringify(events.map((e) => [e.direction, e.serviceId])));

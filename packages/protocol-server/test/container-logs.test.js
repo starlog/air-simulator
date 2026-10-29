@@ -66,6 +66,19 @@ describe('container logs collector', () => {
     assert.ok(docker.calls.some((c) => c.id === 'T1' && c.opts.since != null), 'later polls pass since');
   });
 
+  test('a removed container (404) is polled once and not warned about again', async () => {
+    const runId = `r${crypto.randomBytes(3).toString('hex')}`;
+    await db.collection('services').insertOne({ _id: `${runId}/x`, runId, serviceId: 'x', status: 'running', docker: { targetId: 'RM' } });
+    const calls = [];
+    const warns = [];
+    const docker = { logs: async (id) => { calls.push(id); throw Object.assign(new Error('no such container'), { statusCode: 404 }); } };
+    const logs = createLogs({ db, docker, config: {}, log: { warn: (...a) => warns.push(a) } });
+    await logs.pollOnce();
+    await logs.pollOnce();
+    assert.equal(calls.filter((c) => c === 'RM').length, 1);
+    assert.equal(warns.length, 0);
+  });
+
   test('tail, since and validation', async () => {
     const runId = `r${crypto.randomBytes(3).toString('hex')}`;
     const t0 = Date.now() - 60000;

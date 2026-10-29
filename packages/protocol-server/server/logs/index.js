@@ -104,6 +104,12 @@ export function createLogs(ctx) {
       try {
         await pollContainer(t);
       } catch (err) {
+        // A removed (404) or dying (409) container has no more logs: stop polling it instead of warning every tick.
+        if (err?.statusCode === 404 || err?.statusCode === 409) {
+          const st = state.get(t.id);
+          if (st) st.done = true;
+          continue;
+        }
         ctx.log?.warn?.({ err: err?.message, containerId: t.id }, 'container log poll failed');
       }
     }
