@@ -233,6 +233,8 @@ export function createImages(ctx) {
     try {
       const received = await receive(stream, file, max);
       if (!received) throw new HttpError(400, 'invalid-archive', 'empty upload: expected a gzip of `docker save`');
+      // Storage quota (§S10): evicts unused images, else 413 storage-quota-exceeded (no-op without the GC service).
+      await ctx.imageGc?.ensureQuota?.(received);
 
       // Pass 1: validate the archive and read its manifest (same code path as the load below).
       let manifest = null;
