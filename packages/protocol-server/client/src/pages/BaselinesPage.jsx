@@ -16,6 +16,8 @@ const L = {
     proceed: 'Run 보기', forbidden: '권한이 없습니다. 이 baseline의 관리자만 저장할 수 있습니다.', saved: '저장됨: 리비전 {r}',
     revision: '리비전', lines: '줄', localRef: '로컬 파일 참조는 baseline에서 사용할 수 없습니다.', previewing: '계획 미리보기',
     op: '서비스', decisions: '오퍼레이션', loading: '불러오는 중…', maintSaved: '관리자 저장됨', author: '작성자',
+    compare: '리비전 비교', compareHide: '비교 닫기', from: '기준 리비전', to: '대상 리비전', unified: '통합', sideBySide: '나란히',
+    noChanges: '두 리비전이 동일합니다.', diffLoading: '비교 중…', added: '추가', removed: '삭제', masked: '비밀 값은 관리자가 아니면 마스킹됩니다.',
   },
   en: {
     title: 'Baselines', create: 'New baseline', name: 'Name', description: 'Description', yaml: 'YAML config', createBtn: 'Create',
@@ -28,6 +30,8 @@ const L = {
     proceed: 'Open Run', forbidden: 'Forbidden. Only maintainers of this baseline can save.', saved: 'Saved: revision {r}',
     revision: 'Revision', lines: 'lines', localRef: 'Local file references are not allowed in baselines.', previewing: 'Plan preview',
     op: 'Service', decisions: 'Operations', loading: 'Loading…', maintSaved: 'Maintainers saved', author: 'Author',
+    compare: 'Compare revisions', compareHide: 'Close compare', from: 'From revision', to: 'To revision', unified: 'Unified', sideBySide: 'Side by side',
+    noChanges: 'The two revisions are identical.', diffLoading: 'Comparing…', added: 'added', removed: 'removed', masked: 'Secret values are masked unless you are a maintainer.',
   },
 };
 
@@ -49,6 +53,15 @@ const CSS = `
 .bl-vrow { display: grid; grid-template-columns: minmax(80px, 160px) 1fr; gap: 8px; align-items: center; }
 .bl-errlist { margin: 0; padding-left: 18px; }
 .bl-link { cursor: pointer; }
+.bl-diff { height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-family: var(--mono); font-size: 12px; }
+.bl-diff-row { position: absolute; left: 0; right: 0; display: grid; line-height: 18px; white-space: pre; }
+.bl-diff-row.uni { grid-template-columns: 20px minmax(0, 1fr); }
+.bl-diff-row.side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.bl-diff-cell { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
+.bl-diff-cell.add { background: color-mix(in srgb, var(--ok) 18%, transparent); }
+.bl-diff-cell.del { background: color-mix(in srgb, var(--error) 18%, transparent); }
+.bl-diff-cell + .bl-diff-cell { border-left: 1px solid var(--line); }
+.bl-sel { max-width: 100%; }
 `;
 
 const VAR_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}/g;
@@ -270,6 +283,136 @@ function RunForm({ detail, l, name }) {
   );
 }
 
+/** Pairs consecutive -/+ runs of a unified line diff into side-by-side rows. */
+export function toSideBySide(lines) {
+  const rows = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].op === ' ') { rows.push({ left: lines[i], right: lines[i] }); i += 1; continue; }
+    const dels = [];
+    const adds = [];
+    while (i < lines.length && lines[i].op !== ' ') { (lines[i].op === '-' ? dels : adds).push(lines[i]); i += 1; }
+    for (let k = 0; k < Math.max(dels.length, adds.length); k += 1) rows.push({ left: dels[k] || null, right: adds[k] || null });
+  }
+  return rows;
+}
+
+const cls = (op) => (op === '+' ? 'add' : op === '-' ? 'del' : '');
+
+function DiffView({ lines, mode, l }) {
+  const parent = useRef(null);
+  const rows = useMemo(() => (mode === 'side' ? toSideBySide(lines) : lines), [lines, mode]);
+  const rv = useVirtualizer({ count: rows.length, getScrollElement: () => parent.current, estimateSize: () => 18, overscan: 20 });
+  return (
+    <div className="bl-diff" ref={parent} data-testid="bl-diff" data-mode={mode}>
+      <div style={{ height: rv.getTotalSize(), position: 'relative' }}>
+        {rv.getVirtualItems().map((vi) => {
+          const row = rows[vi.index];
+          const style = { height: vi.size, transform: `translateY(${vi.start}px)`, top: 0 };
+          if (mode === 'side') {
+            return (
+              <div key={vi.index} className="bl-diff-row side" style={style}>
+                <div className={`bl-diff-cell ${row.left ? cls(row.left.op) : ''}`}>{row.left ? row.left.text : ''}</div>
+                <div className={`bl-diff-cell ${row.right ? cls(row.right.op) : ''}`}>{row.right ? row.right.text : ''}</div>
+              </div>
+            );
+          }
+          return (
+            <div key={vi.index} className="bl-diff-row uni" style={style} data-op={row.op}>
+              <div className={`bl-diff-cell ${cls(row.op)}`} aria-hidden="true">{row.op === ' ' ? '' : row.op}</div>
+              <div className={`bl-diff-cell ${cls(row.op)}`}>{row.text}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function RevisionDiff({ name, l, fallback }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [mode, setMode] = useState('unified');
+  const [diff, setDiff] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const toggle = async () => {
+    if (open) { setOpen(false); return; }
+    setOpen(true);
+    if (items) return;
+    let list;
+    try {
+      const res = await getJSON(`/baselines/${encodeURIComponent(name)}/revisions`);
+      list = Array.isArray(res?.items) ? res.items : [];
+    } catch (e) {
+      setError(e);
+      list = fallback.map((r) => ({ revision: r })).reverse();
+    }
+    setItems(list);
+    if (list.length >= 2) {
+      setFrom(String(list[list.length - 2].revision));
+      setTo(String(list[list.length - 1].revision));
+    }
+  };
+
+  useEffect(() => {
+    if (!open || !from || !to) return undefined;
+    let dead = false;
+    setLoading(true);
+    setError(null);
+    getJSON(`/baselines/${encodeURIComponent(name)}/diff?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)
+      .then((d) => { if (!dead) setDiff(d); })
+      .catch((e) => { if (!dead) { setDiff(null); setError(e); } })
+      .finally(() => { if (!dead) setLoading(false); });
+    return () => { dead = true; };
+  }, [open, name, from, to]);
+
+  const label = (r) => `r${r.revision}${r.note ? ` · ${r.note}` : ''}${r.author ? ` · ${typeof r.author === 'string' ? r.author : r.author.email || ''}` : ''}`;
+  const lines = diff?.lines || [];
+  const changed = lines.some((x) => x.op !== ' ');
+  const stats = { add: lines.filter((x) => x.op === '+').length, del: lines.filter((x) => x.op === '-').length };
+
+  return (
+    <div className="bl-card" data-testid="bl-compare">
+      <div className="bl-row">
+        <h3 style={{ flex: 1 }}>{l.compare}</h3>
+        <button type="button" className="btn btn-sm" onClick={toggle}>{open ? l.compareHide : l.compare}</button>
+      </div>
+      {open && items && (
+        <>
+          <div className="bl-row">
+            <label className="bl-row">{l.from}
+              <select className="input bl-sel" aria-label={l.from} value={from} onChange={(e) => setFrom(e.target.value)}>
+                {items.map((r) => <option key={r.revision} value={String(r.revision)}>{label(r)}</option>)}
+              </select>
+            </label>
+            <label className="bl-row">{l.to}
+              <select className="input bl-sel" aria-label={l.to} value={to} onChange={(e) => setTo(e.target.value)}>
+                {items.map((r) => <option key={r.revision} value={String(r.revision)}>{label(r)}</option>)}
+              </select>
+            </label>
+            <button type="button" className="btn btn-sm" aria-pressed={mode === 'unified'} disabled={mode === 'unified'} onClick={() => setMode('unified')}>{l.unified}</button>
+            <button type="button" className="btn btn-sm" aria-pressed={mode === 'side'} disabled={mode === 'side'} onClick={() => setMode('side')}>{l.sideBySide}</button>
+          </div>
+          {error && <ErrorBanner error={error} />}
+          {loading && <span style={{ color: 'var(--muted)' }}>{l.diffLoading}</span>}
+          {diff && !loading && (
+            <>
+              <div style={{ color: 'var(--muted)', fontSize: 12 }} data-testid="bl-diff-stats">
+                r{diff.from} → r{diff.to} · +{stats.add} {l.added} · -{stats.del} {l.removed} · {l.masked}
+              </div>
+              {changed ? <DiffView lines={lines} mode={mode} l={l} /> : <EmptyState title={l.noChanges} />}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function BaselineDetail({ name, l }) {
   const [detail, setDetail] = useState(null);
   const [revs, setRevs] = useState([]);
@@ -408,6 +551,7 @@ function BaselineDetail({ name, l }) {
           </div>
         </div>
       </div>
+      <RevisionDiff name={name} l={l} fallback={revs} />
       {preview && <PreviewView data={preview} l={l} />}
       <RunForm detail={detail} l={l} name={name} />
     </div>

@@ -1,0 +1,445 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T14:43:31.003Z"
+  },
+  "responses": {
+    "revisions": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl/revisions",
+        "user": "bob"
+      },
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "revision": 1,
+            "note": "first",
+            "author": "alice@example.com",
+            "createdAt": "2026-10-29T14:43:30.937Z"
+          },
+          {
+            "revision": 2,
+            "note": "bump api",
+            "author": "alice@example.com",
+            "createdAt": "2026-10-29T14:43:30.939Z"
+          },
+          {
+            "revision": 3,
+            "note": "add healthcheck",
+            "author": "alice@example.com",
+            "createdAt": "2026-10-29T14:43:30.941Z"
+          }
+        ]
+      }
+    },
+    "diff-maintainer": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl/diff?from=1&to=2",
+        "user": "alice"
+      },
+      "status": 200,
+      "body": {
+        "from": 1,
+        "to": 2,
+        "lines": [
+          {
+            "op": " ",
+            "text": "apiVersion: airsim/v1"
+          },
+          {
+            "op": " ",
+            "text": "name: diff-bl"
+          },
+          {
+            "op": " ",
+            "text": "services:"
+          },
+          {
+            "op": " ",
+            "text": "  - id: api"
+          },
+          {
+            "op": "-",
+            "text": "    image: aircode/api:1.0.0"
+          },
+          {
+            "op": "+",
+            "text": "    image: aircode/api:1.1.0"
+          },
+          {
+            "op": " ",
+            "text": "    env:"
+          },
+          {
+            "op": " ",
+            "text": "      REGION: kr"
+          },
+          {
+            "op": " ",
+            "text": "    secretEnv:"
+          },
+          {
+            "op": "-",
+            "text": "      DB_PASSWORD: pw-one"
+          },
+          {
+            "op": "+",
+            "text": "      DB_PASSWORD: pw-two"
+          },
+          {
+            "op": " ",
+            "text": "    serves:"
+          },
+          {
+            "op": " ",
+            "text": "      - protocol: http"
+          },
+          {
+            "op": " ",
+            "text": "        port: 8080"
+          }
+        ]
+      }
+    },
+    "diff-masked": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl/diff?from=1&to=2",
+        "user": "bob"
+      },
+      "status": 200,
+      "body": {
+        "from": 1,
+        "to": 2,
+        "lines": [
+          {
+            "op": " ",
+            "text": "apiVersion: airsim/v1"
+          },
+          {
+            "op": " ",
+            "text": "name: diff-bl"
+          },
+          {
+            "op": " ",
+            "text": "services:"
+          },
+          {
+            "op": " ",
+            "text": "  - id: api"
+          },
+          {
+            "op": "-",
+            "text": "    image: aircode/api:1.0.0"
+          },
+          {
+            "op": "+",
+            "text": "    image: aircode/api:1.1.0"
+          },
+          {
+            "op": " ",
+            "text": "    env:"
+          },
+          {
+            "op": " ",
+            "text": "      REGION: kr"
+          },
+          {
+            "op": " ",
+            "text": "    secretEnv:"
+          },
+          {
+            "op": " ",
+            "text": "      DB_PASSWORD: \"****\""
+          },
+          {
+            "op": " ",
+            "text": "    serves:"
+          },
+          {
+            "op": " ",
+            "text": "      - protocol: http"
+          },
+          {
+            "op": " ",
+            "text": "        port: 8080"
+          }
+        ]
+      }
+    },
+    "diff-2-3": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl/diff?from=2&to=3",
+        "user": "bob"
+      },
+      "status": 200,
+      "body": {
+        "from": 2,
+        "to": 3,
+        "lines": [
+          {
+            "op": " ",
+            "text": "apiVersion: airsim/v1"
+          },
+          {
+            "op": " ",
+            "text": "name: diff-bl"
+          },
+          {
+            "op": " ",
+            "text": "services:"
+          },
+          {
+            "op": " ",
+            "text": "  - id: api"
+          },
+          {
+            "op": " ",
+            "text": "    image: aircode/api:1.1.0"
+          },
+          {
+            "op": " ",
+            "text": "    env:"
+          },
+          {
+            "op": " ",
+            "text": "      REGION: kr"
+          },
+          {
+            "op": " ",
+            "text": "    secretEnv:"
+          },
+          {
+            "op": " ",
+            "text": "      DB_PASSWORD: \"****\""
+          },
+          {
+            "op": " ",
+            "text": "    serves:"
+          },
+          {
+            "op": " ",
+            "text": "      - protocol: http"
+          },
+          {
+            "op": " ",
+            "text": "        port: 8080"
+          },
+          {
+            "op": "+",
+            "text": "    healthcheck:"
+          },
+          {
+            "op": "+",
+            "text": "      tcp:"
+          },
+          {
+            "op": "+",
+            "text": "        port: 8080"
+          }
+        ]
+      }
+    },
+    "diff-same": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl/diff?from=3&to=3",
+        "user": "bob"
+      },
+      "status": 200,
+      "body": {
+        "from": 3,
+        "to": 3,
+        "lines": [
+          {
+            "op": " ",
+            "text": "apiVersion: airsim/v1"
+          },
+          {
+            "op": " ",
+            "text": "name: diff-bl"
+          },
+          {
+            "op": " ",
+            "text": "services:"
+          },
+          {
+            "op": " ",
+            "text": "  - id: api"
+          },
+          {
+            "op": " ",
+            "text": "    image: aircode/api:1.1.0"
+          },
+          {
+            "op": " ",
+            "text": "    env:"
+          },
+          {
+            "op": " ",
+            "text": "      REGION: kr"
+          },
+          {
+            "op": " ",
+            "text": "    secretEnv:"
+          },
+          {
+            "op": " ",
+            "text": "      DB_PASSWORD: \"****\""
+          },
+          {
+            "op": " ",
+            "text": "    serves:"
+          },
+          {
+            "op": " ",
+            "text": "      - protocol: http"
+          },
+          {
+            "op": " ",
+            "text": "        port: 8080"
+          },
+          {
+            "op": " ",
+            "text": "    healthcheck:"
+          },
+          {
+            "op": " ",
+            "text": "      tcp:"
+          },
+          {
+            "op": " ",
+            "text": "        port: 8080"
+          }
+        ]
+      }
+    },
+    "diff-missing-revision": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl/diff?from=1&to=9",
+        "user": "bob"
+      },
+      "status": 404,
+      "body": {
+        "error": "baseline not found: diff-bl@9",
+        "code": "baseline-not-found"
+      }
+    },
+    "detail-r3": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl",
+        "user": "alice"
+      },
+      "status": 200,
+      "body": {
+        "name": "diff-bl",
+        "description": "",
+        "maintainers": [
+          "alice@example.com"
+        ],
+        "revision": 3,
+        "latestRevision": 3,
+        "config": "apiVersion: airsim/v1\nname: diff-bl\nservices:\n  - id: api\n    image: aircode/api:1.1.0\n    env:\n      REGION: kr\n    secretEnv:\n      DB_PASSWORD: pw-two\n    serves:\n      - protocol: http\n        port: 8080\n    healthcheck:\n      tcp:\n        port: 8080\n",
+        "note": "add healthcheck",
+        "author": "alice@example.com",
+        "createdAt": "2026-10-29T14:43:30.941Z",
+        "imageIds": {}
+      }
+    },
+    "detail-r1": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl@1",
+        "user": "alice"
+      },
+      "status": 200,
+      "body": {
+        "name": "diff-bl",
+        "description": "",
+        "maintainers": [
+          "alice@example.com"
+        ],
+        "revision": 1,
+        "latestRevision": 3,
+        "config": "apiVersion: airsim/v1\nname: diff-bl\nservices:\n  - id: api\n    image: aircode/api:1.0.0\n    env:\n      REGION: kr\n    secretEnv:\n      DB_PASSWORD: pw-one\n    serves:\n      - protocol: http\n        port: 8080\n",
+        "note": "first",
+        "author": "alice@example.com",
+        "createdAt": "2026-10-29T14:43:30.937Z",
+        "imageIds": {}
+      }
+    },
+    "detail-r2": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl@2",
+        "user": "alice"
+      },
+      "status": 200,
+      "body": {
+        "name": "diff-bl",
+        "description": "",
+        "maintainers": [
+          "alice@example.com"
+        ],
+        "revision": 2,
+        "latestRevision": 3,
+        "config": "apiVersion: airsim/v1\nname: diff-bl\nservices:\n  - id: api\n    image: aircode/api:1.1.0\n    env:\n      REGION: kr\n    secretEnv:\n      DB_PASSWORD: pw-two\n    serves:\n      - protocol: http\n        port: 8080\n",
+        "note": "bump api",
+        "author": "alice@example.com",
+        "createdAt": "2026-10-29T14:43:30.939Z",
+        "imageIds": {}
+      }
+    },
+    "detail-r3-masked": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/diff-bl",
+        "user": "bob"
+      },
+      "status": 200,
+      "body": {
+        "name": "diff-bl",
+        "description": "",
+        "maintainers": [
+          "alice@example.com"
+        ],
+        "revision": 3,
+        "latestRevision": 3,
+        "config": "apiVersion: airsim/v1\nname: diff-bl\nservices:\n  - id: api\n    image: aircode/api:1.1.0\n    env:\n      REGION: kr\n    secretEnv:\n      DB_PASSWORD: \"****\"\n    serves:\n      - protocol: http\n        port: 8080\n    healthcheck:\n      tcp:\n        port: 8080\n",
+        "note": "add healthcheck",
+        "author": "alice@example.com",
+        "createdAt": "2026-10-29T14:43:30.941Z",
+        "imageIds": {}
+      }
+    },
+    "me": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/me",
+        "user": "alice"
+      },
+      "status": 200,
+      "body": {
+        "user": {
+          "id": "5431a4bd-25bd-4486-b050-309e7cc69efa",
+          "email": "alice@example.com",
+          "name": "alice",
+          "role": "member"
+        },
+        "quota": {
+          "maxRuns": 2,
+          "activeRuns": 0
+        },
+        "server": {
+          "authMode": "google",
+          "platform": null
+        }
+      }
+    }
+  }
+}
