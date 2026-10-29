@@ -547,22 +547,40 @@ test('ingress: REST traffic is unchanged next to JSON-RPC and WebSocket protocol
   assert.equal(seen.length, before);
 });
 
-test('ingress: WebSocket upgrades on a protocol listener reach the skeleton (raw passthrough)', async () => {
+test('ingress: WebSocket upgrades on a protocol listener reach the WebSocket handler', async () => {
+  // Unknown channel path: unknownPolicy bypass = raw passthrough to the Target.
   const sock = net.connect(splitPort, '127.0.0.1');
   await new Promise((r) => sock.once('connect', r));
-  sock.write('GET /v1/trips/t1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+  sock.write('GET /v1/no-such-channel HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
   let buf = '';
   sock.on('data', (d) => { buf += d.toString(); });
   await waitFor(() => buf.includes('\r\n\r\n'));
   assert.match(buf, /^HTTP\/1\.1 101/);
-  assert.match(buf, /x-air-decision: passthrough/i);
+  assert.match(buf, /x-air-decision: bypass/i);
   sock.write('ping');
   await waitFor(() => buf.includes('echo:ping'));
   sock.destroy();
-  const e = await waitFor(() => ingest.events.find((x) => x.request?.path === '/v1/trips/t1'));
-  assert.equal(e.decision, 'passthrough');
-  assert.equal(e.decisionReason, 'upgrade');
+  const e = await waitFor(() => ingest.events.find((x) => x.request?.path === '/v1/no-such-channel'));
+  assert.equal(e.decision, 'bypass');
+  assert.equal(e.classification, 'unknown');
+  assert.equal(e.decisionReason, 'unknown-operation');
   assert.equal(e.response.status, 101);
+
+  // Known channel: the proxy terminates the connection itself, so an invalid handshake is refused
+  // before any Target connection is made.
+  const n = seen.length;
+  const bad = net.connect(splitPort, '127.0.0.1');
+  await new Promise((r) => bad.once('connect', r));
+  bad.write('GET /v1/trips/t1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+  let out = '';
+  bad.on('data', (d) => { out += d.toString(); });
+  await waitFor(() => out.includes('\r\n\r\n'));
+  bad.destroy();
+  assert.match(out, /^HTTP\/1\.1 400/);
+  assert.equal(seen.length, n);
+  const w = await waitFor(() => ingest.events.find((x) => x.kind === 'ws-connection' && x.request?.path === '/v1/trips/t1'));
+  assert.equal(w.operationKey, '/trips/{tripId}');
+  assert.equal(w.error.code, 'invalid-handshake');
 });
 
 test('ingress: shared base path - the body decides and is forwarded intact', async () => {
