@@ -34,8 +34,9 @@ function latencyOf(event) {
  * - epoch: random UUID generated when the metrics object is created (proxy process start).
  * - record(event): increments the counter keyed by { direction, peer, operationKey, decision, statusClass }
  *   with count, errors, bytesIn, bytesOut, latency bucket counts and violations { request, response }
- *   (number of events with at least one non-skipped violation on that side). Events with system: true
- *   and 'open' phases (counted once on 'closed') are skipped.
+ *   (number of events with at least one non-skipped violation on that side). Events with system: true,
+ *   'open' phases (counted once on 'closed') and 'jsonrpc-batch' envelopes (their elements are
+ *   counted as 'jsonrpc' events) are skipped.
  * - gauge(name, value) / adjust(name, delta): gauges (wsConnections is always present).
  * - snapshot(): { epoch, seq, counters: [{ key, count, errors, bytesIn, bytesOut, latency, violations }], gauges };
  *   seq increases with every snapshot.
@@ -52,6 +53,8 @@ export function createMetrics() {
       if (!event || typeof event !== 'object') return false;
       if (event.system === true) return false;
       if (event.phase === 'open') return false;
+      // Batch envelopes are not counted: their elements are recorded as 'jsonrpc' events.
+      if (event.kind === 'jsonrpc-batch') return false;
       const cls = statusClass(event);
       const key = {
         direction: event.direction ?? null,

@@ -1,4 +1,5 @@
 // Traffic event capture: masking, truncation, trace ids, peers.
+import { isUtf8 } from 'node:buffer';
 import { uuidv7 } from '@airsim/shared/events';
 
 const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
@@ -192,6 +193,43 @@ function causesSummary(causes) {
   return causes.length > REASON_CAUSES ? `${text} (+${causes.length - REASON_CAUSES} more)` : text;
 }
 
+/** Copies a matcher decision (operation, protocol, decision, ...) onto an event. */
+function applyDecision(event, match = {}) {
+  const op = match.operation || {};
+  const proto = match.protocol || {};
+  event.decision = match.decision || event.decision;
+  event.classification = match.classification || event.classification;
+  event.decidedBy = match.decidedBy || event.decidedBy;
+  event.decisionReason = match.reason ?? match.decisionReason ?? causesSummary(op.causes);
+  event.declared = match.declared !== undefined ? !!match.declared : !!match.operation;
+  event.operationKey = match.operationKey ?? op.key ?? event.operationKey;
+  event.routeKey = match.routeKey ?? op.routeKey ?? op.key ?? event.routeKey;
+  event.protocolId = match.protocolId ?? proto.protocolId ?? proto.id ?? event.protocolId;
+  event.protocolType = match.protocolType ?? proto.type ?? proto.protocolType ?? event.protocolType;
+  if (match.system !== undefined) event.system = !!match.system;
+  if (match.rewritePath) {
+    event.rewrite = { from: event.request.path, to: match.rewritePath };
+  }
+  if (match.legacyPath) event.legacyPath = true;
+  if (match.kind) event.kind = match.kind;
+}
+
+/** Waits for an asynchronous validation result (bounded), mapping failures to skipped entries. */
+async function settleValidation(promise) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve('__timeout__'), VALIDATION_WAIT_MS);
+  });
+  try {
+    const r = await Promise.race([promise, timeout]);
+    return r === '__timeout__' ? [{ skipped: true, reason: 'timeout' }] : r;
+  } catch (err) {
+    return [{ skipped: true, reason: 'error', message: String(err && err.message) }];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function isTextual(ct) {
   const c = String(ct || '').toLowerCase();
   return c.startsWith('text/') || c.includes('json') || c.includes('+json');
@@ -300,7 +338,7 @@ export function createCapture(plan, options = {}) {
       system: !!reqInfo.system,
       direction: reqInfo.direction || 'ingress',
       peer: reqInfo.peer || { from: 'unknown', to: serviceId },
-      traceId: traceId(reqInfo.headers),
+      traceId: reqInfo.traceId || traceId(reqInfo.headers),
       spanId: uuidv7(),
       protocolId: null,
       protocolType: null,
@@ -339,23 +377,7 @@ export function createCapture(plan, options = {}) {
       traceId: event.traceId,
       spanId: event.spanId,
       setDecision(match = {}) {
-        const op = match.operation || {};
-        const proto = match.protocol || {};
-        event.decision = match.decision || event.decision;
-        event.classification = match.classification || event.classification;
-        event.decidedBy = match.decidedBy || event.decidedBy;
-        event.decisionReason = match.reason ?? match.decisionReason ?? causesSummary(op.causes);
-        event.declared = match.declared !== undefined ? !!match.declared : !!match.operation;
-        event.operationKey = match.operationKey ?? op.key ?? event.operationKey;
-        event.routeKey = match.routeKey ?? op.routeKey ?? op.key ?? event.routeKey;
-        event.protocolId = match.protocolId ?? proto.protocolId ?? proto.id ?? event.protocolId;
-        event.protocolType = match.protocolType ?? proto.type ?? proto.protocolType ?? event.protocolType;
-        if (match.system !== undefined) event.system = !!match.system;
-        if (match.rewritePath) {
-          event.rewrite = { from: event.request.path, to: match.rewritePath };
-        }
-        if (match.legacyPath) event.legacyPath = true;
-        if (match.kind) event.kind = match.kind;
+        applyDecision(event, match);
       },
       setRequestBody(chunk) {
         accumulate(reqAcc, chunk);
@@ -382,20 +404,7 @@ export function createCapture(plan, options = {}) {
         else validation = v;
       },
       async finish() {
-        if (validationPromise) {
-          let timer;
-          const timeout = new Promise((resolve) => {
-            timer = setTimeout(() => resolve('__timeout__'), VALIDATION_WAIT_MS);
-          });
-          try {
-            const r = await Promise.race([validationPromise, timeout]);
-            validation = r === '__timeout__' ? [{ skipped: true, reason: 'timeout' }] : r;
-          } catch (err) {
-            validation = [{ skipped: true, reason: 'error', message: String(err && err.message) }];
-          } finally {
-            clearTimeout(timer);
-          }
-        }
+        if (validationPromise) validation = await settleValidation(validationPromise);
         if (validation !== undefined && validation !== null) {
           event.validation = Array.isArray(validation) ? validation : [validation];
         }
@@ -468,5 +477,244 @@ export function createCapture(plan, options = {}) {
     };
   }
 
-  return { startHttp, tcpOpen, peerOf, traceId, maskHeaders };
+  const planRevision = () => (plan && plan.revision !== undefined ? plan.revision : (plan && plan.planRevision) ?? null);
+
+  /** Common skeleton of a non-HTTP traffic event (jsonrpc, jsonrpc-batch, ws-message, ws-connection). */
+  function newEvent(kind, phase, info, startedAt) {
+    const req = info.request || {};
+    const event = {
+      _id: info._id || uuidv7(),
+      phase,
+      runId,
+      serviceId,
+      ts: new Date(startedAt),
+      endTs: null,
+      kind,
+      system: false,
+      direction: info.direction || 'ingress',
+      peer: info.peer || { from: 'unknown', to: serviceId },
+      traceId: info.traceId || traceId(req.headers),
+      spanId: uuidv7(),
+      protocolId: null,
+      protocolType: null,
+      operationKey: null,
+      routeKey: null,
+      classification: 'unknown',
+      decision: 'passthrough',
+      decidedBy: 'policy',
+      declared: false,
+      decisionReason: null,
+      planRevision: planRevision(),
+      request: {
+        method: req.method || null,
+        path: req.path || null,
+        query: req.query || '',
+        headers: maskHeaders(req.headers),
+        body: null,
+        bodySize: 0,
+        truncated: false,
+        encoding: 'utf-8',
+      },
+      response: { status: null, headers: {}, body: null, bodySize: 0, truncated: false, encoding: 'utf-8' },
+      timing: { totalMs: 0, upstreamMs: 0, simulatedDelayMs: 0 },
+    };
+    const parent = lowerHeaders(req.headers)['x-air-span-id'];
+    if (parent) event.parentSpanId = parent;
+    return event;
+  }
+
+  /**
+   * Converts a body given as Buffer, string or JSON value to bytes plus the content type used
+   * for redaction: JSON values and JSON text are 'application/json', other UTF-8 text
+   * 'text/plain', anything else binary (base64).
+   */
+  function valueBody(v) {
+    if (v === undefined) return null;
+    let buf;
+    let text = null;
+    if (Buffer.isBuffer(v) || v instanceof Uint8Array) {
+      buf = Buffer.isBuffer(v) ? v : Buffer.from(v);
+      if (!isUtf8(buf)) return { buf, ct: 'application/octet-stream' };
+      text = buf.toString('utf8');
+    } else if (typeof v === 'string') {
+      text = v;
+      buf = Buffer.from(v);
+    } else {
+      const json = JSON.stringify(v);
+      return { buf: Buffer.from(json === undefined ? 'null' : json), ct: 'application/json' };
+    }
+    let ct = 'text/plain';
+    try {
+      JSON.parse(text);
+      ct = 'application/json';
+    } catch {
+      // Unparsable text that looks like JSON is redacted as a JSON prefix (or dropped).
+      const t = text.trimStart();
+      if (t.startsWith('{') || t.startsWith('[')) ct = 'application/json';
+    }
+    return { buf, ct };
+  }
+
+  function bodyHolder() {
+    let acc = newAccumulator();
+    let ct = '';
+    return {
+      set(v) {
+        acc = newAccumulator();
+        const b = valueBody(v);
+        ct = b ? b.ct : '';
+        if (b) accumulate(acc, b.buf);
+      },
+      fields() {
+        return bodyOf(acc.chunks, acc.size, { 'content-type': ct });
+      },
+    };
+  }
+
+  /**
+   * Starts a message-level event: kind 'jsonrpc' | 'jsonrpc-batch' | 'ws-message' (phase 'complete').
+   * Bodies are masked and truncated like startHttp bodies.
+   * @param {object} info { kind, direction, peer, traceId?, batchId?, connectionId?, request:
+   *   { method?, path?, query?, headers?, body?, rpcId?, wsDirection?, wsMessage? } }
+   * @returns {object} { event, traceId, spanId, setDecision, setValidation, setError, setTiming, setTransform,
+   *   setRequestBody, setResponse, finish } - finish() returns the event (a Promise of it while an
+   *   asynchronous validation set through setValidation is pending).
+   */
+  function startEvent(info = {}) {
+    const startedAt = info.ts ? new Date(info.ts).getTime() : Date.now();
+    const req = info.request || {};
+    const event = newEvent(info.kind || 'jsonrpc', 'complete', info, startedAt);
+    if (info.batchId !== undefined && info.batchId !== null) event.batchId = info.batchId;
+    if (info.connectionId !== undefined && info.connectionId !== null) event.connectionId = info.connectionId;
+    if (req.rpcId !== undefined) event.request.rpcId = req.rpcId;
+    if (req.wsDirection !== undefined) event.request.wsDirection = req.wsDirection;
+    if (req.wsMessage !== undefined) event.request.wsMessage = req.wsMessage;
+
+    const reqBody = bodyHolder();
+    const resBody = bodyHolder();
+    if (req.body !== undefined) reqBody.set(req.body);
+    let validation;
+    let validationPromise = null;
+
+    const complete = () => {
+      if (validation !== undefined && validation !== null) {
+        event.validation = Array.isArray(validation) ? validation : [validation];
+      }
+      Object.assign(event.request, reqBody.fields());
+      Object.assign(event.response, resBody.fields());
+      const end = Date.now();
+      event.endTs = new Date(end);
+      if (!event.timing.totalMs) event.timing.totalMs = Math.max(0, end - startedAt);
+      return event;
+    };
+
+    return {
+      event,
+      traceId: event.traceId,
+      spanId: event.spanId,
+      setDecision(match = {}) {
+        applyDecision(event, match);
+      },
+      setValidation(v) {
+        if (v && typeof v.then === 'function') validationPromise = v;
+        else validation = v;
+      },
+      setError(code, message) {
+        event.error = { code, message };
+      },
+      setTiming(t) {
+        Object.assign(event.timing, t);
+      },
+      setTransform(list) {
+        if (Array.isArray(list) && list.length) event.transform = list;
+        else delete event.transform;
+      },
+      setRequestBody(v) {
+        reqBody.set(v);
+      },
+      setResponse(res = {}) {
+        if (res.status !== undefined) event.response.status = res.status;
+        if (res.headers !== undefined) event.response.headers = maskHeaders(res.headers);
+        if (res.body !== undefined) resBody.set(res.body);
+        if (res.rpcError !== undefined) event.response.rpcError = res.rpcError;
+      },
+      finish() {
+        if (!validationPromise) return complete();
+        const pending = validationPromise;
+        validationPromise = null;
+        return settleValidation(pending).then((v) => {
+          validation = v;
+          return complete();
+        });
+      },
+    };
+  }
+
+  /**
+   * Starts a WebSocket connection event (kind 'ws-connection'). The 'open' and 'closed' events
+   * share _id = connectionId so the store upserts them (like tcpOpen).
+   * @param {object} info { direction, peer, traceId?, connectionId?, subprotocol?, request: { method?, path, query?, headers } }
+   * @returns {object} { connectionId, traceId, event, setDecision, setSubprotocol, setResponse, setError,
+   *   openEvent(), closedEvent({ closeCode, closeReason, messagesIn, messagesOut, error? }) }
+   */
+  function openConnection(info = {}) {
+    const startedAt = info.ts ? new Date(info.ts).getTime() : Date.now();
+    const connectionId = info.connectionId || uuidv7();
+    const req = info.request || {};
+    const event = newEvent('ws-connection', 'open', { ...info, _id: connectionId, request: { method: 'GET', ...req } }, startedAt);
+    event.decision = 'bypass';
+    event.connectionId = connectionId;
+    event.ws = { subprotocol: info.subprotocol ?? null, closeCode: null, closeReason: null, messagesIn: 0, messagesOut: 0 };
+
+    const snapshot = () => ({
+      ...event,
+      request: { ...event.request, headers: { ...event.request.headers } },
+      response: { ...event.response, headers: { ...event.response.headers } },
+      timing: { ...event.timing },
+      ws: { ...event.ws },
+    });
+
+    return {
+      connectionId,
+      traceId: event.traceId,
+      spanId: event.spanId,
+      event,
+      setDecision(match = {}) {
+        applyDecision(event, match);
+      },
+      setSubprotocol(p) {
+        event.ws.subprotocol = p ?? null;
+      },
+      /** Handshake response (101, or the reject status). */
+      setResponse(status, headers) {
+        event.response.status = status ?? null;
+        if (headers !== undefined) event.response.headers = maskHeaders(headers);
+      },
+      setError(code, message) {
+        event.error = { code, message };
+      },
+      /** Event to enqueue when the connection opens (phase 'open'). */
+      openEvent() {
+        event.phase = 'open';
+        return snapshot();
+      },
+      /** Final event (phase 'closed', same _id). */
+      closedEvent(c = {}) {
+        const end = Date.now();
+        event.phase = 'closed';
+        event.endTs = new Date(end);
+        event.timing.totalMs = Math.max(0, end - startedAt);
+        if (c.closeCode !== undefined) event.ws.closeCode = c.closeCode;
+        if (c.closeReason !== undefined) event.ws.closeReason = c.closeReason;
+        if (c.messagesIn !== undefined) event.ws.messagesIn = c.messagesIn;
+        if (c.messagesOut !== undefined) event.ws.messagesOut = c.messagesOut;
+        if (c.error) {
+          event.error = typeof c.error === 'object' ? { code: c.error.code ?? 'ws-error', message: c.error.message ?? '' } : { code: 'ws-error', message: String(c.error) };
+        }
+        return snapshot();
+      },
+    };
+  }
+
+  return { startHttp, tcpOpen, startEvent, openConnection, peerOf, traceId, maskHeaders };
 }

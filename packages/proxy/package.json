@@ -20,6 +20,9 @@
     "./probe": "./src/probe.js",
     "./driver": "./src/driver.js",
     "./main": "./src/main.js",
+    "./transform": "./src/transform.js",
+    "./jsonrpc": "./src/jsonrpc.js",
+    "./ws": "./src/ws.js",
     "./package.json": "./package.json"
   },
   "scripts": {

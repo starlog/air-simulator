@@ -3,7 +3,9 @@ import http from 'node:http';
 import net from 'node:net';
 import { createCapture } from './capture.js';
 import { createMatcher } from './matcher.js';
-import { synthesize, rejectResponse } from './synth.js';
+import { synthesize, synthesizeRpc, rejectResponse } from './synth.js';
+import { handleJsonRpc } from './jsonrpc.js';
+import { handleWsUpgrade } from './ws.js';
 
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000;
 const DEFAULT_MAX_BODY = 65536;
@@ -239,6 +241,8 @@ export function readBody(req, rec, limit) {
  * @param {http.Agent} o.agent
  * @param {number} o.timeoutMs Time allowed until upstream response headers.
  * @param {(chunk: Buffer) => void} [o.onRequestChunk] Request body tee.
+ * @param {Buffer} [o.body] Request body already read from `req` (and already captured): sent
+ *   upstream instead of piping `req`.
  * @param {(headers: object, upRes: http.IncomingMessage) => object} [o.mapResponseHeaders]
  * @param {(chunk: Buffer) => void} [o.onResponseChunk] Response body tee.
  * @returns {Promise<{ status: number|null, headers: object|null, error: object|null, complete: boolean }>}
@@ -246,6 +250,7 @@ export function readBody(req, rec, limit) {
 export function forwardHttp(o) {
   const { req, res, rec } = o;
   const method = req.method;
+  const preread = o.body !== undefined && o.body !== null ? (Buffer.isBuffer(o.body) ? o.body : Buffer.from(o.body)) : null;
   const bodyless =
     BODYLESS_METHODS.has(method) &&
     !req.headers['transfer-encoding'] &&
@@ -265,11 +270,15 @@ export function forwardHttp(o) {
       resolve({ status: null, headers: null, error: null, complete: false, ...info });
     };
 
-    req.on('data', (chunk) => {
-      rec.setRequestBody(chunk);
-      o.onRequestChunk?.(chunk);
-    });
-    if (bodyless) req.resume();
+    if (preread) {
+      if (preread.length) o.onRequestChunk?.(preread);
+    } else {
+      req.on('data', (chunk) => {
+        rec.setRequestBody(chunk);
+        o.onRequestChunk?.(chunk);
+      });
+      if (bodyless) req.resume();
+    }
 
     res.on('close', () => {
       if (!res.writableFinished) {
@@ -360,7 +369,8 @@ export function forwardHttp(o) {
         }
       });
 
-      if (bodyless) upReq.end();
+      if (preread) upReq.end(preread);
+      else if (bodyless) upReq.end();
       else req.pipe(upReq);
     };
 
@@ -747,6 +757,7 @@ export async function startIngress(deps) {
       agent,
       timeoutMs: upstreamTimeoutOf(plan),
       errorHeaders: base,
+      body: ctx.body,
       onRequestChunk: validate ? (c) => reqTee.add(c) : undefined,
       onResponseChunk: validate ? (c) => resTee.add(c) : undefined,
       mapResponseHeaders: (h) => {
@@ -787,7 +798,9 @@ export async function startIngress(deps) {
 
   async function local(ctx, produce, { limit = MAX_SIMULATE_BODY, validate = true, rejectInvalid = false } = {}) {
     const { req, res, rec, plan, match } = ctx;
-    const body = await readBody(req, rec, limit);
+    const body = ctx.body
+      ? { body: ctx.body, size: ctx.body.length, overflow: ctx.body.length > limit, aborted: false }
+      : await readBody(req, rec, limit);
     if (body.aborted && res.destroyed) return;
     if (body.overflow) {
       sendProxyError(req, res, rec, 413, 'payload-too-large', `request body exceeds ${limit} bytes`, responseHeaders(plan, rec, ctx.decision));
@@ -876,7 +889,100 @@ export async function startIngress(deps) {
     return forward(ctx, ctx.req.url);
   }
 
-  function onRequest(listener, req, res) {
+  /** Matcher used for protocol selection (a live matcher without selectProtocol falls back to the plan's). */
+  function selectorFor(plan) {
+    const m = matcherFor(plan);
+    if (m && typeof m.selectProtocol === 'function') return m;
+    if (!fallbackMatchers.has(plan)) fallbackMatchers.set(plan, createMatcher(plan));
+    return fallbackMatchers.get(plan);
+  }
+
+  const dispatchPlans = new WeakMap();
+  /** Whether the plan has JSON-RPC or WebSocket protocols (otherwise every request takes the REST path). */
+  function needsDispatch(plan) {
+    if (!plan || typeof plan !== 'object') return false;
+    let v = dispatchPlans.get(plan);
+    if (v === undefined) {
+      v = (plan.protocols || []).some((p) => p && (p.type === 'jsonrpc' || p.type === 'websocket'));
+      dispatchPlans.set(plan, v);
+    }
+    return v;
+  }
+
+  /**
+   * Listener helpers handed to the JSON-RPC and WebSocket handlers (built once per listener).
+   * capture / matcher / validator are getters returning the objects of the current plan.
+   */
+  function makeHelpers(listener) {
+    return {
+      listener,
+      targetHost,
+      agent,
+      sockets,
+      get capture() {
+        return captureFor(planOf());
+      },
+      get matcher() {
+        return selectorFor(planOf());
+      },
+      get validator() {
+        return current(deps.validator);
+      },
+      metrics: deps.metrics,
+      ingest: deps.ingest,
+      completeExchange: (rec) => completeExchange(deps, rec),
+      forwardHttp,
+      pipeUpgrade,
+      readBody,
+      sendLocal,
+      sendProxyError,
+      responseHeaders,
+      upstreamTimeoutOf,
+      maxBodyOf,
+      rejectResponse,
+      synthesize,
+      synthesizeRpc,
+      upstreamRequestHeaders,
+      downstreamResponseHeaders,
+      splitUrl,
+      parseQuery,
+      planOf,
+      serviceIdOf,
+      captureFor,
+      matcherFor: selectorFor,
+    };
+  }
+
+  /**
+   * Picks the handler of a request on a 'protocol' listener (FR-5.4). Reads the body first when
+   * protocols sharing the base path can only be told apart by it (ctx.body then holds it).
+   * @returns {Promise<Function|null>} handler(ctx) or null when the request was already answered.
+   */
+  async function selectHandler(ctx, h) {
+    const { req, res, rec, plan, listener } = ctx;
+    let sel;
+    try {
+      sel = selectorFor(plan).selectProtocol({ method: req.method, url: req.url, headers: req.headers, port: listener.port });
+    } catch (err) {
+      rec.setError('matcher-error', String(err?.message || err));
+      return handleProtocol;
+    }
+    if (sel?.needsBody) {
+      const body = await readBody(req, rec, MAX_SIMULATE_BODY);
+      if (body.aborted && res.destroyed) return null;
+      if (body.overflow) {
+        sendProxyError(req, res, rec, 413, 'payload-too-large', `request body exceeds ${MAX_SIMULATE_BODY} bytes`, responseHeaders(plan, rec, ctx.decision));
+        return null;
+      }
+      ctx.body = body.body;
+      sel = selectorFor(plan).selectProtocolByBody(body.body, sel.candidates);
+    }
+    ctx.protocol = sel?.protocol ?? null;
+    if (sel?.type === 'jsonrpc') return (c) => handleJsonRpc(c, h);
+    return handleProtocol;
+  }
+
+  function onRequest(listener, h, req, res) {
     const plan = planOf();
     let capture;
     try {
@@ -886,6 +992,7 @@ export async function startIngress(deps) {
     }
     const { path, query } = splitUrl(req.url);
     const serviceId = serviceIdOf(plan);
+    const peerFrom = capture.peerOf(req.socket.remoteAddress);
     const rec = capture.startHttp({
       method: req.method,
       path,
@@ -893,10 +1000,25 @@ export async function startIngress(deps) {
       headers: req.headers,
       direction: 'ingress',
       kind: 'http',
-      peer: { from: capture.peerOf(req.socket.remoteAddress), to: serviceId },
+      peer: { from: peerFrom, to: serviceId },
     });
-    const ctx = { req, res, rec, plan, listener, query, match: null, decision: 'passthrough' };
-    const run = listener.mode === 'http' ? handleHttp(ctx) : handleProtocol(ctx);
+    const ctx = {
+      req,
+      res,
+      rec,
+      plan,
+      listener,
+      protocol: null,
+      query,
+      peerFrom,
+      traceId: rec.traceId,
+      match: null,
+      decision: 'passthrough',
+    };
+    let run;
+    if (listener.mode === 'http') run = handleHttp(ctx);
+    else if (!needsDispatch(plan)) run = handleProtocol(ctx);
+    else run = selectHandler(ctx, h).then((handler) => (handler ? handler(ctx) : undefined));
     Promise.resolve(run)
       .catch((err) => {
         if (!res.headersSent) {
@@ -909,8 +1031,8 @@ export async function startIngress(deps) {
       .then(() => completeExchange(deps, rec));
   }
 
-  function onUpgrade(listener, req, socket, head) {
-    const plan = planOf();
+  /** Today's raw upgrade passthrough (one 'http' event for the whole connection). */
+  function passthroughUpgrade(listener, plan, req, socket, head) {
     const capture = captureFor(plan);
     const { path, query } = splitUrl(req.url);
     const rec = capture.startHttp({
@@ -940,15 +1062,52 @@ export async function startIngress(deps) {
     });
   }
 
+  function onUpgrade(listener, h, req, socket, head) {
+    const plan = planOf();
+    if (listener.mode === 'protocol' && needsDispatch(plan)) {
+      let sel = null;
+      try {
+        sel = selectorFor(plan).selectProtocol({ method: req.method, url: req.url, headers: req.headers, port: listener.port });
+      } catch {
+        sel = null;
+      }
+      if (sel?.type === 'websocket') {
+        const capture = captureFor(plan);
+        const ctx = {
+          req,
+          socket,
+          head,
+          plan,
+          listener,
+          protocol: sel.protocol,
+          query: splitUrl(req.url).query,
+          peerFrom: capture.peerOf(socket.remoteAddress),
+          traceId: capture.traceId(req.headers),
+        };
+        const fail = () => {
+          if (!socket.destroyed) socket.destroy();
+        };
+        try {
+          Promise.resolve(handleWsUpgrade(ctx, h)).catch(fail);
+        } catch {
+          fail();
+        }
+        return;
+      }
+    }
+    passthroughUpgrade(listener, plan, req, socket, head);
+  }
+
   const plan = planOf();
   const addresses = uniq([ips.sim, ips.ctl]);
   try {
     for (const l of plan.ingress || []) {
       if (l.mode !== 'protocol' && l.mode !== 'http') continue;
       const listener = { port: l.port, mode: l.mode, targetPort: l.targetPort ?? l.port };
+      const h = makeHelpers(listener);
       const make = () => {
-        const server = http.createServer({ keepAlive: true }, (req, res) => onRequest(listener, req, res));
-        server.on('upgrade', (req, socket, head) => onUpgrade(listener, req, socket, head));
+        const server = http.createServer({ keepAlive: true }, (req, res) => onRequest(listener, h, req, res));
+        server.on('upgrade', (req, socket, head) => onUpgrade(listener, h, req, socket, head));
         server.on('clientError', (err, socket) => {
           if (socket.writable && !socket.destroyed) socket.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\n');
           else socket.destroy();

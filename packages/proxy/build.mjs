@@ -14,6 +14,8 @@ await build({
   bundle: true,
   outfile,
   logLevel: 'warning',
+  // Optional native accelerators of ws: ws falls back to JS when they are missing.
+  external: ['bufferutil', 'utf-8-validate'],
   banner: {
     js: "import { createRequire as __airCreateRequire } from 'node:module';\nconst require = __airCreateRequire(import.meta.url);",
   },
