@@ -2,15 +2,19 @@
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Runs "conform <runId> --service <svc>". Exit 1 when any case failed. */
+/**
+ * Runs "conform <runId> --service <svc> [--protocol <id|name>] [--select a,b] [--include-unsafe] [--all]".
+ * Exit 1 when any case failed.
+ */
 export async function run(args, ctx) {
   const id = args.positionals[0];
   const svc = args.options.service;
   if (!id || !svc) { ctx.stderr.write('오류: conform <runId> --service <svc>\n'); return 2; }
   const o = args.options;
   const body = { service: svc, includeUnsafe: !!o['include-unsafe'], all: !!o.all };
+  if (o.protocol) body.protocol = String(o.protocol);
   if (o.select) body.select = String(o.select).split(',').map((s) => s.trim()).filter(Boolean);
-  // POST /runs/:runId/conformance { service } -> 202 { reportId }; GET .../conformance/:reportId until finishedAt.
+  // POST /runs/:runId/conformance { service, protocol?, select?, includeUnsafe, all } -> 202 { reportId }; GET .../conformance/:reportId until finishedAt.
   const base = `/api/sim/runs/${encodeURIComponent(id)}/conformance`;
   const started = await ctx.api.post(base, body);
   const reportId = started?.reportId;

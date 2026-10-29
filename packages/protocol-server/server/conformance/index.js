@@ -7,6 +7,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const ACTIVE_RUN = new Set(['running', 'degraded']);
 const STATUSES = ['passed', 'failed', 'inconclusive', 'skipped'];
 const GRACE_MS = 30000;
+const JOB_TYPES = new Set(['rest', 'jsonrpc', 'websocket']);
+const WS_SEP = ' › ';
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Computes { passed, failed, inconclusive, skipped } from result entries. */
@@ -25,6 +27,7 @@ function mergeFixtures(fixtures) {
     if (!r) continue;
     if (r.path !== undefined) out.path = r.path;
     if (r.body !== undefined) out.body = structuredClone(r.body);
+    if (isPlain(r.wsPayload)) out.wsPayload = { ...(out.wsPayload || {}), ...structuredClone(r.wsPayload) };
     for (const k of ['query', 'headers']) {
       if (isPlain(r[k])) out[k] = { ...(out[k] || {}), ...structuredClone(r[k]) };
     }
@@ -56,6 +59,70 @@ function operationMethod(op) {
   return String(m).toUpperCase();
 }
 
+/** Splits a WebSocket operation key "<channel> › <message>" at the last separator. */
+function splitWsKey(key) {
+  const k = String(key || '');
+  const i = k.lastIndexOf(WS_SEP);
+  return i < 0 ? { channel: k, message: '' } : { channel: k.slice(0, i), message: k.slice(i + WS_SEP.length) };
+}
+
+/** Operation view handed to selectors (tag:, ns:, channel:, keys and globs). */
+function selectorView(op) {
+  const view = { ...op, tags: op.target?.tags };
+  if (op.kind === 'method') view.method = op.key;
+  if (op.kind === 'message') {
+    const parts = splitWsKey(op.key);
+    view.channel = op.channel ?? op.match?.channel ?? parts.channel;
+    view.message = op.message ?? op.match?.message ?? parts.message;
+  }
+  return view;
+}
+
+/** Only client messages that define a reply can be checked by the driver (§X13). */
+function testableMessage(op) {
+  if (op.kind !== 'message') return false;
+  const direction = op.direction ?? op.target?.direction ?? op.match?.direction;
+  return direction === 'client' && typeof op.target?.reply === 'string' && op.target.reply !== '';
+}
+
+/** A config entry's optional `protocol` (id or name) applies to this plan protocol. */
+function appliesTo(protocol, proto) {
+  return !protocol || protocol === proto.protocolId || protocol === proto.name;
+}
+
+function ingressFor(plan, protocolId) {
+  return (plan.ingress || []).find((i) => (i.protocols || []).includes(protocolId));
+}
+
+/** T spec of a message of a channel (searched among all plan operations of the protocol). */
+function messageSpec(proto, channel, name, direction) {
+  const key = `${channel}${WS_SEP}${name}`;
+  const op = (proto.operations || []).find(
+    (o) => o.kind === 'message' && o.key === key && (o.direction ?? o.target?.direction) === direction && o.target,
+  );
+  return op ? op.target : null;
+}
+
+/** Reply description of a client message: { name, payload } (payload null when the reply is unknown). */
+function replySpec(proto, channel, name) {
+  const spec = messageSpec(proto, channel, name, 'server');
+  return { name, payload: spec?.payload ? structuredClone(spec.payload) : null };
+}
+
+/** conformance.auth.ws resolved against the protocol: { message, channel, name, payload, sample?, reply? }. */
+function wsAuthOf(proto, authWs) {
+  const { channel, message: name } = splitWsKey(authWs.message);
+  const spec = messageSpec(proto, channel, name, 'client');
+  return {
+    message: authWs.message,
+    channel,
+    name,
+    payload: structuredClone(authWs.payload || {}),
+    ...(spec?.payload ? { schema: structuredClone(spec.payload) } : {}),
+    ...(spec?.reply ? { reply: spec.reply } : {}),
+  };
+}
+
 /**
  * Creates the conformance service.
  * @param {object} ctx { config, store, controller, catalog, hub, ingest, log, ... }.
@@ -81,35 +148,78 @@ export function createConformance(ctx) {
     const timeoutMs = conf.timeout ?? 10000;
     const fixtures = conf.fixtures || [];
     const auth = conf.auth?.headers || null;
+    const authWs = conf.auth?.ws || null;
     const selectors = (opts.select || []).map((s) => compileSelector(s));
     const operations = [];
     for (const proto of plan.protocols || []) {
-      if (proto.type !== 'rest') continue;
-      if (opts.protocol && proto.protocolId !== opts.protocol) continue;
+      if (!JOB_TYPES.has(proto.type)) continue;
+      if (opts.protocol && proto.protocolId !== opts.protocol && proto.name !== opts.protocol) continue;
       const basePath = proto.target?.basePath ?? '';
+      const authApplies = appliesTo(conf.auth?.protocol, proto);
+      const port = ingressFor(plan, proto.protocolId)?.port;
       for (const op of proto.operations || []) {
         if (!op.target) continue;
         if (!opts.all && op.decision !== 'bypass') continue;
-        const view = { ...op, tags: op.target?.tags };
+        if (proto.type === 'websocket' && !testableMessage(op)) continue;
+        const view = selectorView(op);
         if (selectors.length && !selectors.some((f) => f(view))) continue;
-        const method = operationMethod(op);
-        const fx = fixtures.filter(
-          (f) => fixtureMatches(f.operation, op, view) && (!f.protocol || f.protocol === proto.protocolId),
-        );
-        const authApplies = auth && (!conf.auth.protocol || conf.auth.protocol === proto.protocolId);
-        // Shape consumed by the driver proxy's runConformance (packages/proxy/src/driver.js).
-        operations.push({
-          key: op.key,
-          protocolId: proto.protocolId,
-          method,
-          path: operationPath(op),
-          basePath,
-          target: structuredClone(op.target),
-          models: structuredClone(proto.targetModels || []),
-          fixtures: mergeFixtures(fx) || {},
-          ...(authApplies ? { auth: { headers: { ...auth } } } : {}),
-          safe: SAFE_METHODS.has(method),
-        });
+        const fx = fixtures.filter((f) => fixtureMatches(f.operation, op, view) && appliesTo(f.protocol, proto));
+        const headerAuth = auth && authApplies ? { headers: { ...auth } } : null;
+        if (proto.type === 'rest') {
+          const method = operationMethod(op);
+          // Shape consumed by the driver proxy's runConformance (packages/proxy/src/driver.js).
+          operations.push({
+            key: op.key,
+            protocolId: proto.protocolId,
+            method,
+            path: operationPath(op),
+            basePath,
+            target: structuredClone(op.target),
+            models: structuredClone(proto.targetModels || []),
+            fixtures: mergeFixtures(fx) || {},
+            ...(headerAuth ? { auth: headerAuth } : {}),
+            safe: SAFE_METHODS.has(method),
+          });
+        } else if (proto.type === 'jsonrpc') {
+          // JSON-RPC calls may change state: they only run with includeUnsafe (§X13).
+          operations.push({
+            key: op.key,
+            kind: 'method',
+            protocolId: proto.protocolId,
+            method: 'POST',
+            rpcMethod: op.target.name ?? op.key,
+            path: basePath || '/',
+            basePath,
+            ...(port !== undefined && { port }),
+            target: structuredClone(op.target),
+            models: structuredClone(proto.targetModels || []),
+            fixtures: mergeFixtures(fx) || {},
+            ...(headerAuth ? { auth: headerAuth } : {}),
+            safe: false,
+          });
+        } else {
+          const { channel, message } = view;
+          const reply = replySpec(proto, channel, op.target.reply);
+          const wsAuth = authWs && authApplies ? wsAuthOf(proto, authWs) : null;
+          const opAuth = headerAuth || wsAuth ? { ...(headerAuth || {}), ...(wsAuth ? { ws: wsAuth } : {}) } : null;
+          operations.push({
+            key: op.key,
+            kind: 'message',
+            protocolId: proto.protocolId,
+            channel,
+            message,
+            path: channel,
+            basePath,
+            ...(port !== undefined && { port }),
+            target: structuredClone(op.target),
+            reply,
+            wire: structuredClone(proto.wire || {}),
+            models: structuredClone(proto.targetModels || []),
+            fixtures: mergeFixtures(fx) || {},
+            ...(opAuth ? { auth: opAuth } : {}),
+            safe: true,
+          });
+        }
       }
     }
     const ingress =
