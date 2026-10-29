@@ -1,0 +1,8 @@
+# Module stand-in (rendered by the nginx image's envsubst): answers with its name and the proxy's hop header.
+server {
+  listen 80;
+  location / {
+    default_type text/plain;
+    return 200 "target=${TARGET_NAME} hop=$http_x_air_hop\n";
+  }
+}

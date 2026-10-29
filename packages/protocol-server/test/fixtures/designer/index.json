@@ -1,0 +1,58 @@
+[
+  {
+    "file": "fleet-dispatch-realtime-api@1.0.0.json",
+    "name": "Fleet Dispatch Realtime API",
+    "type": "websocket",
+    "version": "1.0.0",
+    "protocolId": "06d55784-4db3-4dbb-8b55-8c3f5e56de83"
+  },
+  {
+    "file": "fleet-dispatch-realtime-api@2.0.0.json",
+    "name": "Fleet Dispatch Realtime API",
+    "type": "websocket",
+    "version": "2.0.0",
+    "protocolId": "06d55784-4db3-4dbb-8b55-8c3f5e56de83"
+  },
+  {
+    "file": "online-store-api@1.0.0.json",
+    "name": "Online Store API",
+    "type": "rest",
+    "version": "1.0.0",
+    "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+  },
+  {
+    "file": "online-store-api@1.1.0.json",
+    "name": "Online Store API",
+    "type": "rest",
+    "version": "1.1.0",
+    "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+  },
+  {
+    "file": "online-store-api@2.0.0.json",
+    "name": "Online Store API",
+    "type": "rest",
+    "version": "2.0.0",
+    "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+  },
+  {
+    "file": "wallet-ledger-rpc@1.0.0.json",
+    "name": "Wallet Ledger RPC",
+    "type": "jsonrpc",
+    "version": "1.0.0",
+    "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc"
+  },
+  {
+    "file": "wallet-ledger-rpc@1.1.0.json",
+    "name": "Wallet Ledger RPC",
+    "type": "jsonrpc",
+    "version": "1.1.0",
+    "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc"
+  },
+  {
+    "file": "wallet-ledger-rpc@2.0.0.json",
+    "name": "Wallet Ledger RPC",
+    "type": "jsonrpc",
+    "version": "2.0.0",
+    "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc"
+  }
+]

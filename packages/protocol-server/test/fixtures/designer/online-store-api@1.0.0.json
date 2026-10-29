@@ -1,0 +1,1326 @@
+{
+  "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+  "name": "Online Store API",
+  "type": "rest",
+  "version": "1.0.0",
+  "description": "REST API of an online store: product catalog, customers and orders. Catalog reads are public; everything else needs a JWT bearer token issued by the store's identity service.",
+  "spec": {
+    "servers": [
+      {
+        "id": "5dd72a66-f7c0-438c-b1b2-e86cdeff4a73",
+        "url": "https://api.shop.example.com/v1",
+        "description": "Production"
+      },
+      {
+        "id": "b348596d-ac3c-409b-b306-da454318570d",
+        "url": "https://sandbox.shop.example.com/v1",
+        "description": "Sandbox"
+      }
+    ],
+    "models": [
+      {
+        "id": "1db50760-fdcf-4ce6-a240-56af34299e6b",
+        "name": "Error",
+        "description": "Error body returned by every 4xx/5xx response",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "ca63d709-7d3a-4080-a06e-c727f0b6099f",
+              "name": "code",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "out_of_stock"
+              }
+            },
+            {
+              "id": "07f1b139-b00f-4b89-a791-eab8d09cc868",
+              "name": "message",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "Product SKU-1001 has only 2 units left"
+              }
+            },
+            {
+              "id": "3cd02be8-6300-400a-96c5-23374cf6ba50",
+              "name": "details",
+              "required": false,
+              "schema": {
+                "type": "object",
+                "properties": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "29063a3c-37ed-42a3-b032-4b4921e4eb55",
+        "name": "Category",
+        "description": "Catalog category; categories form a tree through parentId",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "5ef5e12a-bf4e-42d5-9196-b224c6a24f72",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "cat_shoes"
+              }
+            },
+            {
+              "id": "8ff172ff-4ece-4154-8540-9e77b8fa6470",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "Shoes"
+              }
+            },
+            {
+              "id": "c2942bc3-e7ae-497d-a18b-8a3edc5e9690",
+              "name": "parentId",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "nullable": true,
+                "description": "null for top-level categories"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "81e6ca79-3925-480c-8f8a-ab98762fe11f",
+        "name": "Product",
+        "description": "Sellable catalog item",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "b1d52487-a4ed-481b-a651-18f653ec2c99",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "prd_8f2k1"
+              }
+            },
+            {
+              "id": "d39e47ab-ee89-4243-94b7-effce5635fb6",
+              "name": "sku",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "SKU-1001"
+              }
+            },
+            {
+              "id": "925d3802-473e-4197-9d03-fd54d336cea5",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "Trail Running Shoe"
+              }
+            },
+            {
+              "id": "c242d16c-9cbb-42f8-806f-91b02c66b937",
+              "name": "description",
+              "required": false,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "8c8560db-a6fd-4e58-b631-33b0969ad93b",
+              "name": "price",
+              "required": true,
+              "schema": {
+                "type": "number",
+                "description": "Unit price in major currency units",
+                "example": "129.9"
+              }
+            },
+            {
+              "id": "b3efe148-436a-4059-bcb6-dc98642cc435",
+              "name": "currency",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "description": "ISO 4217 code",
+                "example": "USD"
+              }
+            },
+            {
+              "id": "e0aba1fb-d665-48a8-b0b2-f5a3f7720092",
+              "name": "categoryId",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "cat_shoes"
+              }
+            },
+            {
+              "id": "71d98a58-5bea-4883-991c-4028b391c2aa",
+              "name": "stock",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "description": "Units available",
+                "example": "42"
+              }
+            },
+            {
+              "id": "1974f8dc-eaab-4433-85c4-6f755531a667",
+              "name": "createdAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "684ccada-b378-4ebf-a015-91db9b246f5b",
+        "name": "ProductInput",
+        "description": "Fields accepted when creating or replacing a product",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "5ba380e6-141e-4aad-8e44-bc4b297b26cf",
+              "name": "sku",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "34da001e-6eb0-478c-a142-5f43d1e8e0f9",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "6011cad7-e14f-4d52-b4f4-94beeed93388",
+              "name": "description",
+              "required": false,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "7b59aef2-3089-451d-acf8-e105056698ec",
+              "name": "price",
+              "required": true,
+              "schema": {
+                "type": "number"
+              }
+            },
+            {
+              "id": "64471c72-eb18-414c-a190-0495e98d0e4c",
+              "name": "currency",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "aaea6efd-e749-47a2-9b01-88de4224e26e",
+              "name": "categoryId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "2b80283f-2327-43a4-942f-5e2d9a80dcf5",
+              "name": "stock",
+              "required": false,
+              "schema": {
+                "type": "integer",
+                "description": "Defaults to 0"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "e18954dd-98e3-47d2-bbf9-47508742844e",
+        "name": "ProductList",
+        "description": "One page of products",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "8b228de3-0935-48bd-8007-941cf4ef7a69",
+              "name": "items",
+              "required": true,
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "ref",
+                  "ref": "Product"
+                }
+              }
+            },
+            {
+              "id": "e02c3fd3-e07f-4e53-8710-8beab7d2dc71",
+              "name": "total",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "example": "318"
+              }
+            },
+            {
+              "id": "e6319dca-e3ed-466b-8545-1cae8a0060bf",
+              "name": "page",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "example": "1"
+              }
+            },
+            {
+              "id": "bfdc046f-6592-4b8b-8726-8d6dab00dcab",
+              "name": "pageSize",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "example": "20"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "ac852624-bf3d-4bbc-82f2-b146a2e02928",
+        "name": "Customer",
+        "description": "Registered shopper",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "6274f8f0-2327-4cde-beb1-6d9426b87be7",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "cus_3h7p"
+              }
+            },
+            {
+              "id": "bee586e7-3e33-4478-aff2-659041745e79",
+              "name": "email",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "email",
+                "example": "jane@example.com"
+              }
+            },
+            {
+              "id": "fc903093-4933-466c-836b-148cfc0c58ca",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "Jane Doe"
+              }
+            },
+            {
+              "id": "07401a6a-4710-4040-82d6-434a39e66d95",
+              "name": "phone",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "example": "+1-555-0100"
+              }
+            },
+            {
+              "id": "30f58f4d-2a5c-47f4-9ac2-cb01769b2eaa",
+              "name": "createdAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "f1e555ed-14bf-4e01-af25-021c4a5513c4",
+        "name": "CustomerInput",
+        "description": "Fields accepted when registering a customer",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "1840590d-20a0-4fa0-8374-ba25dc290623",
+              "name": "email",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "email"
+              }
+            },
+            {
+              "id": "b282d357-8433-4ba4-a4e8-bd443dbf5833",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "f4851db6-b597-4c66-ac08-e627fa2675f4",
+              "name": "phone",
+              "required": false,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "b194ee1e-4e1a-42f1-a358-8f2e4db6af28",
+        "name": "Address",
+        "description": "Postal shipping address",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "12d5d83a-2756-4a33-823c-d30e77684a91",
+              "name": "line1",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "1 Market St"
+              }
+            },
+            {
+              "id": "1e01b8bf-26f6-4278-9fed-1c6302b9e558",
+              "name": "line2",
+              "required": false,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "8cf580d5-8766-4462-a1c1-e7e50e10e5a4",
+              "name": "city",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "San Francisco"
+              }
+            },
+            {
+              "id": "d86743f9-16b2-442d-ac5e-af5f73ec740b",
+              "name": "postalCode",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "94105"
+              }
+            },
+            {
+              "id": "04a59913-464a-4e24-856a-fb3a812daac7",
+              "name": "country",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "description": "ISO 3166-1 alpha-2",
+                "example": "US"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "f6a6a4ca-e139-4b6a-9029-0fcff87ea749",
+        "name": "OrderItem",
+        "description": "One order line; the unit price is frozen when the order is placed",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "40d724ab-232b-4d9f-8ae6-1f0f6d23ca2d",
+              "name": "productId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "4cb6dfea-21e2-426a-b09f-c52c8f1fa275",
+              "name": "quantity",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "example": "2"
+              }
+            },
+            {
+              "id": "47f7443a-4852-4d87-a1ed-3f46a6cd0888",
+              "name": "unitPrice",
+              "required": true,
+              "schema": {
+                "type": "number",
+                "example": "129.9"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "40ca0927-2d9c-40f1-b2af-4df73a1eb812",
+        "name": "Order",
+        "description": "Customer order",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "05f45646-8ede-433b-bc7d-8aa2e3b26f3e",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "ord_77xq"
+              }
+            },
+            {
+              "id": "b0727af6-27a4-44bd-83dd-1c2c4fcca382",
+              "name": "customerId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "ed2ef532-ea5d-4171-a3fd-f41f4044d345",
+              "name": "status",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "paid",
+                  "shipped",
+                  "delivered",
+                  "cancelled"
+                ]
+              }
+            },
+            {
+              "id": "50870f4e-38fe-45fb-ba7b-f63915900555",
+              "name": "items",
+              "required": true,
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "ref",
+                  "ref": "OrderItem"
+                }
+              }
+            },
+            {
+              "id": "275e44d7-352c-4ba4-bbc6-33d2c6bd9fbf",
+              "name": "shippingAddress",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Address"
+              }
+            },
+            {
+              "id": "8a082ba5-2d94-4a4a-a053-ee77d7d79007",
+              "name": "total",
+              "required": true,
+              "schema": {
+                "type": "number",
+                "example": "259.8"
+              }
+            },
+            {
+              "id": "d54e2f18-5f6a-4835-9354-111fcd0d687a",
+              "name": "currency",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "USD"
+              }
+            },
+            {
+              "id": "d6bd62d5-f77f-4e40-b44f-c4b62b3b9e12",
+              "name": "createdAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "a493918b-0ed7-46e8-8ded-02b088cc011a",
+        "name": "CreateOrderRequest",
+        "description": "Body of POST /orders",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "8273f340-94e0-4c3e-b9fd-fe5d99648503",
+              "name": "customerId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "21a73bb1-3b8c-4ce1-80fb-0221ca2bb71b",
+              "name": "items",
+              "required": true,
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": [
+                    {
+                      "id": "0b54cb75-0f47-484c-ba8c-39fd04e07560",
+                      "name": "productId",
+                      "required": true,
+                      "schema": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "id": "7f15a120-af05-4132-b94d-358d95cd5cfe",
+                      "name": "quantity",
+                      "required": true,
+                      "schema": {
+                        "type": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "4467344f-f5c6-49f4-8a7d-ed0b79a42c13",
+              "name": "shippingAddress",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Address"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "c545673a-69e7-418b-984c-e6865429a470",
+        "name": "OrderList",
+        "description": "One page of orders",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "5785e169-a2a1-4fa0-8c15-cc60350aa4dd",
+              "name": "items",
+              "required": true,
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "ref",
+                  "ref": "Order"
+                }
+              }
+            },
+            {
+              "id": "db5df0f7-a5bf-49ba-b59a-f7c099ebf43e",
+              "name": "total",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            },
+            {
+              "id": "1d8d2ae0-c513-4417-a23b-64c1b09ab2fc",
+              "name": "page",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            },
+            {
+              "id": "063871bb-d431-4eb0-be7d-e089aaa3a0a3",
+              "name": "pageSize",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "auth": {
+      "type": "bearer",
+      "bearerFormat": "JWT"
+    },
+    "endpoints": [
+      {
+        "id": "3bfc368e-5ec2-496b-82a1-37bef3c1f4fa",
+        "summary": "List all categories",
+        "description": "",
+        "tags": [
+          "Catalog"
+        ],
+        "auth": false,
+        "parameters": [],
+        "requestBody": null,
+        "responses": [
+          {
+            "id": "fe5728e6-c781-4b5a-870d-115d4851dbb2",
+            "status": "200",
+            "description": "All categories, flat",
+            "contentType": "application/json",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "Category"
+              }
+            }
+          }
+        ],
+        "method": "GET",
+        "path": "/categories",
+        "operationId": "listCategories"
+      },
+      {
+        "id": "730a9b63-6d6c-49df-9b60-fcf3b5d0fa09",
+        "summary": "Search the catalog",
+        "description": "",
+        "tags": [
+          "Catalog"
+        ],
+        "auth": false,
+        "parameters": [
+          {
+            "id": "0c2b193b-d9c2-495f-aac5-be33255bfb56",
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Full-text search on name and description",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "5b21866d-a4e8-4bfa-8e61-2767d384d334",
+            "name": "categoryId",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "4b49093a-2f6f-4524-a8cb-3affc85f51ae",
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "id": "658b36b7-9860-43da-8a56-9231df62ed9e",
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": null,
+        "responses": [
+          {
+            "id": "45d4af8e-6872-4390-8b13-9d8feb407742",
+            "status": "200",
+            "description": "Matching products",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "ProductList"
+            }
+          },
+          {
+            "id": "bc0706a6-0b9d-4cca-9bd9-48a06fbcb041",
+            "status": "400",
+            "description": "Invalid query",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "GET",
+        "path": "/products",
+        "operationId": "listProducts"
+      },
+      {
+        "id": "26c58e95-a493-4b11-b67f-b9bfa4a702b6",
+        "summary": "Add a product (staff)",
+        "description": "",
+        "tags": [
+          "Catalog"
+        ],
+        "auth": true,
+        "parameters": [],
+        "requestBody": {
+          "contentType": "application/json",
+          "required": true,
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "ProductInput"
+          }
+        },
+        "responses": [
+          {
+            "id": "9ba23a21-7818-42cc-82d6-6576b8551b65",
+            "status": "201",
+            "description": "Created",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Product"
+            }
+          },
+          {
+            "id": "380eb89a-4657-4772-a815-75f146d11303",
+            "status": "409",
+            "description": "SKU already exists",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          },
+          {
+            "id": "393a883e-488f-40f9-aa99-75019fe6829e",
+            "status": "422",
+            "description": "Validation failed",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "POST",
+        "path": "/products",
+        "operationId": "createProduct"
+      },
+      {
+        "id": "c2986a69-42d4-48b4-9dfd-b3192c3550bb",
+        "summary": "Get one product",
+        "description": "",
+        "tags": [
+          "Catalog"
+        ],
+        "auth": false,
+        "parameters": [
+          {
+            "id": "760a1413-5834-45f6-b4d0-e263b5217307",
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": null,
+        "responses": [
+          {
+            "id": "53674cb5-70a1-4109-a175-aaf42e67907b",
+            "status": "200",
+            "description": "The product",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Product"
+            }
+          },
+          {
+            "id": "02c33340-e53b-4889-acdf-7ebe5329acd4",
+            "status": "404",
+            "description": "Not found",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "GET",
+        "path": "/products/{productId}",
+        "operationId": "getProduct"
+      },
+      {
+        "id": "83d44f34-85e1-45dd-8d7a-623f05d90a38",
+        "summary": "Replace a product (staff)",
+        "description": "",
+        "tags": [
+          "Catalog"
+        ],
+        "auth": true,
+        "parameters": [
+          {
+            "id": "d5418615-a63f-4413-8a92-9849fc18c818",
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "contentType": "application/json",
+          "required": true,
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "ProductInput"
+          }
+        },
+        "responses": [
+          {
+            "id": "3598c0c5-e0c7-494f-aecd-09a4990dd67c",
+            "status": "200",
+            "description": "Updated",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Product"
+            }
+          },
+          {
+            "id": "75051558-b88c-493e-be92-2257aa3f8b5d",
+            "status": "404",
+            "description": "Not found",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          },
+          {
+            "id": "f2140404-84bb-4244-9432-9c610b9ce129",
+            "status": "422",
+            "description": "Validation failed",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/products/{productId}",
+        "operationId": "replaceProduct"
+      },
+      {
+        "id": "1312b24b-3e77-477e-b82b-e62abbcf71ba",
+        "summary": "Delete a product (staff)",
+        "description": "",
+        "tags": [
+          "Catalog"
+        ],
+        "auth": true,
+        "parameters": [
+          {
+            "id": "4cddf4d5-7133-4e20-8ee6-8e1ae65284a7",
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": null,
+        "responses": [
+          {
+            "id": "62e12463-c2c7-48d1-a9bc-f1ad2edda471",
+            "status": "204",
+            "description": "Deleted",
+            "contentType": "application/json",
+            "schema": null
+          },
+          {
+            "id": "78ad7033-c77f-4414-8c8f-1dce2d22782d",
+            "status": "404",
+            "description": "Not found",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "DELETE",
+        "path": "/products/{productId}",
+        "operationId": "deleteProduct"
+      },
+      {
+        "id": "1c412a56-d8be-4b52-bf46-76154f44ecc9",
+        "summary": "Register a customer",
+        "description": "",
+        "tags": [
+          "Customers"
+        ],
+        "auth": true,
+        "parameters": [],
+        "requestBody": {
+          "contentType": "application/json",
+          "required": true,
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "CustomerInput"
+          }
+        },
+        "responses": [
+          {
+            "id": "71f42759-de7c-4475-be0b-2f2cbee24b89",
+            "status": "201",
+            "description": "Registered",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Customer"
+            }
+          },
+          {
+            "id": "7278f557-d843-4428-aa74-392675457ba3",
+            "status": "409",
+            "description": "Email already registered",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "POST",
+        "path": "/customers",
+        "operationId": "createCustomer"
+      },
+      {
+        "id": "fde44129-6635-4238-b8fc-98e5f48cfc41",
+        "summary": "Get a customer",
+        "description": "",
+        "tags": [
+          "Customers"
+        ],
+        "auth": true,
+        "parameters": [
+          {
+            "id": "4ae8bd5e-7ca4-4748-94f3-f1cef1802d0e",
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": null,
+        "responses": [
+          {
+            "id": "d5337738-6ea7-4784-99c4-61a125856765",
+            "status": "200",
+            "description": "The customer",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Customer"
+            }
+          },
+          {
+            "id": "df27ba54-db16-4e09-aefa-f02ab5a72bcb",
+            "status": "404",
+            "description": "Not found",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "GET",
+        "path": "/customers/{customerId}",
+        "operationId": "getCustomer"
+      },
+      {
+        "id": "cfa4b7e9-71bf-4533-b737-8b0bf33456f7",
+        "summary": "List orders",
+        "description": "",
+        "tags": [
+          "Orders"
+        ],
+        "auth": true,
+        "parameters": [
+          {
+            "id": "25deb181-3a12-4ab5-bece-3f59643ce547",
+            "name": "customerId",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "a3683ab1-6fe2-4d90-9d23-3d9d6e3c863e",
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "paid",
+                "shipped",
+                "delivered",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "id": "ce716caf-3903-4cbd-abc7-a7e9747d15b2",
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "id": "26b65d81-a742-493e-b9c9-9b88de8f9e5f",
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": null,
+        "responses": [
+          {
+            "id": "350d1e8f-e592-4248-b4fa-64db76f0c099",
+            "status": "200",
+            "description": "Matching orders",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "OrderList"
+            }
+          }
+        ],
+        "method": "GET",
+        "path": "/orders",
+        "operationId": "listOrders"
+      },
+      {
+        "id": "a5518985-f16e-40df-8968-43bae5ebf13a",
+        "summary": "Place an order",
+        "description": "Reserves stock for every line and freezes unit prices. The order starts as pending until payment is confirmed.",
+        "tags": [
+          "Orders"
+        ],
+        "auth": true,
+        "parameters": [],
+        "requestBody": {
+          "contentType": "application/json",
+          "required": true,
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "CreateOrderRequest"
+          }
+        },
+        "responses": [
+          {
+            "id": "c850bca7-0b9c-45f3-9ca1-ce9859e524e3",
+            "status": "201",
+            "description": "Order placed",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Order"
+            }
+          },
+          {
+            "id": "f9478b50-8ba9-4cc8-b5d3-86123350aba8",
+            "status": "409",
+            "description": "Not enough stock",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          },
+          {
+            "id": "d28864fb-a69d-488d-9156-86b1bf3b31a0",
+            "status": "422",
+            "description": "Validation failed",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "POST",
+        "path": "/orders",
+        "operationId": "createOrder"
+      },
+      {
+        "id": "6bc36950-de88-48c7-a6f3-5bb92a6dcc77",
+        "summary": "Get an order",
+        "description": "",
+        "tags": [
+          "Orders"
+        ],
+        "auth": true,
+        "parameters": [
+          {
+            "id": "2b71c8a1-e5ec-4c86-99be-baec5da357eb",
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": null,
+        "responses": [
+          {
+            "id": "477a0c33-dfd3-43f4-b36e-388fa091f173",
+            "status": "200",
+            "description": "The order",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Order"
+            }
+          },
+          {
+            "id": "4206b305-4382-45c4-87ff-5d64195f074d",
+            "status": "404",
+            "description": "Not found",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "GET",
+        "path": "/orders/{orderId}",
+        "operationId": "getOrder"
+      },
+      {
+        "id": "ef16047a-fef1-46cb-9f59-357967742d1a",
+        "summary": "Cancel an order",
+        "description": "Only pending or paid orders can be cancelled; reserved stock is released.",
+        "tags": [
+          "Orders"
+        ],
+        "auth": true,
+        "parameters": [
+          {
+            "id": "08095447-78a3-410f-a81f-97e1ec30ae0b",
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": null,
+        "responses": [
+          {
+            "id": "9f2a7932-ad4f-4f66-a988-1c2ef23ef541",
+            "status": "200",
+            "description": "Cancelled",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Order"
+            }
+          },
+          {
+            "id": "883b1931-e366-4037-a5b3-253d76d4b8c3",
+            "status": "404",
+            "description": "Not found",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          },
+          {
+            "id": "c5051c0b-d4c5-470d-b842-28cdf50083ce",
+            "status": "409",
+            "description": "Order already shipped",
+            "contentType": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "Error"
+            }
+          }
+        ],
+        "method": "POST",
+        "path": "/orders/{orderId}/cancel",
+        "operationId": "cancelOrder"
+      }
+    ]
+  }
+}

@@ -1,0 +1,1517 @@
+{
+  "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+  "name": "Wallet Ledger RPC",
+  "type": "jsonrpc",
+  "version": "2.0.0",
+  "description": "JSON-RPC 2.0 API of a multi-currency wallet ledger: open accounts, move, reverse and hold money, and read double-entry statements. Amounts are exact decimal strings (Money), lists use cursor pagination, and every money-moving call needs an idempotencyKey. Calls are authenticated with a service token sent as the Authorization header of the HTTP transport.",
+  "spec": {
+    "servers": [
+      {
+        "id": "57a2fde5-2db6-4d18-889e-cb097d490d04",
+        "url": "https://ledger.example.com/v2/rpc",
+        "description": "Production"
+      },
+      {
+        "id": "cfcf7e6b-9cac-456e-b42a-0b8636d1c228",
+        "url": "https://ledger.sandbox.example.com/v2/rpc",
+        "description": "Sandbox"
+      }
+    ],
+    "models": [
+      {
+        "id": "e165adbb-d695-4858-8ed1-49ff64e34919",
+        "name": "Account",
+        "description": "Wallet account holding one currency",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "28254931-9fe4-4180-b8ba-a31c0665bc95",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "acc_01HF3K"
+              }
+            },
+            {
+              "id": "64e88444-399a-49eb-b5c4-09665d7cd29b",
+              "name": "ownerId",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "usr_7781"
+              }
+            },
+            {
+              "id": "6f466e7c-28fa-4e32-98ce-e7bb6a2a10a8",
+              "name": "currency",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "description": "ISO 4217 code",
+                "example": "EUR"
+              }
+            },
+            {
+              "id": "ba3bcf6c-bbfc-47b8-bca2-83394f443863",
+              "name": "balance",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "ecb16e40-8e1a-4e64-9f95-63e3a06e68c0",
+              "name": "availableBalance",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money",
+                "description": "balance minus active holds"
+              }
+            },
+            {
+              "id": "6efed0ad-9a64-4731-8795-cda9c7063a66",
+              "name": "status",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "frozen",
+                  "closed"
+                ]
+              }
+            },
+            {
+              "id": "513ec3b3-384e-437c-8aa7-f759bb4617bf",
+              "name": "statusReason",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "id": "950549dc-4c78-48b0-a795-af5b88d80b1a",
+              "name": "nickname",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "example": "Holiday savings"
+              }
+            },
+            {
+              "id": "c4c55831-f3ad-435c-9a2a-2fc7c5a0d3a8",
+              "name": "overdraftLimit",
+              "required": false,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "7df33ab4-53de-4c4d-9fc3-3f8f1f3b2204",
+              "name": "createdAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "9cd5e5a1-8b90-4555-8474-c192b9e7f683",
+        "name": "Transfer",
+        "description": "Movement of money between two accounts of the same currency",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "9eb1f9f7-1fd1-48e5-a827-1675d4be38c6",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "trf_9Q2M"
+              }
+            },
+            {
+              "id": "ad9b116e-df50-44b7-bd3e-380b1e0c053f",
+              "name": "fromAccountId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "55aa8f36-60fc-4939-8e92-dd3ac075383f",
+              "name": "toAccountId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "560d9d76-fc6c-41e8-8aff-e9cdd3a50740",
+              "name": "amount",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "6cfdac38-0b75-406b-b5f0-e7cbf219caee",
+              "name": "fee",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "024a93c0-199d-4035-a07d-eb7c9fc7b88e",
+              "name": "status",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "processing",
+                  "completed",
+                  "failed",
+                  "reversed"
+                ]
+              }
+            },
+            {
+              "id": "8ce9bf99-ffd0-4fb8-adbe-d5d40213add9",
+              "name": "memo",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "example": "Rent October"
+              }
+            },
+            {
+              "id": "fed17154-9031-489b-ae3e-06d9a116f166",
+              "name": "reference",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "description": "Caller's own reference, e.g. an invoice number",
+                "example": "INV-2026-0042"
+              }
+            },
+            {
+              "id": "ac82433f-8d0d-4fcb-9714-240576f5dc6d",
+              "name": "holdId",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "nullable": true,
+                "description": "Set when the transfer captured a hold"
+              }
+            },
+            {
+              "id": "d78f72d9-0407-499e-95dc-5d7d8545ce3e",
+              "name": "reversalOf",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "nullable": true,
+                "description": "Original transfer id when this transfer is a reversal"
+              }
+            },
+            {
+              "id": "f6e2bb89-17a4-45fb-bac9-f79be701130b",
+              "name": "failureReason",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "id": "d60fdefa-d173-4c73-80a7-535fe41dbd82",
+              "name": "createdAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            {
+              "id": "ec048fe8-839a-4269-913c-dd98758a890f",
+              "name": "completedAt",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "1de97912-2e62-4f23-a1aa-4c4c444b47f1",
+        "name": "LedgerEntry",
+        "description": "One side of a posted transfer",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "6a369dc6-3dff-48f8-bea1-480a35d981d9",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "ent_44c1"
+              }
+            },
+            {
+              "id": "5211f0c3-040d-418f-b2ec-02517ed383ad",
+              "name": "accountId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "09c7d25b-80cf-44c7-beae-f14d4655f595",
+              "name": "transferId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "46aa240f-10e0-4bae-9abb-d949965a8155",
+              "name": "direction",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "debit",
+                  "credit"
+                ]
+              }
+            },
+            {
+              "id": "2db9cd0d-ab65-4e86-9077-fe5ef1c30750",
+              "name": "amount",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "80ea2900-934d-40d9-9725-22ffe2c64717",
+              "name": "balanceAfter",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "57d34daf-c033-4bca-8eb9-83f3d1ce8bd1",
+              "name": "description",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "example": "Transfer to acc_02XY · Rent October"
+              }
+            },
+            {
+              "id": "1a7f6e87-11f6-4e7e-a5e5-d44892d41673",
+              "name": "postedAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "996e86a0-219e-42b2-90c0-116daf5fd75e",
+        "name": "Health",
+        "description": "Result of system.ping",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "d32c8413-d7dc-410a-9767-755724408697",
+              "name": "status",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "degraded",
+                  "maintenance"
+                ]
+              }
+            },
+            {
+              "id": "bd82906d-9dfc-4b39-b31a-6abfb67a2c1e",
+              "name": "time",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            {
+              "id": "bf4759ec-5403-4a65-b527-f2c088a97411",
+              "name": "version",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "example": "2.0.0"
+              }
+            },
+            {
+              "id": "9af8d4c2-8f17-4192-abf9-f3735c3ad4fe",
+              "name": "region",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "eu-west-1"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "f521cc4c-a6d9-46ba-8183-1e4334b44001",
+        "name": "Quote",
+        "description": "Price of a transfer before it is made",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "92c6be98-59ba-4343-abe2-1017537a41a9",
+              "name": "amount",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "eb48b6db-541b-479f-92de-d4704b532d6a",
+              "name": "fee",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "40a04f07-93f9-441f-8b38-e26504b905f1",
+              "name": "total",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money",
+                "description": "amount + fee debited from the source"
+              }
+            },
+            {
+              "id": "1ee8f3b7-ad1b-4fd3-ad5c-bd16d4eb5e80",
+              "name": "expiresAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "7ab09315-11ec-4895-9ce1-b799fe0952a9",
+        "name": "Money",
+        "description": "Exact amount as a decimal string plus its currency",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "1af6d47b-2c28-41f7-a409-aa7cf5267b2e",
+              "name": "amount",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "250.00"
+              }
+            },
+            {
+              "id": "eee14427-9e2a-4408-9e4e-b201069c9994",
+              "name": "currency",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "description": "ISO 4217 code",
+                "example": "EUR"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "d487bf84-087a-4f83-9ff0-5ab78424a4ea",
+        "name": "Hold",
+        "description": "Authorization hold: reserves funds on an account until captured, released or expired",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "acb901f6-af89-479a-8e50-3510058c6ce4",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "example": "hld_3Rk8"
+              }
+            },
+            {
+              "id": "4e4728a5-9c77-45d0-a40a-c5d7819d43e1",
+              "name": "accountId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "08006d23-309f-4d43-8739-b64fe0ff5fe1",
+              "name": "amount",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "ba43e961-396a-4473-b25d-3c5dfe5c754d",
+              "name": "capturedAmount",
+              "required": false,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "bc90fa6a-096f-4eef-86fd-1a2e4235ce98",
+              "name": "status",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "captured",
+                  "released",
+                  "expired"
+                ]
+              }
+            },
+            {
+              "id": "efaaa7d0-f5a2-4124-9f93-cf91f16d1934",
+              "name": "reference",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "example": "hotel-booking-5521"
+              }
+            },
+            {
+              "id": "13cd6a52-58f7-43c8-b030-d78d32c640ea",
+              "name": "expiresAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            {
+              "id": "5955a9d3-78fd-4ef5-9d5f-f2319a983a0a",
+              "name": "createdAt",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "ff3d8ed8-d839-459c-8ad5-de486436ddeb",
+        "name": "AccountPage",
+        "description": "Cursor page of accounts",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "f2fc8250-cbb1-43ba-9a1b-dc65f60d5c47",
+              "name": "items",
+              "required": true,
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "ref",
+                  "ref": "Account"
+                }
+              }
+            },
+            {
+              "id": "d6d9b6f3-17b1-40b4-87d0-572ed72558c5",
+              "name": "nextCursor",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "nullable": true,
+                "description": "null on the last page"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "63bb342b-6e9d-4d46-9759-21d6332dc308",
+        "name": "TransferPage",
+        "description": "Cursor page of transfers",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "884651c3-7cc3-4a09-8e5b-b966be44af6e",
+              "name": "items",
+              "required": true,
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "ref",
+                  "ref": "Transfer"
+                }
+              }
+            },
+            {
+              "id": "668b85a5-dd6b-4d44-93d3-ca129ac6e155",
+              "name": "nextCursor",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "9d5a1671-d646-4f30-b642-df5d9eeea944",
+        "name": "Statement",
+        "description": "Ledger entries of an account with opening and closing balances",
+        "schema": {
+          "type": "object",
+          "properties": [
+            {
+              "id": "3f19dce2-3b24-4c59-97a4-848ab79e4030",
+              "name": "accountId",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "id": "958561c0-a926-4c2f-aeb5-faace3333431",
+              "name": "openingBalance",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "7bf024b8-3acf-48ff-bb14-4e9602a64838",
+              "name": "closingBalance",
+              "required": true,
+              "schema": {
+                "type": "ref",
+                "ref": "Money"
+              }
+            },
+            {
+              "id": "7c0df013-f1d4-465f-842d-cfb7637a0fe5",
+              "name": "entries",
+              "required": true,
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "ref",
+                  "ref": "LedgerEntry"
+                }
+              }
+            },
+            {
+              "id": "e07d11c1-997f-4214-98ca-fc33c8927bf5",
+              "name": "nextCursor",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "paramStructure": "by-name",
+    "methods": [
+      {
+        "id": "db4fb180-5bc9-4bc3-a961-fea5529e65a9",
+        "summary": "Open a wallet account",
+        "description": "Creates an empty account for an owner in one currency. An owner can hold one account per currency.",
+        "notification": false,
+        "params": [
+          {
+            "id": "8c470d0d-2036-452b-9d0a-23ba846060bc",
+            "name": "ownerId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "455d4af3-d9d7-415f-bb52-523e438760a2",
+            "name": "currency",
+            "required": true,
+            "description": "ISO 4217 code",
+            "schema": {
+              "type": "string",
+              "example": "EUR"
+            }
+          },
+          {
+            "id": "72008315-a524-4bb0-9f79-4a1474b4d775",
+            "name": "nickname",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "result": {
+          "name": "account",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Account"
+          }
+        },
+        "errors": [
+          {
+            "id": "5863b640-0831-475d-8a47-07a52d827915",
+            "code": 1010,
+            "message": "Owner not found",
+            "description": ""
+          },
+          {
+            "id": "37cb009f-d346-464f-bf84-554f5e9bbc49",
+            "code": 1011,
+            "message": "Unsupported currency",
+            "description": ""
+          },
+          {
+            "id": "c71be173-81ff-42a6-9448-527df6326eed",
+            "code": 1012,
+            "message": "Owner already has an account in this currency",
+            "description": ""
+          }
+        ],
+        "name": "account.open"
+      },
+      {
+        "id": "3dfcf3b5-e5d0-4865-8e6f-8b95e4b04283",
+        "summary": "Get one account with its current balance",
+        "description": "",
+        "notification": false,
+        "params": [
+          {
+            "id": "f7d97e54-07c7-42b3-a94c-fb3c0a2c076c",
+            "name": "accountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "result": {
+          "name": "account",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Account"
+          }
+        },
+        "errors": [
+          {
+            "id": "cf8dbdab-8540-4863-8910-4832d372d3ac",
+            "code": 1001,
+            "message": "Account not found",
+            "description": ""
+          }
+        ],
+        "name": "account.get"
+      },
+      {
+        "id": "9742c58e-2f02-457a-8ead-c28453ba8619",
+        "summary": "List the accounts of an owner",
+        "description": "",
+        "notification": false,
+        "params": [
+          {
+            "id": "8b5c202e-6d64-482e-9a67-6b06e13dccf5",
+            "name": "ownerId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "edb122a2-a2cc-4b51-97ab-0a07b15bb04e",
+            "name": "cursor",
+            "required": false,
+            "description": "nextCursor of the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "38cbc0f3-66a2-4160-8eb6-fa9a6cc9cd78",
+            "name": "limit",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "result": {
+          "name": "page",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "AccountPage"
+          }
+        },
+        "errors": [
+          {
+            "id": "ae292075-4cb0-4e7a-8e05-3485aa17025a",
+            "code": 1010,
+            "message": "Owner not found",
+            "description": ""
+          }
+        ],
+        "name": "account.list"
+      },
+      {
+        "id": "e9325088-c88b-4fd8-b74a-5fe8a50f6ecf",
+        "summary": "Move money between two accounts",
+        "description": "Both accounts must use the same currency as amount. The transfer is posted atomically: one debit entry on the source and one credit entry on the destination. idempotencyKey is mandatory so that network retries never move money twice.",
+        "notification": false,
+        "params": [
+          {
+            "id": "25e3e3f5-cb41-4964-abff-882ba278850f",
+            "name": "fromAccountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "f09014f4-ef00-4bea-a192-a636c7338825",
+            "name": "toAccountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "d81c52d6-9e32-4fcb-974b-cce94b95be47",
+            "name": "amount",
+            "required": true,
+            "description": "Positive amount; its currency must match both accounts",
+            "schema": {
+              "type": "ref",
+              "ref": "Money"
+            }
+          },
+          {
+            "id": "72082dff-6743-41aa-9cbe-47b049cd09d4",
+            "name": "idempotencyKey",
+            "required": true,
+            "description": "Retrying with the same key returns the original transfer",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "id": "4302f191-a551-4a70-916e-1856b04adb46",
+            "name": "memo",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "ffb8f85a-1252-476e-8085-a09f8d8d8102",
+            "name": "reference",
+            "required": false,
+            "description": "Caller's own reference, returned on the transfer",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "result": {
+          "name": "transfer",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Transfer"
+          }
+        },
+        "errors": [
+          {
+            "id": "1b1e2517-dae8-4601-b955-37d445e9b2df",
+            "code": 1001,
+            "message": "Account not found",
+            "description": ""
+          },
+          {
+            "id": "c983e2db-a6f2-48a4-8aba-cac40796cec4",
+            "code": 2001,
+            "message": "Insufficient funds",
+            "description": ""
+          },
+          {
+            "id": "847d3493-43b6-461c-a093-26f94769d76a",
+            "code": 2002,
+            "message": "Currency mismatch",
+            "description": ""
+          },
+          {
+            "id": "fa1864f9-77fd-4a01-9474-8f11cda749d1",
+            "code": 2003,
+            "message": "Source account is not open",
+            "description": ""
+          },
+          {
+            "id": "4dd37aa6-0ade-47dd-bb53-2b5b909db442",
+            "code": 2004,
+            "message": "Idempotency key reused with different params",
+            "description": ""
+          }
+        ],
+        "name": "transfer.create"
+      },
+      {
+        "id": "3086ecc3-63d5-4caa-bdb6-90abe64e3860",
+        "summary": "Get one transfer",
+        "description": "",
+        "notification": false,
+        "params": [
+          {
+            "id": "a04fee96-762f-4e54-8167-46794600d0d4",
+            "name": "transferId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "result": {
+          "name": "transfer",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Transfer"
+          }
+        },
+        "errors": [
+          {
+            "id": "b0b9637a-f251-4880-a7a6-93972d753a41",
+            "code": 1002,
+            "message": "Transfer not found",
+            "description": ""
+          }
+        ],
+        "name": "transfer.get"
+      },
+      {
+        "id": "00bc3edf-6066-405d-a3a2-36730dbf3240",
+        "summary": "Account statement",
+        "description": "Ledger entries of an account within an optional time window, oldest first, with opening and closing balances. Replaces ledger.entries.",
+        "notification": false,
+        "params": [
+          {
+            "id": "af379260-902b-4494-b070-65ac94711d75",
+            "name": "accountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "0eaab04a-2fa5-4ceb-a048-0a79cf672d69",
+            "name": "from",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "id": "5db5efaa-0555-457b-ac5e-8a98fd155afc",
+            "name": "to",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "id": "be5b98e3-f971-4aff-8ed9-abe950ba56a7",
+            "name": "cursor",
+            "required": false,
+            "description": "nextCursor of the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "9240ccda-4ae3-43a4-830a-1541c62c7e69",
+            "name": "limit",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "result": {
+          "name": "statement",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Statement"
+          }
+        },
+        "errors": [
+          {
+            "id": "f3d86de6-1652-4e78-ae16-08b607ca0522",
+            "code": 1001,
+            "message": "Account not found",
+            "description": ""
+          },
+          {
+            "id": "36829d91-30c4-443f-ae7d-eb5cab92719a",
+            "code": 3001,
+            "message": "Invalid time window",
+            "description": ""
+          }
+        ],
+        "name": "account.statement"
+      },
+      {
+        "id": "d023112a-fd7f-48ac-89e8-d8ab00966936",
+        "summary": "Health check with serving region",
+        "description": "",
+        "notification": false,
+        "params": [],
+        "result": {
+          "name": "health",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Health"
+          }
+        },
+        "errors": [],
+        "name": "system.health"
+      },
+      {
+        "id": "ddc60863-154c-4c8f-a326-ca6b6a0a4179",
+        "summary": "Quote the fee of a transfer",
+        "description": "Read-only; nothing is reserved. The quote is valid for 60 seconds.",
+        "notification": false,
+        "params": [
+          {
+            "id": "82a775ee-6e74-40a7-9d24-7363db04a404",
+            "name": "fromAccountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "94a46561-cadb-4688-a391-5606598209b4",
+            "name": "toAccountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "a3a9e787-8156-43ce-bbd4-20884b06f70c",
+            "name": "amount",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "ref",
+              "ref": "Money"
+            }
+          }
+        ],
+        "result": {
+          "name": "quote",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Quote"
+          }
+        },
+        "errors": [
+          {
+            "id": "d48b7b76-1a5a-4b1b-905a-48189db9d86f",
+            "code": 1001,
+            "message": "Account not found",
+            "description": ""
+          },
+          {
+            "id": "d33b4302-99f2-438a-bf09-6be09485c7c3",
+            "code": 2002,
+            "message": "Currency mismatch",
+            "description": ""
+          }
+        ],
+        "name": "transfer.quote"
+      },
+      {
+        "id": "7c5b478e-4dc9-4905-90ac-79cd3dd75efc",
+        "summary": "List transfers of an account",
+        "description": "Both incoming and outgoing transfers, newest first.",
+        "notification": false,
+        "params": [
+          {
+            "id": "463e0a9e-e7e4-4b54-a9ff-22df511e3088",
+            "name": "accountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "dad483e2-e780-408b-aae5-599f4e2b7a26",
+            "name": "status",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "processing",
+                "completed",
+                "failed",
+                "reversed"
+              ]
+            }
+          },
+          {
+            "id": "5920d315-4c62-48e1-a471-47cfa809d520",
+            "name": "cursor",
+            "required": false,
+            "description": "nextCursor of the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "548a4715-64ec-417c-bead-aaeebf082ed8",
+            "name": "limit",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "result": {
+          "name": "page",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "TransferPage"
+          }
+        },
+        "errors": [
+          {
+            "id": "a5770092-7d0f-43d5-bb0e-5dda57618f9a",
+            "code": 1001,
+            "message": "Account not found",
+            "description": ""
+          }
+        ],
+        "name": "transfer.list"
+      },
+      {
+        "id": "d5448a02-47e2-4eed-b187-b33fcc1ad386",
+        "summary": "Freeze, unfreeze or close an account",
+        "description": "Replaces account.freeze and account.unfreeze. Closing requires a zero balance and no active holds; closed accounts cannot be reopened.",
+        "notification": false,
+        "params": [
+          {
+            "id": "8c5c2519-cdd2-4578-9187-a066cca6f4f4",
+            "name": "accountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "f69b7972-8ecf-4957-b65a-6ab83bd75a09",
+            "name": "status",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "frozen",
+                "closed"
+              ]
+            }
+          },
+          {
+            "id": "252d352f-891b-4c21-83ea-ab142fe293c3",
+            "name": "reason",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "example": "Suspicious activity reported"
+            }
+          }
+        ],
+        "result": {
+          "name": "account",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Account"
+          }
+        },
+        "errors": [
+          {
+            "id": "87f3ed3c-0d88-46dd-a736-082da25e80e6",
+            "code": 1001,
+            "message": "Account not found",
+            "description": ""
+          },
+          {
+            "id": "9dba82d0-3a33-4e83-b974-5630f118392e",
+            "code": 1013,
+            "message": "Account is closed",
+            "description": ""
+          },
+          {
+            "id": "9f148334-98b0-4635-bb8e-79c0add67054",
+            "code": 1015,
+            "message": "Balance must be zero to close",
+            "description": ""
+          }
+        ],
+        "name": "account.setStatus"
+      },
+      {
+        "id": "1ed86224-a1d6-4095-8761-127508bf3c96",
+        "summary": "Reverse a completed transfer",
+        "description": "Posts a new transfer in the opposite direction (reversalOf = original id) and marks the original as reversed. Allowed within 30 days.",
+        "notification": false,
+        "params": [
+          {
+            "id": "2524302c-a393-47e5-babe-d60f02d439a5",
+            "name": "transferId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "b6f1ab14-4f96-4e99-b661-2d938549fd69",
+            "name": "reason",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "5fa8ecbd-2e8c-48a8-bf07-4f8d627d24bd",
+            "name": "idempotencyKey",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "result": {
+          "name": "reversal",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Transfer"
+          }
+        },
+        "errors": [
+          {
+            "id": "4a3389d0-f32a-48e8-8ad1-e58792ab9248",
+            "code": 1002,
+            "message": "Transfer not found",
+            "description": ""
+          },
+          {
+            "id": "0494d9c6-6060-4bbd-8b95-b57c0993ff2d",
+            "code": 2001,
+            "message": "Insufficient funds",
+            "description": ""
+          },
+          {
+            "id": "cf1714f5-ad2d-439c-b262-fa6c7e2c42a0",
+            "code": 2010,
+            "message": "Transfer cannot be reversed",
+            "description": ""
+          }
+        ],
+        "name": "transfer.reverse"
+      },
+      {
+        "id": "3c04528f-8e0f-40dd-8d62-1d70bc53c6c7",
+        "summary": "Reserve funds on an account",
+        "description": "Lowers availableBalance by amount until the hold is captured, released or expires.",
+        "notification": false,
+        "params": [
+          {
+            "id": "c0cb71f6-d4aa-421a-b9c6-94d347f132e7",
+            "name": "accountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "da5fd508-635a-484b-a884-662fa0dc23d7",
+            "name": "amount",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "ref",
+              "ref": "Money"
+            }
+          },
+          {
+            "id": "6542452f-21a1-4433-9570-e066199a3a92",
+            "name": "expiresAt",
+            "required": true,
+            "description": "At most 7 days ahead",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "id": "20bf9ed7-fdaf-4000-8c23-111a46fafcbb",
+            "name": "reference",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "b3484b76-d062-4971-a460-c0897e31de66",
+            "name": "idempotencyKey",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "result": {
+          "name": "hold",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Hold"
+          }
+        },
+        "errors": [
+          {
+            "id": "e0ceafb9-e1ae-4bec-bfc6-e5b2a4ee262b",
+            "code": 1001,
+            "message": "Account not found",
+            "description": ""
+          },
+          {
+            "id": "a848c1e5-4fcc-4059-8e69-eb734da686a8",
+            "code": 2001,
+            "message": "Insufficient funds",
+            "description": ""
+          },
+          {
+            "id": "1134a4cb-dbe4-464e-8172-88b6035f3f15",
+            "code": 2003,
+            "message": "Source account is not open",
+            "description": ""
+          }
+        ],
+        "name": "hold.create"
+      },
+      {
+        "id": "333e18f1-7553-4bb2-a5e1-ec6caa2cd2c8",
+        "summary": "Turn a hold into a transfer",
+        "description": "Captures all or part of the held amount; any remainder is released.",
+        "notification": false,
+        "params": [
+          {
+            "id": "2984770e-b3ac-4f61-ad56-9916c8939ad1",
+            "name": "holdId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "fba3bb47-7516-4b07-8cff-675eec1b1327",
+            "name": "toAccountId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "id": "4b62ef1c-203a-47e7-a074-0151bc7de5ec",
+            "name": "amount",
+            "required": false,
+            "description": "Defaults to the full held amount",
+            "schema": {
+              "type": "ref",
+              "ref": "Money"
+            }
+          }
+        ],
+        "result": {
+          "name": "transfer",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Transfer"
+          }
+        },
+        "errors": [
+          {
+            "id": "f7a7a401-4a7f-4390-b760-234b8beebd50",
+            "code": 1003,
+            "message": "Hold not found",
+            "description": ""
+          },
+          {
+            "id": "3f30390c-6fc0-4bc6-a03e-1db18b9768a1",
+            "code": 2020,
+            "message": "Hold is not active",
+            "description": ""
+          },
+          {
+            "id": "1f6c7934-6fb5-4b0b-80cf-afc39ce5ef8b",
+            "code": 2021,
+            "message": "Capture exceeds held amount",
+            "description": ""
+          }
+        ],
+        "name": "hold.capture"
+      },
+      {
+        "id": "842e172f-05f9-4d5c-918d-ed22114a08f7",
+        "summary": "Release a hold without moving money",
+        "description": "",
+        "notification": false,
+        "params": [
+          {
+            "id": "665d4641-9479-4984-9512-907968480ada",
+            "name": "holdId",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "result": {
+          "name": "hold",
+          "description": "",
+          "schema": {
+            "type": "ref",
+            "ref": "Hold"
+          }
+        },
+        "errors": [
+          {
+            "id": "bb0d4446-09db-48cd-8c5a-6c603648b8a5",
+            "code": 1003,
+            "message": "Hold not found",
+            "description": ""
+          },
+          {
+            "id": "9569333f-fe36-4072-9af1-2745f59fb84e",
+            "code": 2020,
+            "message": "Hold is not active",
+            "description": ""
+          }
+        ],
+        "name": "hold.release"
+      }
+    ]
+  }
+}
