@@ -28,6 +28,7 @@
   "dependencies": {
     "@airsim/shared": "*",
     "ajv": "^8.20.0",
-    "ajv-formats": "^3.0.1"
+    "ajv-formats": "^3.0.1",
+    "ws": "^8.22.0"
   }
 }
