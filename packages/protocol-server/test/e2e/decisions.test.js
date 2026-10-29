@@ -84,7 +84,7 @@ t('bypass, simulate, reject, 405 and legacy path decisions (store-api 3.4.1)', a
 
     // simulate: payments does not exist in S 1.1.0
     await stack.call(runId, 'DELETE', '/__requests');
-    const pay = await stack.call(runId, 'POST', '/v2/orders/ord-1/payments', { amount: 10, method: 'card' });
+    const pay = await stack.call(runId, 'POST', '/v2/orders/ord-1/payments', { method: 'card', token: 'tok_1' }, { 'Idempotency-Key': '6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7' });
     assert.equal(pay.status, 201, JSON.stringify(pay));
     assert.equal(pay.body.orderId, 'ord-1');
     assert.notEqual(pay.body.id, 'ord-1');
@@ -139,8 +139,10 @@ t('declared features: 3.6.0-dev.2 forwards payments to /v1 and validates against
   const runId = await startRun(config);
   try {
     await stack.call(runId, 'DELETE', '/__requests');
-    const pay = await stack.call(runId, 'POST', '/v2/orders/ord-1/payments', { amount: 10, method: 'card' });
-    assert.ok(pay.status < 500, JSON.stringify(pay));
+    // Deliberately invalid for T (no Idempotency-Key, no token): bypass still forwards it and only
+    // records the request violations against the target (only simulate answers 400).
+    const pay = await stack.call(runId, 'POST', '/v2/orders/ord-1/payments', { method: 'card' });
+    assert.ok(pay.status < 500 && pay.status !== 400, JSON.stringify(pay));
     const log = await moduleRequests(runId);
     assert.ok(log.some((r) => r.path === '/v1/orders/ord-1/payments'), JSON.stringify(log));
     const { hit } = await eventsUntil(runId, (items) => items.find(

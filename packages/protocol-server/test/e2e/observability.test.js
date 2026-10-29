@@ -181,7 +181,7 @@ t('resilience: events sent during an ingest outage arrive exactly once and metri
 
 t('export: ndjson filters, HAR 1.2 with _air.decision, CLI export writes HAR', async () => {
   // Produce a simulated exchange first (payments is added in 2.0.0, so 3.4.1 simulates it).
-  const sim = await stack.call(runId, 'POST', '/v2/orders/ord-1/payments', { amount: { amount: '1.00', currency: 'USD' } });
+  const sim = await stack.call(runId, 'POST', '/v2/orders/ord-1/payments', { method: 'card', token: 'tok_1' }, { 'Idempotency-Key': '6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7' });
   assert.ok(sim.status < 500, JSON.stringify(sim));
   await waitFor(async () => {
     const items = await listAll(runId, { service: 'store-api', direction: 'ingress', decision: 'simulate' });

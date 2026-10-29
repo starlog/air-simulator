@@ -40,5 +40,10 @@ E2E 실행: `npm run build:proxy && bash examples/golden-store/fixtures/build.sh
 
 - **AC-9**: 테스트는 Protocol Server 프로세스 전체가 아니라 ingest 리스너(프록시가 붙는 포트)만
   60초 중지한다. 프록시 입장에서는 같은 장애다.
-- **simulate 요청 검증**: 요청이 T 스키마 검증에 실패해도 합성 응답을 그대로 반환하고 위반만 기록한다.
-  PRD에 차단 여부가 정해져 있지 않다.
+
+## 결정 사항
+
+- **simulate 요청 검증 (2026-10-29 결정)**: simulate 판정 operation에 대한 요청이 T 요청 검증에 실패하면
+  합성하지 않고 `400 { code: "request-invalid", violations }`로 응답한다(엄격한 T 구현처럼 동작).
+  위반은 이벤트 `validation`에 그대로 기록된다. `policies.validateRequests: off`이면 검증하지 않는다.
+  bypass·reject 요청의 검증은 기록만 한다. 검증: proxy http.test, e2e/m1-acceptance(AC-4).

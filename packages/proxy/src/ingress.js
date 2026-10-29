@@ -174,6 +174,16 @@ export function sendProxyError(req, res, rec, status, code, message, extraHeader
 }
 
 /** Sends a locally produced response ({ status, headers, body: Buffer|undefined }). */
+/** 400 body for a simulated request that fails T request validation. */
+export function requestInvalidResponse(violations) {
+  const body = Buffer.from(JSON.stringify({
+    code: 'request-invalid',
+    message: 'request does not match the target protocol version',
+    violations: violations.map(({ path, message }) => ({ path, message })),
+  }));
+  return { status: 400, headers: { 'content-type': 'application/json' }, body };
+}
+
 export function sendLocal(req, res, rec, out, extraHeaders = {}) {
   const status = out.status;
   const headers = { ...(out.headers || {}), ...extraHeaders };
@@ -775,7 +785,7 @@ export async function startIngress(deps) {
     }
   }
 
-  async function local(ctx, produce, { limit = MAX_SIMULATE_BODY, validate = true } = {}) {
+  async function local(ctx, produce, { limit = MAX_SIMULATE_BODY, validate = true, rejectInvalid = false } = {}) {
     const { req, res, rec, plan, match } = ctx;
     const body = await readBody(req, rec, limit);
     if (body.aborted && res.destroyed) return;
@@ -791,6 +801,13 @@ export async function startIngress(deps) {
         body: body.size ? body.body : undefined,
       });
       if (v && v.length) rec.setValidation(v);
+      // A simulated operation answers like a strict T implementation: invalid requests get 400.
+      const violations = (v || []).filter((x) => !x.skipped);
+      if (rejectInvalid && violations.length) {
+        rec.setTiming({ upstreamMs: 0, simulatedDelayMs: 0 });
+        sendLocal(req, res, rec, requestInvalidResponse(violations), responseHeaders(plan, rec, ctx.decision));
+        return;
+      }
     }
     const out = produce(body.body);
     rec.setTiming({ upstreamMs: 0, simulatedDelayMs: 0 });
@@ -845,7 +862,7 @@ export async function startIngress(deps) {
           );
           if (out.stub !== undefined) rec.event.stub = out.stub;
           return out;
-        });
+        }, { rejectInvalid: true });
       case 'reject':
       default:
         return local(ctx, () => rejectOut(plan, match));

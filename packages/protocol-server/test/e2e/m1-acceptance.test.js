@@ -64,7 +64,8 @@ t('AC-4 / AC-21 / AC-48: payment stub merge, OPTIONS synthesis, masked export', 
   try {
     // AC-4: simulated 201 that satisfies the T Payment schema, stub merged, orderId echoed.
     const pay = await stack.call(runId, 'POST', '/v2/orders/ord-9/payments',
-      { amount: { amount: '1.00', currency: 'USD' } }, { Authorization: 'Bearer secret-abcd' });
+      { method: 'card', token: 'tok_1' },
+      { Authorization: 'Bearer secret-abcd', 'Idempotency-Key': '6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7' });
     assert.equal(pay.status, 201, JSON.stringify(pay));
     assert.equal(pay.headers['x-air-decision'], 'simulate');
     assert.equal(pay.body.status, 'succeeded', 'stub body merged');
@@ -75,6 +76,10 @@ t('AC-4 / AC-21 / AC-48: payment stub merge, OPTIONS synthesis, masked export', 
       { key: 'POST /orders/{orderId}/payments', target: ep }, 201, 'application/json', Buffer.from(JSON.stringify(pay.body)), {},
     );
     assert.deepEqual(violations, [], 'synthesized body satisfies the T Payment schema');
+    // An invalid request to a simulated operation is answered with 400, like a strict T server.
+    const invalid = await stack.call(runId, 'POST', '/v2/orders/ord-9/payments', { method: 'card' });
+    assert.equal(invalid.status, 400, JSON.stringify(invalid));
+    assert.equal(invalid.body.code, 'request-invalid');
 
     // AC-21: OPTIONS on a path without a bypass operation is synthesized.
     const opt = await stack.call(runId, 'OPTIONS', '/v2/products');

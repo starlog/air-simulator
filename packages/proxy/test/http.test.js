@@ -278,10 +278,14 @@ test('simulate returns 201 for POST /v2/orders/{id}/payments without calling ups
   const r = await request(ports.main, {
     method: 'POST',
     path: '/v2/orders/o1/payments',
-    headers: { 'content-type': 'application/json', authorization: 'Bearer secret-token-1234' },
-    body: JSON.stringify({ password: 'hunter2', method: 'card' }),
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer secret-token-1234',
+      'idempotency-key': '6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7',
+    },
+    body: JSON.stringify({ password: 'hunter2', method: 'card', token: 'tok_1' }),
   });
-  assert.equal(r.status, 201);
+  assert.equal(r.status, 201, r.body);
   assert.equal(r.headers['x-air-decision'], 'simulate');
   assert.equal(r.headers['content-type'], 'application/json');
   assert.ok(JSON.parse(r.body));
@@ -295,6 +299,28 @@ test('simulate returns 201 for POST /v2/orders/{id}/payments without calling ups
   assert.equal(e.response.status, 201);
   assert.equal(e.planRevision, 7);
   assert.ok(ingest.events.includes(e));
+});
+
+test('simulate answers 400 when the request fails T validation, without calling upstream', async () => {
+  const before = seen.length;
+  const r = await request(ports.main, {
+    method: 'POST',
+    path: '/v2/orders/o1/payments',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ method: 'card' }),
+  });
+  assert.equal(r.status, 400, r.body);
+  assert.equal(r.headers['x-air-decision'], 'simulate');
+  const body = JSON.parse(r.body);
+  assert.equal(body.code, 'request-invalid');
+  const paths = body.violations.map((v) => v.path).join(' ');
+  assert.match(paths, /Idempotency-Key/);
+  assert.match(paths, /token/);
+  assert.equal(seen.length, before, 'upstream not called');
+  const e = await eventFor(r.headers['x-air-trace-id']);
+  assert.equal(e.decision, 'simulate');
+  assert.equal(e.response.status, 400);
+  assert.ok(e.validation.some((v) => v.where === 'request' && !v.skipped));
 });
 
 test('OPTIONS without a bypass operation is synthesized as 204 + Allow', async () => {
