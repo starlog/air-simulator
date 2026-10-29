@@ -1,6 +1,7 @@
 // Ingest client: batches events and heartbeats to the Protocol Server.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import { gzip as gzipCb } from 'node:zlib';
 import { ingestEndpoint, DEFAULT_SPOOL_MAX_BYTES } from './config.js';
@@ -22,7 +23,17 @@ const DEFAULTS = Object.freeze({
   spoolSegmentBytes: 4 * 1024 * 1024,
   spoolAfterMs: 5000,
   spoolRetryMs: 5000,
+  bodyConcurrency: 2,
+  bodyMaxAttempts: 8,
+  bodyTimeoutMs: 120000,
 });
+
+/** Full-body upload descriptors attached to an event by capture.js (non-enumerable, §X10). */
+const FULL_BODIES = Symbol.for('airsim.fullBodies');
+/** Body parts accepted by PUT /ingest/v1/bodies/:eventId/:part. */
+export const BODY_PARTS = Object.freeze(['request', 'response', 'tcp-in', 'tcp-out']);
+// Body upload statuses that are not retried.
+const BODY_PERMANENT = new Set([400, 403, 404, 409, 413, 415, 422]);
 
 const SEGMENT_RE = /^spool-(\d+)\.ndjson$/;
 
@@ -252,9 +263,14 @@ function hasBody(event) {
  * @param {object} cfg Proxy config ({ ingestUrl, token, ringSize?, spoolDir?, spoolMaxBytes? }).
  * @param {object} [options] Overrides: ringSize, flushIntervalMs, maxBatchEvents, maxBatchBytes,
  *   maxBufferBytes, minBackoffMs, maxBackoffMs, flushTimeoutMs, requestTimeoutMs, spoolDir, spoolMaxBytes,
- *   spoolSegmentBytes, spoolAfterMs, spoolRetryMs, fetch.
+ *   spoolSegmentBytes, spoolAfterMs, spoolRetryMs, bodyConcurrency (2), bodyMaxAttempts (8),
+ *   bodyTimeoutMs (120000), fetch.
+ *
+ * Full bodies (§X10): an enqueued event carrying capture's full-body descriptors (non-enumerable
+ * `Symbol.for('airsim.fullBodies')`) has each spill file uploaded with uploadBody() right after it is queued.
  * @returns {object} { enqueue(event), emit(event), flush(), heartbeat(payload), post(path, body),
- *   queueLength(), dropped(), stats(), spoolStats(), close() }
+ *   uploadBody(eventId, part, filePath, { sha256, size, chunks? }), queueLength(), dropped(), stats(),
+ *   spoolStats(), close() }
  */
 export function createIngestClient(cfg, options = {}) {
   const fromCfg = {};
@@ -464,6 +480,28 @@ export function createIngestClient(cfg, options = {}) {
   }
 
   function enqueue(event) {
+    const bodies = event && typeof event === 'object' && Array.isArray(event[FULL_BODIES]) ? event[FULL_BODIES] : null;
+    let queued = false;
+    try {
+      queued = enqueueEvent(event);
+      return queued;
+    } finally {
+      if (bodies) {
+        try {
+          delete event[FULL_BODIES];
+        } catch {
+          // frozen event: harmless, the descriptors are consumed below
+        }
+        for (const d of bodies) {
+          if (!d || !d.file) continue;
+          if (queued) uploadBody(event._id, d.part, d.file, { sha256: d.sha256, size: d.size, chunks: d.chunks });
+          else discardFile(d.file);
+        }
+      }
+    }
+  }
+
+  function enqueueEvent(event) {
     try {
       if (!event || typeof event !== 'object') return false;
       const entry = makeEntry(event);
@@ -662,10 +700,12 @@ export function createIngestClient(cfg, options = {}) {
   async function flush(timeoutMs = o.flushTimeoutMs) {
     try {
       const deadline = Date.now() + timeoutMs;
-      if (!hasPending() && !sending) return;
-      backoffUntil = 0; // an explicit flush retries right away once
-      kickNow();
-      while ((hasPending() || sending) && Date.now() < deadline) {
+      if (!hasPending() && !sending && !uploadsPending.size) return;
+      if (hasPending() || sending) {
+        backoffUntil = 0; // an explicit flush retries right away once
+        kickNow();
+      }
+      while ((hasPending() || sending || uploadsPending.size) && Date.now() < deadline) {
         await waitChange(deadline - Date.now());
       }
     } catch {
@@ -692,6 +732,126 @@ export function createIngestClient(cfg, options = {}) {
     } catch {
       return {};
     }
+  }
+
+  // ---- Full-body uploads (§X10) ----
+  const bodyCounters = { uploaded: 0, failed: 0 };
+  let uploadsActive = 0;
+  /** @type {Array<() => void>} */
+  const uploadSlots = [];
+  const uploadsPending = new Set();
+
+  function discardFile(file) {
+    fs.promises.rm(file, { force: true }).catch(() => {});
+  }
+
+  async function acquireUploadSlot() {
+    if (uploadsActive < Math.max(1, o.bodyConcurrency)) {
+      uploadsActive += 1;
+      return;
+    }
+    await new Promise((resolve) => uploadSlots.push(resolve));
+    uploadsActive += 1;
+  }
+
+  function releaseUploadSlot() {
+    uploadsActive -= 1;
+    const next = uploadSlots.shift();
+    if (next) next();
+  }
+
+  /** @returns {Promise<'ok'|'drop'|'retry'>} */
+  async function putBody(url, filePath, { sha256, size, chunks }) {
+    let stat;
+    try {
+      stat = await fs.promises.stat(filePath);
+    } catch (err) {
+      counters.lastError = `body file missing: ${err?.code || err?.message || err}`;
+      return 'drop';
+    }
+    const length = Number.isInteger(size) && size >= 0 && size === stat.size ? size : stat.size;
+    const headers = {
+      authorization: `Bearer ${cfg.token}`,
+      'content-type': 'application/octet-stream',
+      'content-length': String(length),
+    };
+    if (sha256) headers['x-air-sha256'] = String(sha256);
+    if (chunks !== undefined && chunks !== null) {
+      headers['x-air-chunks'] = Buffer.from(JSON.stringify(chunks)).toString('base64');
+    }
+    const stream = fs.createReadStream(filePath);
+    try {
+      const res = await doFetch(url, {
+        method: 'PUT',
+        headers,
+        body: Readable.toWeb(stream),
+        duplex: 'half',
+        signal: AbortSignal.timeout(o.bodyTimeoutMs),
+      });
+      await res.arrayBuffer().catch(() => {});
+      if (res.ok) return 'ok';
+      counters.lastError = `body upload HTTP ${res.status}`;
+      return BODY_PERMANENT.has(res.status) ? 'drop' : 'retry';
+    } catch (err) {
+      counters.lastError = `body upload: ${err?.cause?.code || err?.message || err}`;
+      return 'retry';
+    } finally {
+      stream.destroy();
+    }
+  }
+
+  /**
+   * Streams a body file to `PUT /ingest/v1/bodies/:eventId/:part` (raw bytes; headers content-length,
+   * x-air-sha256 and, for TCP payloads, x-air-chunks = base64 JSON `[{ offset, length, ts }]`).
+   * Failures are retried with the event backoff (doubling from minBackoffMs up to maxBackoffMs, never
+   * earlier than the event pump's own backoff) up to bodyMaxAttempts; the file is deleted after success
+   * or after giving up. Never throws.
+   * @returns {Promise<boolean>} true when the server stored the body.
+   */
+  function uploadBody(eventId, part, filePath, meta = {}) {
+    const task = (async () => {
+      if (!eventId || !BODY_PARTS.includes(part) || !filePath) {
+        counters.lastError = `body upload rejected: invalid part ${part}`;
+        bodyCounters.failed += 1;
+        return false;
+      }
+      const url = ingestEndpoint(cfg, `/bodies/${encodeURIComponent(String(eventId))}/${part}`);
+      let delay = 0;
+      let ok = false;
+      try {
+        for (let attempt = 1; ; attempt += 1) {
+          if (stopped) break;
+          await acquireUploadSlot();
+          let outcome;
+          try {
+            outcome = stopped ? 'drop' : await putBody(url, filePath, meta || {});
+          } finally {
+            releaseUploadSlot();
+          }
+          if (outcome === 'ok') {
+            ok = true;
+            break;
+          }
+          if (outcome === 'drop' || attempt >= o.bodyMaxAttempts || stopped) break;
+          delay = delay ? Math.min(delay * 2, o.maxBackoffMs) : o.minBackoffMs;
+          const until = Math.max(Date.now() + delay, backoffUntil);
+          while (!stopped && Date.now() < until) await waitChange(until - Date.now());
+        }
+      } catch (err) {
+        counters.lastError = `body upload: ${err?.message || err}`;
+      } finally {
+        await fs.promises.rm(filePath, { force: true }).catch(() => {});
+      }
+      if (ok) bodyCounters.uploaded += 1;
+      else bodyCounters.failed += 1;
+      return ok;
+    })();
+    uploadsPending.add(task);
+    task.finally(() => {
+      uploadsPending.delete(task);
+      notifyWaiters();
+    });
+    return task;
   }
 
   /** Spool size for heartbeats ({ bytes, segments }), or null when the spool is off. */
@@ -723,6 +883,7 @@ export function createIngestClient(cfg, options = {}) {
     flush,
     post,
     heartbeat,
+    uploadBody,
     spoolStats,
     queueLength: () => queue.length + inflight + retry.length + (spool ? spool.pending() : 0),
     dropped: () => counters.dropped,
@@ -739,12 +900,14 @@ export function createIngestClient(cfg, options = {}) {
       spool: spool
         ? { ...spool.stats(), events: spool.pending(), spooled: counters.spooled, dropped: counters.spoolDropped }
         : null,
+      bodies: { pending: uploadsPending.size, uploaded: bodyCounters.uploaded, failed: bodyCounters.failed },
     }),
     async close() {
       if (closed) return;
       closed = true;
       await flush();
       stopped = true;
+      notifyWaiters(); // wakes body uploads waiting for a retry: they give up and delete their files
       if (timer) {
         clearTimeout(timer);
         timer = null;

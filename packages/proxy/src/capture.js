@@ -1,10 +1,23 @@
 // Traffic event capture: masking, truncation, trace ids, peers.
 import { isUtf8 } from 'node:buffer';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { uuidv7 } from '@airsim/shared/events';
 
 const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
 const DEFAULT_MAX_BODY = 65536;
 const VALIDATION_WAIT_MS = 2000;
+const DEFAULT_FULL_BODY_MAX = 10485760;
+const FULL_BODY_LIMIT = 104857600;
+/** Default directory of full-body spill files (§X10). */
+export const DEFAULT_BODY_DIR = '/tmp/airsim-bodies';
+/**
+ * Non-enumerable property of a finished event listing its full-body spill files
+ * (`[{ part, file, size, sha256, contentType }]`). The ingest client uploads them after the event is
+ * enqueued (§X10); JSON.stringify ignores it, so it never reaches the event batch.
+ */
+export const FULL_BODIES = Symbol.for('airsim.fullBodies');
 
 function maskValue(v) {
   const s = String(v);
@@ -249,6 +262,25 @@ export function createCapture(plan, options = {}) {
   const redactDefaults = cap.redactDefaults !== false;
   const redactPaths = (Array.isArray(cap.redact) ? cap.redact : []).map(parsePath).filter(Boolean);
   const { serviceId, runId } = options;
+  // §X10: full bodies beyond maxBodyBytes spill to files; bodySampleRate keeps metadata only.
+  const fullBody = cap.fullBody === true;
+  const fullBodyMax =
+    Number.isInteger(cap.fullBodyMaxBytes) && cap.fullBodyMaxBytes > 0
+      ? Math.min(cap.fullBodyMaxBytes, FULL_BODY_LIMIT)
+      : DEFAULT_FULL_BODY_MAX;
+  const sampleRate =
+    typeof cap.bodySampleRate === 'number' && Number.isFinite(cap.bodySampleRate)
+      ? Math.min(1, Math.max(0, cap.bodySampleRate))
+      : 1;
+  const random = typeof options.random === 'function' ? options.random : Math.random;
+  const bodyDir = options.bodyDir || DEFAULT_BODY_DIR;
+
+  /** Decides per event whether bodies are captured (probability bodySampleRate). */
+  function sampleBodies() {
+    if (sampleRate >= 1) return true;
+    if (sampleRate <= 0) return false;
+    return random() < sampleRate;
+  }
 
   function maskHeaders(headers) {
     const h = lowerHeaders(headers);
@@ -309,19 +341,134 @@ export function createCapture(plan, options = {}) {
     return { body: text, bodySize: size, truncated, encoding: 'utf-8' };
   }
 
-  function newAccumulator() {
-    return { chunks: [], kept: 0, size: 0 };
+  /** Opens a spill file `<bodyDir>/<eventId>.<part>`; write failures mark it failed (never throw). */
+  function openSpill(eventId, part) {
+    const spill = { file: path.join(bodyDir, `${eventId}.${part}`), size: 0, hash: createHash('sha256'), stream: null, failed: null, done: null };
+    try {
+      fs.mkdirSync(bodyDir, { recursive: true });
+      spill.stream = fs.createWriteStream(spill.file);
+    } catch {
+      spill.failed = 'write-failed';
+      return spill;
+    }
+    spill.done = new Promise((resolve) => {
+      spill.stream.on('error', () => {
+        if (!spill.failed) spill.failed = 'write-failed';
+        resolve();
+      });
+      spill.stream.on('close', resolve);
+    });
+    return spill;
+  }
+  function spillWrite(spill, buf) {
+    if (spill.failed) return;
+    spill.size += buf.length;
+    spill.hash.update(buf);
+    spill.stream.write(buf);
+  }
+  function spillAbort(spill, reason) {
+    if (!spill.failed) spill.failed = reason;
+    spill.stream?.destroy();
+  }
+  /** Ends a spill file: { size, sha256 }, or null (file removed) when it failed or was dropped. */
+  async function spillClose(spill) {
+    if (spill.stream && !spill.failed) spill.stream.end();
+    else spill.stream?.destroy();
+    if (spill.done) await spill.done;
+    if (spill.failed) {
+      await fs.promises.rm(spill.file, { force: true }).catch(() => {});
+      return null;
+    }
+    return { size: spill.size, sha256: spill.hash.digest('hex') };
+  }
+
+  /**
+   * Masks a spilled JSON body in place (§E capture redact). Resolves { size, sha256 } of the masked
+   * file, or null when the body cannot be masked (encoded or not JSON).
+   */
+  async function maskSpillFile(file, headers) {
+    const enc = String(headers['content-encoding'] || 'identity').trim().toLowerCase();
+    if (enc && enc !== 'identity') return null;
+    try {
+      const doc = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+      for (const tokens of redactPaths) applyTokens(doc, tokens, 0);
+      const out = Buffer.from(JSON.stringify(doc));
+      await fs.promises.writeFile(file, out);
+      return { size: out.length, sha256: createHash('sha256').update(out).digest('hex') };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Completes the full-body spill of one part: sets `target.bodyRef = { pending: true, size }` and
+   * returns the upload descriptor, or sets `target.fullBodyDropped` (reason) and returns null.
+   */
+  async function finishSpill(acc, target, headers) {
+    const spill = acc.spill;
+    if (!spill) return null;
+    let result = await spillClose(spill);
+    if (!result) {
+      target.fullBodyDropped = spill.failed || 'write-failed';
+      return null;
+    }
+    const ct = headers['content-type'] || '';
+    if (isJson(ct) && redactPaths.length) {
+      result = await maskSpillFile(spill.file, headers);
+      if (!result) {
+        await fs.promises.rm(spill.file, { force: true }).catch(() => {});
+        target.fullBodyDropped = 'unmaskable';
+        return null;
+      }
+    }
+    target.bodyRef = { pending: true, size: result.size };
+    return { part: acc.full.part, file: spill.file, size: result.size, sha256: result.sha256, contentType: ct || null };
+  }
+
+  /**
+   * @param {object} [o] { keep: false = count bytes only (body not sampled), full: { eventId, part } =
+   *   spill bodies beyond maxBodyBytes to a file (fullBody) }
+   */
+  function newAccumulator(o = {}) {
+    return { chunks: [], kept: 0, size: 0, keep: o.keep !== false, full: o.full || null, spill: null };
   }
   function accumulate(acc, chunk) {
     if (chunk === undefined || chunk === null) return;
     const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    if (!acc.keep) {
+      acc.size += b.length;
+      return;
+    }
+    if (acc.full && !acc.spill && acc.size + b.length > maxBody && acc.size + b.length <= fullBodyMax) {
+      // The body outgrows the inline capture: everything so far is still in `chunks`.
+      acc.spill = openSpill(acc.full.eventId, acc.full.part);
+      for (const c of acc.chunks) spillWrite(acc.spill, c);
+    } else if (acc.full && !acc.spill && acc.size + b.length > fullBodyMax) {
+      acc.full = null; // larger than fullBodyMaxBytes from the first overflowing chunk on
+      acc.fullDropped = 'too-large';
+    }
     acc.size += b.length;
+    if (acc.spill && !acc.spill.failed) {
+      if (acc.size > fullBodyMax) spillAbort(acc.spill, 'too-large');
+      else spillWrite(acc.spill, b);
+    }
     const room = maxBody - acc.kept;
     if (room > 0) {
       const part = b.length > room ? b.subarray(0, room) : b;
       acc.chunks.push(part);
       acc.kept += part.length;
     }
+  }
+
+  /** Metadata-only event (body not sampled): bodies omitted, sizes kept, `bodySampled: false`. */
+  function omitBodies(event, reqSize, resSize) {
+    delete event.request.body;
+    delete event.response.body;
+    event.request.bodySize = reqSize;
+    event.request.truncated = false;
+    event.response.bodySize = resSize;
+    event.response.truncated = false;
+    event.bodySampled = false;
   }
 
   function startHttp(reqInfo = {}) {
@@ -366,8 +513,9 @@ export function createCapture(plan, options = {}) {
     const parent = reqHeadersRaw['x-air-span-id'];
     if (parent) event.parentSpanId = parent;
 
-    const reqAcc = newAccumulator();
-    const resAcc = newAccumulator();
+    const sampled = sampleBodies();
+    const reqAcc = newAccumulator({ keep: sampled, full: fullBody ? { eventId: event._id, part: 'request' } : null });
+    const resAcc = newAccumulator({ keep: sampled, full: fullBody ? { eventId: event._id, part: 'response' } : null });
     let resHeadersRaw = {};
     let validation;
     let validationPromise = null;
@@ -412,8 +560,24 @@ export function createCapture(plan, options = {}) {
         if (validation !== undefined && validation !== null) {
           event.validation = Array.isArray(validation) ? validation : [validation];
         }
-        Object.assign(event.request, bodyOf(reqAcc.chunks, reqAcc.size, reqHeadersRaw));
-        Object.assign(event.response, bodyOf(resAcc.chunks, resAcc.size, resHeadersRaw));
+        if (sampled) {
+          Object.assign(event.request, bodyOf(reqAcc.chunks, reqAcc.size, reqHeadersRaw));
+          Object.assign(event.response, bodyOf(resAcc.chunks, resAcc.size, resHeadersRaw));
+          const uploads = [];
+          for (const [acc, target, headers] of [
+            [reqAcc, event.request, reqHeadersRaw],
+            [resAcc, event.response, resHeadersRaw],
+          ]) {
+            if (acc.fullDropped) target.fullBodyDropped = acc.fullDropped;
+            const d = await finishSpill(acc, target, headers);
+            if (d) uploads.push(d);
+          }
+          if (uploads.length) {
+            Object.defineProperty(event, FULL_BODIES, { value: uploads, enumerable: false, configurable: true, writable: true });
+          }
+        } else {
+          omitBodies(event, reqAcc.size, resAcc.size);
+        }
         const end = Date.now();
         event.endTs = new Date(end);
         if (!event.timing.totalMs) event.timing.totalMs = Math.max(0, end - startedAt);
@@ -594,6 +758,7 @@ export function createCapture(plan, options = {}) {
     if (req.wsDirection !== undefined) event.request.wsDirection = req.wsDirection;
     if (req.wsMessage !== undefined) event.request.wsMessage = req.wsMessage;
 
+    const sampled = sampleBodies();
     const reqBody = bodyHolder();
     const resBody = bodyHolder();
     if (req.body !== undefined) reqBody.set(req.body);
@@ -604,8 +769,11 @@ export function createCapture(plan, options = {}) {
       if (validation !== undefined && validation !== null) {
         event.validation = Array.isArray(validation) ? validation : [validation];
       }
-      Object.assign(event.request, reqBody.fields());
-      Object.assign(event.response, resBody.fields());
+      const reqFields = reqBody.fields();
+      const resFields = resBody.fields();
+      Object.assign(event.request, reqFields);
+      Object.assign(event.response, resFields);
+      if (!sampled) omitBodies(event, reqFields.bodySize, resFields.bodySize);
       const end = Date.now();
       event.endTs = new Date(end);
       if (!event.timing.totalMs) event.timing.totalMs = Math.max(0, end - startedAt);
