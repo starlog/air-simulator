@@ -13,9 +13,16 @@
 .dash-timeline li { list-style: none; display: flex; gap: 6px; align-items: center; }
 .dash-timeline ul { display: contents; margin: 0; padding: 0; }
 .dash-expose { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; }
-.dash-group > h2 { font-size: 14px; margin: 16px 0 8px; text-transform: capitalize; }
-.dash-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.dash-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dash-group > h2 { font-size: 14px; margin: 16px 0 8px; overflow-wrap: anywhere; }
+/* Card grid (FR-8.14): 4 columns at >= 1920px, 3 at >= 1280px, 2 below, 1 below 768px. The page sets the
+   same column count inline; these rules are the fallback. s = 1 column, m = 2, l = full row. */
+.dash-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (min-width: 1280px) { .dash-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1920px) { .dash-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.dash-card.size-m { grid-column: span 2; }
+.dash-card.size-l { grid-column: 1 / -1; }
+.dash-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
+.dash-card.has-color { border-top-width: 3px; }
 .dash-card header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dash-card h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .dash-card .row { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; align-items: center; }
@@ -38,7 +45,59 @@
 .dash-scroll { overflow: auto; max-height: 460px; }
 .dash-input { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 8px; min-width: 200px; }
 .dash-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.dash-card .dash-image, .dash-card .dash-version { overflow: hidden; }
+.dash-card .dash-version > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.dash-gap { white-space: normal; }
+.pill-restarting { --pill-c: var(--warn); }
+.pill-violation { --pill-c: var(--bad); }
+
+/* Card tabs and widgets */
+.dash-tabs-box { display: flex; flex-direction: column; gap: 6px; min-width: 0; border-top: 1px solid var(--line); padding-top: 6px; }
+.dash-tabs { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+.dash-tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit; font-size: 12px;
+  padding: 3px 8px; cursor: pointer; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.dash-tab:hover { color: var(--fg); }
+.dash-tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+.dash-tab-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; min-width: 0; }
+.dash-widget { min-width: 0; }
+.dash-notabs { font-size: 12px; }
+
+/* Topology panel */
+.dash-topology { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 12px; margin: 4px 0 12px; min-width: 0; }
+.dash-topology > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 2px 0; }
+.dash-topology[open] > summary { margin-bottom: 6px; }
+.dash-loading { padding: 16px 0; }
+
+/* Compact list (layout.mode 'compact'): one row per service, no horizontal scroll. */
+.dash-compact { border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; background: var(--bg); min-width: 0; }
+.dash-compact-scroll { overflow-y: auto; overflow-x: hidden; max-height: calc(100vh - 220px); min-height: 200px; }
+.dash-crow { display: grid; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); box-sizing: border-box; min-width: 0;
+  grid-template-columns: minmax(120px, 1.4fr) minmax(84px, 0.7fr) minmax(90px, 1fr) minmax(110px, 1.2fr) minmax(80px, 0.8fr) minmax(48px, 0.5fr) minmax(56px, 0.5fr) minmax(64px, 0.6fr) minmax(150px, auto); }
+.dash-crow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-crow .num { text-align: right; font-variant-numeric: tabular-nums; }
+.dash-crow .c-name { display: flex; gap: 6px; align-items: center; }
+.dash-crow .c-name b { overflow: hidden; text-overflow: ellipsis; }
+.dash-crow .c-gap.warn { color: var(--warn); }
+.dash-crow .c-links { display: flex; gap: 4px; justify-content: flex-end; }
+.dash-chead { color: var(--muted); font-weight: 600; background: var(--surface); height: 30px; }
+.dash-cgroup { display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.dash-cgroup h2 { font-size: 13px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-compact.narrow .dash-crow { padding: 4px 10px; gap: 2px 8px;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-areas: 'name name status gap' 'versions calls p95 links'; }
+.dash-compact.narrow .c-name { grid-area: name; }
+.dash-compact.narrow .c-status { grid-area: status; }
+.dash-compact.narrow .c-gap { grid-area: gap; }
+.dash-compact.narrow .c-versions { grid-area: versions; }
+.dash-compact.narrow .c-calls { grid-area: calls; }
+.dash-compact.narrow .c-p95 { grid-area: p95; }
+.dash-compact.narrow .c-links { grid-area: links; }
+.dash-compact.narrow .c-image, .dash-compact.narrow .c-err { display: none; }
+
+@media (max-width: 767px) {
+  .dash-cards { grid-template-columns: minmax(0, 1fr); }
+  .dash-card.size-m, .dash-card.size-l { grid-column: 1 / -1; }
+}
 @media (max-width: 640px) {
-  .dash-cards { grid-template-columns: 1fr; }
   .dash-kpi .value { font-size: 17px; }
 }
