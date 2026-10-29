@@ -128,13 +128,18 @@ function listenersOf(plan, ips) {
  * Control command handlers keyed by command type (dispatched by connectControl).
  * @param {object} ctx { cfg, ips, state (live { plan, validator, capture, prober }), planClient, ingest, metrics,
  *   shutdown(code) }
- * @returns {object} { 'plan.updated', flush, 'probe.meta', 'conform.run', 'ws.inject', shutdown }
+ * @returns {object} { 'plan.updated', 'swap.begin', 'swap.end', flush, 'probe.meta', 'conform.run', 'ws.inject', shutdown }
  */
 export function createControlHandlers(ctx) {
   const { cfg, ips, state, planClient, ingest, metrics, shutdown } = ctx;
   return {
     'plan.updated': async () => {
       const plan = await planClient.get();
+      // §X7: the swap is over once swap.end was seen and the new plan has been applied.
+      if (state.swapEnded) {
+        state.swapping = false;
+        state.swapEnded = false;
+      }
       return { revision: plan?.revision ?? null };
     },
     flush: async () => {
@@ -157,6 +162,17 @@ export function createControlHandlers(ctx) {
         metrics,
       });
     },
+    // §X7: while swapping, ingress answers bypass/adapt requests with 503 swapping.
+    'swap.begin': async () => {
+      state.swapping = true;
+      state.swapEnded = false;
+      return { ok: true, swapping: true };
+    },
+    'swap.end': async () => {
+      state.swapping = false;
+      state.swapEnded = true; // a plan.updated that arrives after swap.end also clears (idempotent)
+      return { ok: true, swapping: false };
+    },
     // §X8: ack result { ok: true, eventId }; errors are acked with the code as the error text
     // ('connection-not-found' | 'message-not-server-direction' | 'message-not-found').
     'ws.inject': async (cmd) => {
@@ -168,6 +184,15 @@ export function createControlHandlers(ctx) {
       return { ok: true };
     },
   };
+}
+
+/**
+ * Heartbeat payload fields derived from live state (§X7 adds `swapping`).
+ * @param {object} state
+ * @returns {{ planRevision: number|null, swapping: boolean }}
+ */
+export function heartbeatState(state) {
+  return { planRevision: state.plan?.revision ?? null, swapping: state.swapping === true };
 }
 
 let running = null;
@@ -192,7 +217,7 @@ async function start(options) {
   const metrics = createMetrics();
   const ingest = createIngestClient(cfg);
   const planClient = createPlanClient(cfg);
-  const state = { plan: null, matcher: null, validator: null, capture: null, prober: null };
+  const state = { plan: null, matcher: null, validator: null, capture: null, prober: null, swapping: false, swapEnded: false };
   const servers = [];
   let heartbeatTimer = null;
   let control = null;
@@ -254,6 +279,7 @@ async function start(options) {
     matcher: liveRef(() => state.matcher),
     validator: liveRef(() => state.validator),
     capture: liveRef(() => state.capture),
+    swapping: liveRef(() => state.swapping === true),
     ingest,
     metrics,
     targetHost: cfg.targetHost,
@@ -333,7 +359,7 @@ async function start(options) {
         ...metrics.snapshot(),
         queue: ingest.queueLength(),
         dropped: ingest.dropped(),
-        planRevision: state.plan?.revision ?? null,
+        ...heartbeatState(state),
         health: healthOf(),
         controlConnected: control.connected(),
         version: PROXY_VERSION,
