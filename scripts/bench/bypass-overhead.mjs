@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// Single-hop bypass overhead benchmark (AC-15). Run on demand: `npm run bench:proxy`.
+// Compares GET /v1/categories directly against an in-process Target with
+// GET /v2/categories through the real proxy ingress (decision bypass).
+//
+// Options: --rate <req/s> (1000)  --duration <s> (20)  --connections <n> (50)
+//          --rounds <n> (2)  --json  --assert (exit 1 when p95 overhead > 3 ms or any request failed)
+
+import http from 'node:http';
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import autocannon from 'autocannon';
+import { compilePlan } from '../../packages/protocol-server/server/compiler/index.js';
+import { startIngress } from '../../packages/proxy/src/ingress.js';
+
+const MAX_OVERHEAD_MS = 3;
+
+function parseArgs(argv) {
+  const o = { rate: 1000, duration: 20, connections: 50, rounds: 2, json: false, assert: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--json') o.json = true;
+    else if (a === '--assert') o.assert = true;
+    else if (['--rate', '--duration', '--connections', '--rounds'].includes(a)) {
+      const n = Number(argv[++i]);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(`${a} needs a positive number`);
+      o[a.slice(2)] = n;
+    } else throw new Error(`unknown option ${a}`);
+  }
+  return o;
+}
+
+const fixture = (name) => {
+  const doc = JSON.parse(readFileSync(new URL(`../../packages/protocol-server/test/fixtures/designer/${name}.json`, import.meta.url), 'utf8'));
+  return { ...doc, versionDocId: `vd-${name}`, specHash: `hash-${name}` };
+};
+
+function percentile(sorted, p) {
+  if (!sorted.length) return 0;
+  return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
+}
+
+function run(url, { rate, duration, connections }) {
+  return new Promise((resolve, reject) => {
+    const times = [];
+    const instance = autocannon(
+      { url, connections, duration, overallRate: rate, pipelining: 1 },
+      (err, result) => {
+        if (err) return reject(err);
+        times.sort((a, b) => a - b);
+        resolve({
+          requests: result.requests.total,
+          failed: result.errors + result.timeouts + result.non2xx + result['1xx'] + result['3xx'] + result['4xx'] + result['5xx'],
+          samples: times.length,
+          p50: percentile(times, 50),
+          p95: percentile(times, 95),
+          p99: percentile(times, 99),
+        });
+      },
+    );
+    instance.on('response', (_client, _status, _bytes, ms) => times.push(ms));
+  });
+}
+
+const merge = (runs) => {
+  const all = {
+    requests: runs.reduce((s, r) => s + r.requests, 0),
+    failed: runs.reduce((s, r) => s + r.failed, 0),
+  };
+  // Report the median of the per-round percentiles to damp outliers.
+  for (const k of ['p50', 'p95', 'p99']) {
+    const v = runs.map((r) => r[k]).sort((a, b) => a - b);
+    all[k] = v[Math.floor(v.length / 2)];
+  }
+  return all;
+};
+
+// Target + proxy run in a child process so the load generator does not share their event loop.
+async function startServers() {
+  const S = fixture('online-store-api@1.1.0');
+  const T = fixture('online-store-api@2.0.0');
+
+  const body = JSON.stringify([{ id: 'c1', name: 'Books' }, { id: 'c2', name: 'Games' }]);
+  const target = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
+    res.end(body);
+  });
+  await new Promise((r) => target.listen(0, '127.0.0.1', r));
+  const targetPort = target.address().port;
+
+  const plan = await compilePlan({
+    runId: 'bench',
+    serviceId: 'store-api',
+    revision: 1,
+    designerVersion: '0.1.0',
+    simulation: {
+      changeSensitivity: 'any', addedPolicy: 'simulate', changedPolicy: 'simulate', removedPolicy: 'reject',
+      unknownPolicy: 'bypass', legacyPathPolicy: 'bypass', pendingPolicy: 'simulate', validateRequests: 'log',
+      overrides: [], stubs: [],
+    },
+    capture: { maxBodyBytes: 65536, redact: [], redactDefaults: true },
+    proxy: { decisionHeader: true, upstreamTimeout: 30000 },
+    systemPaths: ['/health'],
+    topology: { ingress: [{ port: 0, mode: 'protocol', targetPort, protocols: [T.protocolId] }], egress: [], peers: {}, ctlGateway: null },
+    serves: [{ protocolId: T.protocolId, name: T.name, type: T.type, port: 0, supported: S, target: T }],
+  });
+  const op = plan.protocols[0].operations.find((o) => o.key === 'GET /categories');
+  if (!op || op.decision !== 'bypass') throw new Error('GET /categories is not a bypass operation in the compiled plan');
+
+  const sink = { enqueue: () => true, control: { send: () => {} } };
+  const metrics = { record: () => true, adjust: () => {} };
+  const ingress = await startIngress({
+    cfg: { serviceId: 'store-api', runId: 'bench' },
+    ips: { sim: '127.0.0.1', ctl: '127.0.0.1', svc: '127.0.0.1' },
+    targetHost: '127.0.0.1',
+    plan: () => plan,
+    matcher: () => null,
+    validator: () => null,
+    capture: () => null,
+    ingest: sink,
+    metrics,
+  });
+  const proxyPort = ingress.listeners[0].port;
+  return { targetPort, proxyPort };
+
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const child = fork(fileURLToPath(import.meta.url), ['--server'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  const { targetPort, proxyPort } = await new Promise((resolve, reject) => {
+    child.once('message', resolve);
+    child.once('error', reject);
+    child.once('exit', (c) => reject(new Error(`server process exited early (${c})`)));
+  });
+  child.removeAllListeners('exit');
+
+  const directUrl = `http://127.0.0.1:${targetPort}/v1/categories`;
+  const proxyUrl = `http://127.0.0.1:${proxyPort}/v2/categories`;
+  const warm = { ...opts, duration: Math.max(1, Math.min(3, opts.duration)) };
+  const log = (m) => { if (!opts.json) console.log(m); };
+
+  const direct = [];
+  const proxied = [];
+  try {
+    for (let round = 1; round <= opts.rounds; round++) {
+      log(`round ${round}/${opts.rounds}: warm-up + measure (direct)`);
+      await run(directUrl, warm);
+      direct.push(await run(directUrl, opts));
+      log(`round ${round}/${opts.rounds}: warm-up + measure (proxy)`);
+      await run(proxyUrl, warm);
+      proxied.push(await run(proxyUrl, opts));
+    }
+  } finally {
+    child.kill();
+  }
+
+  const d = merge(direct);
+  const p = merge(proxied);
+  const overheadP95 = p.p95 - d.p95;
+  const failed = d.failed + p.failed;
+  const ok = failed === 0 && overheadP95 <= MAX_OVERHEAD_MS;
+  const summary = {
+    rate: opts.rate, duration: opts.duration, connections: opts.connections, rounds: opts.rounds,
+    direct: d, proxy: p, overheadP95Ms: Number(overheadP95.toFixed(3)), thresholdMs: MAX_OVERHEAD_MS, failed, ok,
+  };
+
+  if (opts.json) console.log(JSON.stringify(summary, null, 2));
+  else {
+    const f = (n) => n.toFixed(2).padStart(8);
+    console.log('\n            p50(ms)  p95(ms)  p99(ms)  requests  failed');
+    console.log(`direct   ${f(d.p50)} ${f(d.p95)} ${f(d.p99)} ${String(d.requests).padStart(9)} ${String(d.failed).padStart(7)}`);
+    console.log(`proxy    ${f(p.p50)} ${f(p.p95)} ${f(p.p99)} ${String(p.requests).padStart(9)} ${String(p.failed).padStart(7)}`);
+    console.log(`p95 overhead: ${overheadP95.toFixed(2)} ms (limit ${MAX_OVERHEAD_MS} ms) -> ${ok ? 'OK' : 'EXCEEDED/FAILED'}`);
+  }
+  if (opts.assert && !ok) process.exitCode = 1;
+}
+
+if (process.argv[2] === '--server') {
+  startServers().then((ports) => process.send(ports), (err) => { console.error(err); process.exit(1); });
+} else {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

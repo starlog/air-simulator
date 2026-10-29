@@ -17,6 +17,7 @@
     "pretest:e2e": "node scripts/test-mongo.mjs",
     "test:e2e": "MONGODB_URI=${MONGODB_URI:-mongodb://127.0.0.1:27018} AIRSIM_E2E=1 AIRSIM_DOCKER_TESTS=1 node --test --test-concurrency=1 \"packages/*/test/e2e/*.test.js\"",
     "build:client": "vite build --config packages/protocol-server/client/vite.config.js",
+    "bench:proxy": "node scripts/bench/bypass-overhead.mjs --assert",
     "build:proxy": "node packages/proxy/build.mjs && docker build -t aircode/air-proxy:0.1.0 packages/proxy",
     "start": "node packages/protocol-server/server/index.js"
   },
