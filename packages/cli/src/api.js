@@ -44,11 +44,14 @@ export function createApi(options = {}) {
     return u.toString();
   };
 
-  async function request(method, path, { body, query, headers = {} } = {}) {
+  async function request(method, path, { body, rawBody, query, headers = {} } = {}) {
     const h = { ...headers };
     if (token) h.authorization = `Bearer ${token}`;
     const init = { method, headers: h };
-    if (body !== undefined) {
+    if (rawBody !== undefined) {
+      init.body = rawBody;
+      init.duplex = 'half';
+    } else if (body !== undefined) {
       h['content-type'] = 'application/json';
       init.body = JSON.stringify(body);
     }
@@ -83,6 +86,22 @@ export function createApi(options = {}) {
     server,
     get: (path, query) => json('GET', path, { query }),
     post: (path, body) => json('POST', path, { body: body ?? {} }),
+    put: (path, body) => json('PUT', path, { body: body ?? {} }),
+    /** HEAD request: true on 2xx, false on 404, ApiError otherwise. */
+    async head(path, query) {
+      const res = await request('HEAD', path, { query });
+      if (res.ok) return true;
+      if (res.status === 404) return false;
+      throw await toError(res);
+    },
+    /** Streams a (Node Readable / async iterable) body, e.g. PUT /images/upload. Returns parsed JSON. */
+    async upload(path, stream, { method = 'PUT', query, headers = {} } = {}) {
+      const body = typeof stream?.pipe === 'function' ? Readable.toWeb(stream) : stream;
+      const res = await request(method, path, { rawBody: body, query, headers });
+      if (!res.ok) throw await toError(res);
+      const text = await res.text();
+      return text ? JSON.parse(text) : null;
+    },
     delete: (path, query) => json('DELETE', path, { query }),
     del: (path, query) => json('DELETE', path, { query }),
     /** Async iterator over SSE events: { event, data, id }. */
