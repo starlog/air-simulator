@@ -196,8 +196,6 @@ export function createProber(deps = {}) {
           try {
             const metadata = JSON.parse(r.body);
             result = { ok: true, status: r.status, metadata, attempts: i + 1 };
-            // Deprecated in-process alias (pre-M2 name); non-enumerable so it is never sent on the wire.
-            Object.defineProperty(result, 'meta', { value: metadata, enumerable: false });
             break;
           } catch (err) {
             result = { ok: false, status: r.status, error: `invalid JSON: ${err.message}`, attempts: i + 1 };

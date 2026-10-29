@@ -155,7 +155,7 @@ test('probeMeta retries then posts JSON', async () => {
   assert.equal(n, 3);
   assert.equal(result.ok, true);
   assert.equal(posted.length, 1);
-  assert.equal(posted[0].meta.releaseVersion, '1.2.3');
+  assert.equal(posted[0].metadata.releaseVersion, '1.2.3');
   await new Promise((r) => srv.close(r));
 });
 

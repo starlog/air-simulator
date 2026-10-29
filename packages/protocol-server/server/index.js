@@ -153,6 +153,11 @@ export async function startServer(overrides = {}) {
       log.warn({ err: err.message }, 'lifecycle.stop failed');
     }
     ctx.conformance?.close?.();
+    try {
+      await ctx.controller?.close?.();
+    } catch (err) {
+      log.warn({ err: err.message }, 'controller.close failed');
+    }
     await closeServer(adminServer);
     if (ingestListener) await closeServer(ingestListener);
     await dbs.close();
