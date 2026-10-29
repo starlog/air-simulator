@@ -121,6 +121,14 @@ const server = http.createServer((req, res) => {
     if (method === 'DELETE') { requests.length = 0; return send(res, 204); }
     return send(res, 200, 'application/json', JSON.stringify(requests));
   }
+  if (path === '/__crash' && method === 'POST') {
+    // Self-inflicted crash (AC-13): answer first, then exit so Docker's on-failure policy applies.
+    const n = Number.parseInt(url.searchParams.get('code') ?? '1', 10);
+    const code = Number.isInteger(n) && n >= 0 && n <= 255 ? n : 1;
+    send(res, 202, 'application/json', JSON.stringify({ crashing: true, code }));
+    setTimeout(() => process.exit(code), 50);
+    return;
+  }
   if (path === '/health') return send(res, 200, 'text/plain', 'ok');
   if (path === '/.well-known/air-meta' && process.env.META_JSON) return send(res, 200, 'application/json', process.env.META_JSON);
   requests.push({ method, path, headers: req.headers, time: new Date().toISOString() });

@@ -43,6 +43,9 @@ airsim conform <runId> --service store-api
 `compatFile`, which the CLI inlines into `compat`).
 
 The stub exposes `GET /__requests` (recorded requests), `DELETE /__requests` and `GET /health`.
+`POST /__crash?code=<n>` (default 1) answers `202 {"crashing":true,"code":n}` and exits the process with that
+code about 50 ms later, so a Target can fail by itself (AC-13: Docker's `on-failure` restart policy applies to this,
+not to `docker kill`; exit code 0 is not restarted).
 Set `REQUIRE_BEARER=<token>` in a service's `env` to make its protocol routes answer `401` unless
 `Authorization: Bearer <token>` is sent (used to test conformance `failed(auth)`).
 
