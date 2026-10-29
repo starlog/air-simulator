@@ -1,6 +1,7 @@
 // Server baselines API: list/get (name or name@rev), create, save a new revision, update metadata, delete.
 import { Router } from 'express';
 import { HttpError } from '../errors.js';
+import { maskConfigText } from '../secrets/index.js';
 import { createBaselines } from '../baselines/index.js';
 
 const wrap = (fn) => (req, res, next) => {
@@ -42,7 +43,13 @@ export function createBaselinesRouter(ctx) {
   }));
 
   router.get('/:ref', wrap(async (req, res) => {
-    res.json(await svc().get(req.params.ref));
+    const out = await svc().get(req.params.ref);
+    // Secret env values are hidden from viewers who are not admins or baseline maintainers (M3 §S11).
+    if (typeof out?.config === 'string' && !svc().canMaintain(req.user, { maintainers: out.maintainers })) {
+      const masker = ctx.secrets?.maskConfigText ?? maskConfigText;
+      return res.json({ ...out, config: masker(out.config) });
+    }
+    res.json(out);
   }));
 
   router.put('/:name', wrap(async (req, res) => {

@@ -156,7 +156,9 @@ export function createRunsRouter(ctx) {
     await ctx.capacity?.check?.(config, user);
     const name = typeof body.name === 'string' && body.name ? body.name : undefined;
     const owner = ownerOf(user);
-    const { runId } = await ctx.controller.createRun(config, { name, owner, ...(baseline ? { baseline } : {}) });
+    // Secret env values are stored encrypted (M3 §S11); the controller decrypts them for the targets.
+    const storedConfig = ctx.secrets?.encryptConfig?.(config) ?? config;
+    const { runId } = await ctx.controller.createRun(storedConfig, { name, owner, ...(baseline ? { baseline } : {}) });
     if (baseline && typeof ctx.store?.runs?.update === 'function') {
       await ctx.store.runs.update(runId, { baseline });
     }
