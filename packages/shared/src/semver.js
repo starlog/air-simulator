@@ -1,12 +1,15 @@
 // Semantic version helpers for protocol versions.
+import semver from 'semver';
 
 /**
- * Normalizes a version string (trims, strips a leading "v", fills missing minor/patch).
+ * Normalizes a version string (trims, strips a leading "v"/"V").
  * @param {string} v Version string.
  * @returns {string | null} Normalized "x.y.z[-pre]" or null if not a version.
  */
 export function normalizeVersion(v) {
-  throw new Error('not implemented: normalizeVersion');
+  if (typeof v !== 'string') return null;
+  const s = v.trim().replace(/^[vV]/, '');
+  return semver.valid(s);
 }
 
 /**
@@ -14,17 +17,20 @@ export function normalizeVersion(v) {
  * @returns {boolean} true when v is a valid semver string.
  */
 export function isSemver(v) {
-  throw new Error('not implemented: isSemver');
+  return normalizeVersion(v) !== null;
 }
 
 /**
- * Compares two versions.
+ * Compares two versions by semver precedence.
  * @param {string} a
  * @param {string} b
  * @returns {-1 | 0 | 1}
  */
 export function compare(a, b) {
-  throw new Error('not implemented: compare');
+  const na = normalizeVersion(a);
+  const nb = normalizeVersion(b);
+  if (na === null || nb === null) throw new Error(`Invalid semver: ${na === null ? a : b}`);
+  return semver.compare(na, nb);
 }
 
 /**
@@ -33,15 +39,27 @@ export function compare(a, b) {
  * @returns {boolean}
  */
 export function satisfies(version, range) {
-  throw new Error('not implemented: satisfies');
+  const n = normalizeVersion(version);
+  if (n === null) return false;
+  try {
+    return semver.satisfies(n, range, { includePrerelease: true });
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Returns the highest released version that is <= version.
  * @param {string} version Requested version.
  * @param {string[]} released Released versions.
- * @returns {string | null} Floor version, or null when none qualifies.
+ * @returns {string | null} Floor version (as given in `released`), or null when none qualifies.
  */
 export function floorVersion(version, released) {
-  throw new Error('not implemented: floorVersion');
+  if (!isSemver(version)) return null;
+  let best = null;
+  for (const r of released ?? []) {
+    if (!isSemver(r) || compare(r, version) > 0) continue;
+    if (best === null || compare(r, best) > 0) best = r;
+  }
+  return best;
 }

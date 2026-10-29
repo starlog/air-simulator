@@ -3,6 +3,10 @@
 // JSON-RPC: method name (key and routeKey identical). WebSocket: "<channel address> › <message name>".
 // See docs/PRD.md FR-5-A.
 
+import { normalizePath } from 'protocol-designer/openapi';
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * Builds the canonical REST operation key.
  * @param {string} method HTTP method (any case).
@@ -10,7 +14,7 @@
  * @returns {string} e.g. "GET /products/{productId}".
  */
 export function restKey(method, path) {
-  throw new Error('not implemented: restKey');
+  return `${String(method).toUpperCase()} ${normalizePath(path)}`;
 }
 
 /**
@@ -20,7 +24,7 @@ export function restKey(method, path) {
  * @returns {string} e.g. "GET /products/{}".
  */
 export function restRouteKey(method, path) {
-  throw new Error('not implemented: restRouteKey');
+  return `${String(method).toUpperCase()} ${normalizePath(path).replace(/\{[^}]*\}/g, '{}')}`;
 }
 
 /**
@@ -30,7 +34,7 @@ export function restRouteKey(method, path) {
  * @returns {string} "<channel> › <message>".
  */
 export function wsKey(channel, message) {
-  throw new Error('not implemented: wsKey');
+  return `${channel} › ${message}`;
 }
 
 /**
@@ -41,7 +45,7 @@ export function wsKey(channel, message) {
  * @returns {string} "<channel>|<direction>|<message>".
  */
 export function wsRouteKey(channel, direction, message) {
-  throw new Error('not implemented: wsRouteKey');
+  return `${channel}|${direction}|${message}`;
 }
 
 /**
@@ -52,7 +56,20 @@ export function wsRouteKey(channel, direction, message) {
  *   non-parameter segments (used for match specificity).
  */
 export function pathPattern(path) {
-  throw new Error('not implemented: pathPattern');
+  const params = [];
+  let literalSegments = 0;
+  const segments = normalizePath(path).split('/').filter((seg) => seg !== '');
+  const parts = segments.map((seg) => {
+    const m = /^\{([^}]*)\}$/.exec(seg);
+    if (m) {
+      params.push(m[1]);
+      return '([^/]+)';
+    }
+    literalSegments += 1;
+    return escapeRe(seg);
+  });
+  const regex = new RegExp(`^/${parts.join('/')}${parts.length ? '' : ''}$`);
+  return { regex, literalSegments, params };
 }
 
 /**
@@ -61,5 +78,44 @@ export function pathPattern(path) {
  * @returns {(op: { key: string, [k: string]: unknown }) => boolean}
  */
 export function compileSelector(selector) {
-  throw new Error('not implemented: compileSelector');
+  if (typeof selector !== 'string' || selector.trim() === '') {
+    throw new Error(`Unknown selector: ${JSON.stringify(selector)}`);
+  }
+  const sel = selector.trim();
+  const bad = () => new Error(`Unknown selector: ${sel}`);
+  if (sel.startsWith('tag:')) {
+    const name = sel.slice(4);
+    if (!name) throw bad();
+    return (op) => op.kind === 'endpoint' && Array.isArray(op.tags) && op.tags[0] === name;
+  }
+  if (sel.startsWith('ns:')) {
+    const prefix = sel.slice(3);
+    if (!prefix) throw bad();
+    return (op) => {
+      if (op.kind !== 'method') return false;
+      const name = String(op.method ?? op.key ?? '');
+      return name.length > prefix.length + 1 && name.startsWith(`${prefix}.`);
+    };
+  }
+  if (sel.startsWith('channel:')) {
+    const address = sel.slice(8);
+    if (!address) throw bad();
+    return (op) => op.kind === 'message' && op.channel === address;
+  }
+  const glob = /^([A-Za-z]+) (\/.*)$/.exec(sel);
+  if (glob && sel.includes('*')) {
+    const method = glob[1].toUpperCase();
+    const re = new RegExp(
+      `^${glob[2].split('/').map((seg) => seg.split('*').map(escapeRe).join('[^/]+')).join('/')}$`,
+    );
+    return (op) => {
+      if (op.kind !== 'endpoint') return false;
+      const key = String(op.key ?? '');
+      const i = key.indexOf(' ');
+      if (i < 0) return false;
+      return key.slice(0, i).toUpperCase() === method && re.test(key.slice(i + 1));
+    };
+  }
+  if (sel.includes('*')) throw bad();
+  return (op) => op.key === sel;
 }
