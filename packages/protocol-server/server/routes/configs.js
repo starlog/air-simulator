@@ -9,7 +9,7 @@ import { HttpError } from '../errors.js';
  * Resolves a config request value (object or YAML/JSON text) to a validated, normalized config.
  * @param {{ config?: unknown, set?: object, vars?: Record<string, string> }} body Request body.
  * @param {Record<string, string | undefined>} [env] Variables for ${VAR} substitution.
- * @returns {{ ok: boolean, errors: Array<{ path: string, message: string }>, config: object | null }}
+ * @returns {{ ok: boolean, errors: Array<{ path: string, message: string }>, warnings: Array<{ code: string, path: string, message: string }>, config: object | null }}
  */
 export function resolveConfigInput(body, env = process.env) {
   let raw = body?.config;
@@ -37,16 +37,21 @@ export function resolveConfigInput(body, env = process.env) {
     raw = ov.config;
   }
   const res = parseConfig(raw);
-  return { ok: res.ok, errors: res.errors, config: res.ok ? res.config : null };
+  return { ok: res.ok, errors: res.errors, warnings: res.warnings ?? [], config: res.ok ? res.config : null };
 }
 
-/** Like resolveConfigInput but throws HttpError 400 config-invalid on failure. */
-export function requireValidConfig(body) {
+/** Like resolveConfigInput but throws HttpError 400 config-invalid on failure; returns { config, warnings }. */
+export function requireValidConfigResult(body) {
   const res = resolveConfigInput(body);
   if (!res.ok) {
     throw new HttpError(400, 'config-invalid', 'Simulation config is invalid', { errors: res.errors });
   }
-  return res.config;
+  return { config: res.config, warnings: res.warnings };
+}
+
+/** Like resolveConfigInput but throws HttpError 400 config-invalid on failure. */
+export function requireValidConfig(body) {
+  return requireValidConfigResult(body).config;
 }
 
 /**
@@ -58,8 +63,8 @@ export function createConfigsRouter(ctx) {
   const router = Router({ mergeParams: true });
 
   router.post('/validate', (req, res) => {
-    const { ok, errors, config } = resolveConfigInput(req.body || {});
-    res.json({ ok, errors, config });
+    const { ok, errors, warnings, config } = resolveConfigInput(req.body || {});
+    res.json({ ok, errors, warnings, config });
   });
 
   return router;

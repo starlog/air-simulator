@@ -1,7 +1,7 @@
 // Run lifecycle API.
 import { Router } from 'express';
 import { HttpError } from '../errors.js';
-import { requireValidConfig } from './configs.js';
+import { requireValidConfigResult } from './configs.js';
 import { activeRunCount, checkQuota, restrictedFieldErrors } from '../runs/quota.js';
 import { serviceTokenIdOf } from '../auth/service-tokens.js';
 
@@ -143,7 +143,7 @@ export function createRunsRouter(ctx) {
       baseline = resolved.baseline ? { name: resolved.baseline.name, revision: resolved.baseline.revision } : null;
       warnings = Array.isArray(resolved.warnings) ? resolved.warnings : [];
     } else {
-      config = requireValidConfig(body);
+      ({ config, warnings } = requireValidConfigResult(body));
     }
     // CLI overlays (--image/--virtual/--only/--declare) are already applied to config; keep a record.
     const overlay = body.overlay;
