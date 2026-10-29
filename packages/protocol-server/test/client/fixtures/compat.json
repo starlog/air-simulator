@@ -1,0 +1,390 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T14:34:12.250Z",
+    "users": {
+      "alice": {
+        "id": "092536f6-1047-411e-8c3d-629bc3f57e81",
+        "email": "alice@team.test",
+        "name": "Alice",
+        "role": "member"
+      },
+      "bob": {
+        "id": "b0b00000-1047-411e-8c3d-629bc3f57e82",
+        "email": "bob@team.test",
+        "name": "Bob",
+        "role": "member"
+      },
+      "admin": {
+        "id": "ad000000-1047-411e-8c3d-629bc3f57e83",
+        "email": "admin@team.test",
+        "name": "Admin",
+        "role": "admin"
+      }
+    }
+  },
+  "responses": {
+    "list-empty": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/compat"
+      },
+      "status": 200,
+      "body": {
+        "items": []
+      }
+    },
+    "create-store-1": {
+      "request": {
+        "method": "POST",
+        "path": "/api/sim/compat",
+        "body": {
+          "serverName": "store-api",
+          "releaseRange": ">=3.0.0 <3.5.0",
+          "protocol": "store-api",
+          "protocolVersion": "1.1.0",
+          "note": "legacy line"
+        }
+      },
+      "status": 201,
+      "body": {
+        "rule": {
+          "_id": "cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+          "serverName": "store-api",
+          "releaseRange": ">=3.0.0 <3.5.0",
+          "protocol": "store-api",
+          "protocolVersion": "1.1.0",
+          "note": "legacy line",
+          "source": "registry",
+          "createdAt": "2026-10-29T14:34:12.224Z",
+          "updatedAt": "2026-10-29T14:34:12.224Z",
+          "createdBy": "alice@team.test"
+        },
+        "warnings": []
+      }
+    },
+    "create-store-2": {
+      "request": {
+        "method": "POST",
+        "path": "/api/sim/compat",
+        "body": {
+          "serverName": "store-api",
+          "releaseRange": ">=3.5.0",
+          "protocol": "store-api",
+          "protocolVersion": "2.0.0"
+        }
+      },
+      "status": 201,
+      "body": {
+        "rule": {
+          "_id": "cr-3ca353b6-2eb9-40ae-aa7d-83edae7de45a",
+          "serverName": "store-api",
+          "releaseRange": ">=3.5.0",
+          "protocol": "store-api",
+          "protocolVersion": "2.0.0",
+          "source": "registry",
+          "createdAt": "2026-10-29T14:34:12.230Z",
+          "updatedAt": "2026-10-29T14:34:12.230Z",
+          "createdBy": "admin@team.test"
+        },
+        "warnings": []
+      }
+    },
+    "create-gw": {
+      "request": {
+        "method": "POST",
+        "path": "/api/sim/compat",
+        "body": {
+          "serverName": "store-gw",
+          "releaseRange": "^3.4.0",
+          "protocol": "store-api",
+          "protocolVersion": "2.0.0"
+        }
+      },
+      "status": 201,
+      "body": {
+        "rule": {
+          "_id": "cr-47886d84-d2c9-4cf5-a007-6d221b5b940d",
+          "serverName": "store-gw",
+          "releaseRange": "^3.4.0",
+          "protocol": "store-api",
+          "protocolVersion": "2.0.0",
+          "source": "registry",
+          "createdAt": "2026-10-29T14:34:12.233Z",
+          "updatedAt": "2026-10-29T14:34:12.233Z",
+          "createdBy": "bob@team.test"
+        },
+        "warnings": []
+      }
+    },
+    "create-overlap": {
+      "request": {
+        "method": "POST",
+        "path": "/api/sim/compat",
+        "body": {
+          "serverName": "store-api",
+          "releaseRange": ">=3.4.0 <3.6.0",
+          "protocol": "store-api",
+          "protocolVersion": "2.0.0",
+          "note": "overlaps both"
+        }
+      },
+      "status": 201,
+      "body": {
+        "rule": {
+          "_id": "cr-8b7b4af8-75c2-4e7e-9f08-71c60158eb1b",
+          "serverName": "store-api",
+          "releaseRange": ">=3.4.0 <3.6.0",
+          "protocol": "store-api",
+          "protocolVersion": "2.0.0",
+          "note": "overlaps both",
+          "source": "registry",
+          "createdAt": "2026-10-29T14:34:12.236Z",
+          "updatedAt": "2026-10-29T14:34:12.236Z",
+          "createdBy": "alice@team.test"
+        },
+        "warnings": [
+          {
+            "code": "compat-overlap",
+            "ruleIds": [
+              "cr-8b7b4af8-75c2-4e7e-9f08-71c60158eb1b",
+              "cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+              "cr-3ca353b6-2eb9-40ae-aa7d-83edae7de45a"
+            ],
+            "message": "releaseRange \">=3.4.0 <3.6.0\" of store-api / store-api overlaps \">=3.0.0 <3.5.0\" (cr-21c5553a-4122-4ac5-b726-77f2239a7679), \">=3.5.0\" (cr-3ca353b6-2eb9-40ae-aa7d-83edae7de45a)"
+          }
+        ]
+      }
+    },
+    "create-invalid": {
+      "request": {
+        "method": "POST",
+        "path": "/api/sim/compat",
+        "body": {
+          "serverName": "store-api",
+          "releaseRange": "not a range!!",
+          "protocol": "store-api",
+          "protocolVersion": "abc"
+        }
+      },
+      "status": 400,
+      "body": {
+        "error": "invalid compat rule: releaseRange: releaseRange \"not a range!!\" is not a valid semver range; protocolVersion: protocolVersion \"abc\" is not a semver version",
+        "code": "invalid-request",
+        "errors": [
+          {
+            "path": "releaseRange",
+            "message": "releaseRange \"not a range!!\" is not a valid semver range"
+          },
+          {
+            "path": "protocolVersion",
+            "message": "protocolVersion \"abc\" is not a semver version"
+          }
+        ]
+      }
+    },
+    "update-forbidden": {
+      "request": {
+        "method": "PUT",
+        "path": "/api/sim/compat/cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+        "body": {
+          "note": "hijack"
+        }
+      },
+      "status": 403,
+      "body": {
+        "error": "only admins and the rule creator may modify this compat rule",
+        "code": "forbidden"
+      }
+    },
+    "update-ok": {
+      "request": {
+        "method": "PUT",
+        "path": "/api/sim/compat/cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+        "body": {
+          "note": "legacy line (edited)"
+        }
+      },
+      "status": 200,
+      "body": {
+        "rule": {
+          "serverName": "store-api",
+          "releaseRange": ">=3.0.0 <3.5.0",
+          "protocol": "store-api",
+          "protocolVersion": "1.1.0",
+          "note": "legacy line (edited)",
+          "_id": "cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+          "source": "registry",
+          "createdAt": "2026-10-29T14:34:12.224Z",
+          "updatedAt": "2026-10-29T14:34:12.241Z",
+          "createdBy": "alice@team.test"
+        },
+        "warnings": [
+          {
+            "code": "compat-overlap",
+            "ruleIds": [
+              "cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+              "cr-8b7b4af8-75c2-4e7e-9f08-71c60158eb1b"
+            ],
+            "message": "releaseRange \">=3.0.0 <3.5.0\" of store-api / store-api overlaps \">=3.4.0 <3.6.0\" (cr-8b7b4af8-75c2-4e7e-9f08-71c60158eb1b)"
+          }
+        ]
+      }
+    },
+    "update-overlap": {
+      "request": {
+        "method": "PUT",
+        "path": "/api/sim/compat/cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+        "body": {
+          "releaseRange": ">=3.0.0 <3.6.0"
+        }
+      },
+      "status": 200,
+      "body": {
+        "rule": {
+          "serverName": "store-api",
+          "releaseRange": ">=3.0.0 <3.6.0",
+          "protocol": "store-api",
+          "protocolVersion": "1.1.0",
+          "note": "legacy line (edited)",
+          "_id": "cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+          "source": "registry",
+          "createdAt": "2026-10-29T14:34:12.224Z",
+          "updatedAt": "2026-10-29T14:34:12.244Z",
+          "createdBy": "alice@team.test"
+        },
+        "warnings": [
+          {
+            "code": "compat-overlap",
+            "ruleIds": [
+              "cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+              "cr-3ca353b6-2eb9-40ae-aa7d-83edae7de45a",
+              "cr-8b7b4af8-75c2-4e7e-9f08-71c60158eb1b"
+            ],
+            "message": "releaseRange \">=3.0.0 <3.6.0\" of store-api / store-api overlaps \">=3.5.0\" (cr-3ca353b6-2eb9-40ae-aa7d-83edae7de45a), \">=3.4.0 <3.6.0\" (cr-8b7b4af8-75c2-4e7e-9f08-71c60158eb1b)"
+          }
+        ]
+      }
+    },
+    "delete-forbidden": {
+      "request": {
+        "method": "DELETE",
+        "path": "/api/sim/compat/cr-47886d84-d2c9-4cf5-a007-6d221b5b940d"
+      },
+      "status": 403,
+      "body": {
+        "error": "only admins and the rule creator may delete this compat rule",
+        "code": "forbidden"
+      }
+    },
+    "list-all": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/compat"
+      },
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "_id": "cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+            "serverName": "store-api",
+            "releaseRange": ">=3.0.0 <3.6.0",
+            "protocol": "store-api",
+            "protocolVersion": "1.1.0",
+            "note": "legacy line (edited)",
+            "source": "registry",
+            "createdAt": "2026-10-29T14:34:12.224Z",
+            "updatedAt": "2026-10-29T14:34:12.244Z",
+            "createdBy": "alice@team.test"
+          },
+          {
+            "_id": "cr-3ca353b6-2eb9-40ae-aa7d-83edae7de45a",
+            "serverName": "store-api",
+            "releaseRange": ">=3.5.0",
+            "protocol": "store-api",
+            "protocolVersion": "2.0.0",
+            "source": "registry",
+            "createdAt": "2026-10-29T14:34:12.230Z",
+            "updatedAt": "2026-10-29T14:34:12.230Z",
+            "createdBy": "admin@team.test"
+          },
+          {
+            "_id": "cr-8b7b4af8-75c2-4e7e-9f08-71c60158eb1b",
+            "serverName": "store-api",
+            "releaseRange": ">=3.4.0 <3.6.0",
+            "protocol": "store-api",
+            "protocolVersion": "2.0.0",
+            "note": "overlaps both",
+            "source": "registry",
+            "createdAt": "2026-10-29T14:34:12.236Z",
+            "updatedAt": "2026-10-29T14:34:12.236Z",
+            "createdBy": "alice@team.test"
+          },
+          {
+            "_id": "cr-47886d84-d2c9-4cf5-a007-6d221b5b940d",
+            "serverName": "store-gw",
+            "releaseRange": "^3.4.0",
+            "protocol": "store-api",
+            "protocolVersion": "2.0.0",
+            "source": "registry",
+            "createdAt": "2026-10-29T14:34:12.233Z",
+            "updatedAt": "2026-10-29T14:34:12.233Z",
+            "createdBy": "bob@team.test"
+          }
+        ]
+      }
+    },
+    "delete-ok": {
+      "request": {
+        "method": "DELETE",
+        "path": "/api/sim/compat/cr-47886d84-d2c9-4cf5-a007-6d221b5b940d"
+      },
+      "status": 204
+    },
+    "list-filtered": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/compat?serverName=store-api"
+      },
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "_id": "cr-21c5553a-4122-4ac5-b726-77f2239a7679",
+            "serverName": "store-api",
+            "releaseRange": ">=3.0.0 <3.6.0",
+            "protocol": "store-api",
+            "protocolVersion": "1.1.0",
+            "note": "legacy line (edited)",
+            "source": "registry",
+            "createdAt": "2026-10-29T14:34:12.224Z",
+            "updatedAt": "2026-10-29T14:34:12.244Z",
+            "createdBy": "alice@team.test"
+          },
+          {
+            "_id": "cr-3ca353b6-2eb9-40ae-aa7d-83edae7de45a",
+            "serverName": "store-api",
+            "releaseRange": ">=3.5.0",
+            "protocol": "store-api",
+            "protocolVersion": "2.0.0",
+            "source": "registry",
+            "createdAt": "2026-10-29T14:34:12.230Z",
+            "updatedAt": "2026-10-29T14:34:12.230Z",
+            "createdBy": "admin@team.test"
+          },
+          {
+            "_id": "cr-8b7b4af8-75c2-4e7e-9f08-71c60158eb1b",
+            "serverName": "store-api",
+            "releaseRange": ">=3.4.0 <3.6.0",
+            "protocol": "store-api",
+            "protocolVersion": "2.0.0",
+            "note": "overlaps both",
+            "source": "registry",
+            "createdAt": "2026-10-29T14:34:12.236Z",
+            "updatedAt": "2026-10-29T14:34:12.236Z",
+            "createdBy": "alice@team.test"
+          }
+        ]
+      }
+    }
+  }
+}
