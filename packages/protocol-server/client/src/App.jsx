@@ -12,6 +12,11 @@ import RunDashboardPage from './pages/RunDashboardPage.jsx';
 import ServicePage from './pages/ServicePage.jsx';
 import LogsPage from './pages/LogsPage.jsx';
 import ConformancePage from './pages/ConformancePage.jsx';
+import ReadinessPage from './pages/ReadinessPage.jsx';
+import CompatPage from './pages/CompatPage.jsx';
+import TracePage from './pages/TracePage.jsx';
+import ArchivesPage from './pages/ArchivesPage.jsx';
+import PlanGapPage from './pages/PlanGapPage.jsx';
 
 /**
  * Parses a location hash into a route.
@@ -25,6 +30,9 @@ export function parseRoute(hash) {
   if (parts[0] === 'login') return { name: 'login', params: {} };
   if (parts[0] === 'me') return { name: 'me', params: {} };
   if (parts[0] === 'images') return { name: 'images', params: {} };
+  if (parts[0] === 'readiness') return { name: 'readiness', params: {} };
+  if (parts[0] === 'compat') return { name: 'compat', params: {} };
+  if (parts[0] === 'archives') return { name: 'archives', params: {} };
   if (parts[0] === 'admin') return { name: 'admin', params: {} };
   if (parts[0] === 'baselines') {
     return parts[1] ? { name: 'baseline', params: { name: parts.slice(1).join('/') } } : { name: 'baselines', params: {} };
@@ -33,6 +41,10 @@ export function parseRoute(hash) {
   if (parts.length === 1) return { name: 'runs', params: {} };
   const runId = parts[1];
   if (parts.length === 2) return { name: 'run', params: { runId } };
+  if (parts[2] === 'services' && parts[3] && parts[4] === 'plan' && parts.length === 5) {
+    return { name: 'planGap', params: { runId, serviceId: parts[3] } };
+  }
+  if (parts[2] === 'traces' && parts[3]) return { name: 'trace', params: { runId, traceId: parts[3] } };
   if (parts[2] === 'services' && parts[3]) return { name: 'service', params: { runId, serviceId: parts[3] } };
   if (parts[2] === 'logs') return { name: 'logs', params: { runId } };
   if (parts[2] === 'conformance' && parts[3]) return { name: 'conformance', params: { runId, reportId: parts[3] } };
@@ -72,8 +84,8 @@ function useHealth() {
 }
 
 const NAV = {
-  ko: { images: '이미지', baselines: 'Baseline', admin: '관리', logout: '로그아웃' },
-  en: { images: 'Images', baselines: 'Baselines', admin: 'Admin', logout: 'Log out' },
+  ko: { images: '이미지', baselines: 'Baseline', readiness: '준비도', compat: '호환성', archives: '아카이브', admin: '관리', logout: '로그아웃' },
+  en: { images: 'Images', baselines: 'Baselines', readiness: 'Readiness', compat: 'Compat', archives: 'Archives', admin: 'Admin', logout: 'Log out' },
 };
 
 function useMe(routeName) {
@@ -125,6 +137,21 @@ export default function App() {
     case 'conformance':
       page = <ConformancePage runId={route.params.runId} reportId={route.params.reportId} />;
       break;
+    case 'readiness':
+      page = <ReadinessPage />;
+      break;
+    case 'compat':
+      page = <CompatPage />;
+      break;
+    case 'archives':
+      page = <ArchivesPage />;
+      break;
+    case 'trace':
+      page = <TracePage runId={route.params.runId} traceId={route.params.traceId} />;
+      break;
+    case 'planGap':
+      page = <PlanGapPage runId={route.params.runId} serviceId={route.params.serviceId} />;
+      break;
     case 'login':
       page = <LoginPage />;
       break;
@@ -156,6 +183,9 @@ export default function App() {
           <a href="#/runs">{t('nav.runs')}</a>
           <a href="#/images">{L.images}</a>
           <a href="#/baselines">{L.baselines}</a>
+          <a href="#/readiness">{L.readiness}</a>
+          <a href="#/compat">{L.compat}</a>
+          <a href="#/archives">{L.archives}</a>
           {isAdmin && <a href="#/admin">{L.admin}</a>}
         </nav>
         {me?.user && (
