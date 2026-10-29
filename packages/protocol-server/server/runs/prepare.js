@@ -101,7 +101,8 @@ async function buildDeclaration(catalog, protocolId, declared, warn) {
  * @param {{ runId?: string, dryRun?: boolean, usedSubnets?: string[] }} [opts]
  * @returns {Promise<{ runId: string, dryRun: boolean, topology: object, protocols: object[],
  *   proxyImage: { ref: string, id: string|null }, services: object[], warnings: object[] }>}
- * @throws {HttpError} images-missing, metadata-*, supported-version-*, topology-invalid, protocol/version-not-found.
+ * @throws {HttpError} images-missing, metadata-*, supported-version-*, topology-invalid, protocol/version-not-found,
+ *   config-invalid (422, invalid simulation.triggers).
  */
 export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubnets = [] } = {}) {
   const { catalog, docker } = ctx;
@@ -274,6 +275,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
     const plan = await compilePlan({
       runId: id,
       serviceId: svc.id,
+      serviceIndex: services.indexOf(svc),
       revision: 1,
       simulation: svc.simulation || {},
       capture: svc.capture || {},

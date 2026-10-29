@@ -6,6 +6,7 @@ import { compareSemver, parseSemver } from 'protocol-designer/versioning';
 import { normalizePath } from 'protocol-designer/openapi';
 import { wireSettings } from 'protocol-designer/wire';
 import { compileSelector, pathPattern } from '@airsim/shared/opkey';
+import { HttpError } from '../errors.js';
 import { classifyOperations } from './classify.js';
 
 const SEP = ' › ';
@@ -21,6 +22,11 @@ const POLICY_DEFAULTS = Object.freeze({
   pendingPolicy: 'simulate',
   validateRequests: 'log',
   rejectResponse: { rest: { status: 410 }, jsonrpc: { code: -32601 }, wsHandshake: { status: 404 } },
+  changedClientPolicy: 'forward',
+  changedPushPolicy: 'synthesize',
+  strictTransform: false,
+  enumMap: {},
+  wsRejectClose: null,
 });
 
 /** Simulation keys that are per-operation inputs rather than plan-wide policies. */
@@ -134,6 +140,132 @@ function matchOf(op, tSpecOp, sSpecOp) {
 
 function snapshotRef(snap, basePath) {
   return { version: snap.version, versionDocId: snap.versionDocId ?? null, specHash: snap.specHash ?? null, basePath };
+}
+
+/**
+ * WebSocket channel list of a protocol: T channels (definition order) then S-only channels,
+ * classified added | removed | present and ordered by literalSegments desc (stable).
+ */
+function channelsOf(S, T) {
+  const addresses = (snap) => {
+    const out = [];
+    for (const c of snap?.spec?.channels || []) {
+      if (typeof c?.address === 'string' && !out.includes(c.address)) out.push(c.address);
+    }
+    return out;
+  };
+  const tList = addresses(T);
+  const sList = S ? addresses(S) : [];
+  const sSet = new Set(sList);
+  const tSet = new Set(tList);
+  const list = [
+    ...tList.map((address) => ({ address, classification: sSet.has(address) ? 'present' : 'added' })),
+    ...sList.filter((a) => !tSet.has(a)).map((address) => ({ address, classification: 'removed' })),
+  ].map(({ address, classification }) => {
+    const pp = pathPattern(address);
+    return { address, pattern: pp.regex.source, literalSegments: pp.literalSegments, classification };
+  });
+  return list.sort((a, b) => b.literalSegments - a.literalSegments);
+}
+
+// ── Triggers (FR-5-F, simulation.triggers) ────────────────────────────────────
+
+const DURATION_UNITS = { ms: 1, s: 1000, m: 60000, h: 3600000 };
+
+/** Milliseconds of a normalized (number) or raw ("5s") duration; null when invalid. */
+function durationMs(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
+  if (typeof v !== 'string') return null;
+  const m = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(v.trim());
+  return m ? Math.round(Number(m[1]) * DURATION_UNITS[m[2]]) : null;
+}
+
+/** Splits "<channel> › <message>" at the last separator; null when malformed. */
+function splitMessageKey(key) {
+  if (typeof key !== 'string') return null;
+  const i = key.lastIndexOf(SEP);
+  if (i <= 0 || i + SEP.length >= key.length) return null;
+  return { channel: key.slice(0, i), message: key.slice(i + SEP.length) };
+}
+
+/** Whether a config `protocol` value names this compiled protocol (id or case-insensitive name). */
+const namesProtocol = (value, proto) =>
+  value === proto.protocolId || String(value).toLowerCase() === String(proto.name ?? '').toLowerCase();
+
+/**
+ * Validates simulation.triggers and attaches them to the server-direction WebSocket operations
+ * of the compiled protocols. Throws HttpError 422 config-invalid on the first invalid trigger.
+ */
+function attachTriggers(triggers, protocols, serviceIndex) {
+  const fail = (j, message) => {
+    const path = `services[${serviceIndex}].simulation.triggers[${j}]`;
+    throw new HttpError(422, 'config-invalid', `${path}: ${message}`, { path, message });
+  };
+  triggers.forEach((raw, j) => {
+    const t = raw && typeof raw === 'object' ? raw : {};
+    const target = splitMessageKey(t.message);
+    if (!target) return fail(j, `message must be "<channel>${SEP}<message>" (got ${JSON.stringify(t.message)})`);
+    const hasProtocol = t.protocol !== undefined && t.protocol !== null && t.protocol !== '';
+
+    // Protocol selection: required when the service serves several Designer protocols.
+    let candidates;
+    if (hasProtocol) {
+      candidates = protocols.filter((p) => namesProtocol(t.protocol, p));
+      if (!candidates.length) return fail(j, `protocol "${t.protocol}" is not served by this service`);
+    } else {
+      if (protocols.length > 1) {
+        return fail(j, 'protocol is required because the service serves several Designer protocols');
+      }
+      candidates = protocols;
+    }
+    const proto = candidates[0];
+    if (!proto) return fail(j, 'the service serves no Designer protocol');
+
+    // Trigger form: exactly one of onConnect | interval | after (delay only with after).
+    const intervalRaw = t.intervalMs ?? t.interval;
+    const delayRaw = t.delayMs ?? t.delay;
+    const forms = [t.onConnect !== undefined, intervalRaw !== undefined, t.after !== undefined]
+      .filter(Boolean).length;
+    if (forms !== 1) return fail(j, 'exactly one of onConnect, interval or after is required');
+    if (delayRaw !== undefined && t.after === undefined) return fail(j, 'delay is only allowed together with after');
+
+    // Target message: in T, server direction, classification added.
+    const label = `"${t.message}"`;
+    const inT = proto.operations.filter((o) => o.kind === 'message' && o.key === t.message && o.target);
+    if (proto.type !== 'websocket' || !inT.length) {
+      return fail(j, `message ${label} is not a message of the target version of "${proto.name}"`);
+    }
+    const op = inT.find((o) => o.direction === 'server');
+    if (!op) return fail(j, `message ${label} is a client -> server message; triggers are only allowed for server -> client messages`);
+    if (op.classification !== 'added') {
+      return fail(j, `message ${label} is ${op.classification}; triggers are only allowed for added server -> client messages`);
+    }
+
+    let normalized;
+    if (t.onConnect !== undefined) {
+      if (t.onConnect !== true) return fail(j, 'onConnect must be true');
+      normalized = { onConnect: true };
+    } else if (intervalRaw !== undefined) {
+      const ms = durationMs(intervalRaw);
+      if (ms === null || ms <= 0) return fail(j, `interval must be a positive duration (got ${JSON.stringify(intervalRaw)})`);
+      normalized = { intervalMs: ms };
+    } else {
+      const after = splitMessageKey(t.after);
+      if (!after) return fail(j, `after must be "<channel>${SEP}<message>" (got ${JSON.stringify(t.after)})`);
+      if (after.channel !== target.channel) {
+        return fail(j, `after "${t.after}" must be a client -> server message of channel "${target.channel}"`);
+      }
+      const client = proto.operations.find((o) => o.kind === 'message' && o.key === t.after && o.target && o.direction === 'client');
+      if (!client) {
+        return fail(j, `after "${t.after}" is not a client -> server message of channel "${target.channel}" in the target version`);
+      }
+      const ms = delayRaw === undefined ? 0 : durationMs(delayRaw);
+      if (ms === null) return fail(j, `delay must be a duration (got ${JSON.stringify(delayRaw)})`);
+      normalized = { after: t.after, delayMs: ms };
+    }
+    if (!Array.isArray(op.triggers)) op.triggers = [];
+    op.triggers.push(normalized);
+  });
 }
 
 // ── Decisions ─────────────────────────────────────────────────────────────────
@@ -346,6 +478,7 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
       validateAgainst: decision === 'bypass' && sOp ? 'supported' : tOp ? 'target' : 'supported',
       ...(op.renamedFrom && { renamedFrom: op.renamedFrom }),
       ...(op.serverAhead && { serverAhead: true }),
+      ...(op.kind === 'message' && op.direction === 'server' && { triggers: [] }),
     };
     return { plan, view: op, source: op, inS: op.inS, inT: op.inT };
   });
@@ -372,7 +505,7 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
     supported: hasSupported ? snapshotRef(S, sBase) : null,
     target: snapshotRef(T, tBase),
     relation: classified.relation,
-    ...(proto.type === 'websocket' && { wire: wireSettings(T.spec || {}) }),
+    ...(proto.type === 'websocket' && { wire: wireSettings(T.spec || {}), channels: channelsOf(S, T) }),
     targetModels: T.spec?.models ?? [],
     supportedModels: S?.spec?.models ?? [],
     operations: entries.map((e) => e.plan),
@@ -386,6 +519,7 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
  * @param {object} input
  * @param {string} input.runId
  * @param {string} input.serviceId
+ * @param {number} [input.serviceIndex] Index of the service in config.services (error paths, default 0).
  * @param {number} [input.revision] Plan revision (default 1).
  * @param {string} [input.designerVersion]
  * @param {object} input.simulation Fully merged simulation settings (policies, overrides, stubs, ...).
@@ -403,6 +537,8 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
  *   Snapshots: { version, versionDocId, specHash, spec, name, type }. Pass target === supported when
  *   the Run does not specify a target for the protocol (warning target-not-specified).
  * @returns {Promise<object>} Plan document.
+ * @throws {HttpError} 422 config-invalid { path: 'services[<i>].simulation.triggers[<j>]', message } for an
+ *   invalid trigger (message not in T, not server direction, not added, bad `after`, missing `protocol`).
  */
 export async function compilePlan(input) {
   if (!input || typeof input !== 'object') throw new TypeError('compilePlan: input is required');
@@ -420,6 +556,23 @@ export async function compilePlan(input) {
 
   const warnings = [];
   const protocols = (input.serves || []).map((serve) => compileProtocol(serve, simulation, policies, warnings));
+
+  // Triggers (FR-5-F): validate, attach to server-direction messages, warn about missing ones.
+  const serviceIndex = Number.isInteger(input.serviceIndex) ? input.serviceIndex : 0;
+  attachTriggers(Array.isArray(simulation.triggers) ? simulation.triggers : [], protocols, serviceIndex);
+  for (const proto of protocols) {
+    if (proto.type !== 'websocket') continue;
+    for (const op of proto.operations) {
+      if (op.kind !== 'message' || op.direction !== 'server' || op.classification !== 'added') continue;
+      if (op.triggers?.length) continue;
+      warnings.push({
+        code: 'trigger-missing',
+        message: `Added server message "${op.key}" has no trigger in simulation.triggers; it is never sent`,
+        operation: op.key,
+        protocol: proto.protocolId,
+      });
+    }
+  }
 
   const healthPaths = [];
   const addPath = (p) => {
