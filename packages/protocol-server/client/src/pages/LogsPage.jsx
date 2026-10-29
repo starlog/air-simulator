@@ -79,6 +79,23 @@ export const messages = {
     'logs.body.none': '본문 없음',
     'logs.body.truncated': '본문이 잘렸습니다.',
     'logs.body.download': '전체 본문 내려받기',
+    'logs.body.full.badge': '내용 저장됨',
+    'logs.body.full.stored': '전체 본문이 저장되어 있습니다 ({size}).',
+    'logs.body.full.pending': '전체 본문을 업로드하는 중입니다. 완료되면 내려받을 수 있습니다.',
+    'logs.body.full.sampledOut': '이 이벤트는 본문 샘플링에서 제외되어 본문을 저장하지 않았습니다 (크기 정보만 남아 있습니다).',
+    'logs.body.full.dropped': '전체 본문을 저장하지 못했습니다 ({reason}).',
+    'logs.tab.payload': '페이로드',
+    'logs.tcp.in': '수신 (클라이언트 → 서버)',
+    'logs.tcp.out': '송신 (서버 → 클라이언트)',
+    'logs.tcp.truncated': '페이로드가 캡처 한도에서 잘렸습니다.',
+    'logs.tcp.dropped': '페이로드를 저장하지 못했습니다 ({reason}).',
+    'logs.tcp.empty': '이 방향의 페이로드가 없습니다.',
+    'logs.tcp.loading': '페이로드를 불러오는 중…',
+    'logs.tcp.loadError': '페이로드를 불러오지 못했습니다.',
+    'logs.tcp.chunks': '청크 타임라인 ({n})',
+    'logs.tcp.chunkRange': '오프셋 {from}–{to}',
+    'logs.tcp.more': '더 보기',
+    'logs.tcp.shown': '{shown} / {total} 바이트 표시',
     'logs.headers': '헤더',
     'logs.body': '본문',
     'logs.headers.none': '헤더 없음',
@@ -214,6 +231,23 @@ export const messages = {
     'logs.body.none': 'No body',
     'logs.body.truncated': 'The body was truncated.',
     'logs.body.download': 'Download full body',
+    'logs.body.full.badge': 'Content captured',
+    'logs.body.full.stored': 'The full body is stored ({size}).',
+    'logs.body.full.pending': 'The full body is still being uploaded. It can be downloaded once the upload completes.',
+    'logs.body.full.sampledOut': 'This event was left out of body sampling, so no body was stored (only the sizes are kept).',
+    'logs.body.full.dropped': 'The full body could not be stored ({reason}).',
+    'logs.tab.payload': 'Payload',
+    'logs.tcp.in': 'In (client to server)',
+    'logs.tcp.out': 'Out (server to client)',
+    'logs.tcp.truncated': 'The payload was cut at the capture limit.',
+    'logs.tcp.dropped': 'The payload could not be stored ({reason}).',
+    'logs.tcp.empty': 'No payload in this direction.',
+    'logs.tcp.loading': 'Loading payload…',
+    'logs.tcp.loadError': 'Could not load the payload.',
+    'logs.tcp.chunks': 'Chunk timeline ({n})',
+    'logs.tcp.chunkRange': 'offset {from}-{to}',
+    'logs.tcp.more': 'Show more',
+    'logs.tcp.shown': '{shown} / {total} bytes shown',
     'logs.headers': 'Headers',
     'logs.body': 'Body',
     'logs.headers.none': 'No headers',
@@ -896,14 +930,55 @@ function BodyView({ body, truncated, eventId, runId, part }) {
       {effective === 'json' && <JsonView value={parsed} />}
       {effective === 'pretty' && <pre className="code">{JSON.stringify(parsed, null, 2)}</pre>}
       {effective === 'raw' && <pre className="code">{text}</pre>}
-      {truncated && (
-        <div className="warn">
-          {t('logs.body.truncated')}{' '}
-          <a href={`/api/sim/runs/${encodeURIComponent(runId)}/events/${encodeURIComponent(eventId)}/body/${part}`} download>
-            {t('logs.body.download')}
-          </a>
-        </div>
+      {truncated && <div className="warn">{t('logs.body.truncated')}</div>}
+    </div>
+  );
+}
+
+function bodyUrl(runId, eventId, part) {
+  return `/api/sim/runs/${encodeURIComponent(runId)}/events/${encodeURIComponent(eventId)}/body/${part}`;
+}
+
+/** Download button of one stored part; disabled with a hint while the upload is pending. */
+function DownloadPart({ runId, eventId, part, bodyRef }) {
+  if (bodyRef?.fileId) {
+    return (
+      <a className="btn btn-sm" data-testid={`download-${part}`} href={bodyUrl(runId, eventId, part)} download>
+        {t('logs.body.download')}
+      </a>
+    );
+  }
+  if (bodyRef?.pending) {
+    return (
+      <span className="full-body-pending">
+        <button type="button" className="btn btn-sm" data-testid={`download-${part}`} disabled title={t('logs.body.full.pending')}>
+          {t('logs.body.download')}
+        </button>
+        <span className="muted" data-testid={`pending-${part}`}> {t('logs.body.full.pending')}</span>
+      </span>
+    );
+  }
+  return null;
+}
+
+/** Full-body status of one message part (stored / pending / dropped / sampled out). */
+function FullBodyInfo({ e, side, runId }) {
+  const m = e[side] || {};
+  const part = side === 'request' ? 'request' : 'response';
+  const ref = m.bodyRef;
+  const dropped = typeof m.fullBodyDropped === 'string' ? m.fullBodyDropped : m.fullBodyDropped ? 'dropped' : null;
+  if (!ref && !dropped && e.bodySampled !== false) return null;
+  return (
+    <div className="full-body" data-testid={`full-body-${part}`}>
+      {ref?.fileId && (
+        <>
+          <span className="content-badge" data-testid="content-badge">{t('logs.body.full.badge')}</span>{' '}
+          <span className="muted">{t('logs.body.full.stored', { size: fmtSize(ref.size) })}</span>{' '}
+        </>
       )}
+      <DownloadPart runId={runId} eventId={e._id} part={part} bodyRef={ref} />
+      {dropped && <div className="warn" data-testid="full-body-dropped">{t('logs.body.full.dropped', { reason: dropped })}</div>}
+      {!ref && e.bodySampled === false && <div className="muted" data-testid="sampled-out">{t('logs.body.full.sampledOut')}</div>}
     </div>
   );
 }
@@ -933,8 +1008,157 @@ function MessagePane({ side, e, runId }) {
       <HeadersTable headers={m.headers} />
       <h3>{t('logs.body')}{m.bodySize !== undefined ? ` (${fmtSize(m.bodySize)})` : ''}</h3>
       <BodyView body={m.body} truncated={m.truncated} eventId={e._id} runId={runId} part={part} />
+      <FullBodyInfo e={e} side={side} runId={runId} />
     </div>
   );
+}
+
+const HEX_PAGE = 4096;
+
+function hexRow(bytes, start) {
+  const slice = bytes.subarray(start, start + 16);
+  let hex = '';
+  let ascii = '';
+  for (let i = 0; i < 16; i += 1) {
+    if (i < slice.length) {
+      const b = slice[i];
+      hex += b.toString(16).padStart(2, '0');
+      ascii += b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.';
+    } else {
+      hex += '  ';
+    }
+    hex += i === 7 ? '  ' : ' ';
+  }
+  return { offset: start.toString(16).padStart(8, '0'), hex, ascii };
+}
+
+/** Hex + ASCII dump of `bytes` (paged) with the rows of the highlighted chunk marked. */
+function HexDump({ bytes, highlight }) {
+  const [limit, setLimit] = useState(HEX_PAGE);
+  const shown = Math.min(bytes.length, limit);
+  const rows = [];
+  for (let off = 0; off < shown; off += 16) rows.push(hexRow(bytes, off));
+  return (
+    <div>
+      <div className="hex-dump" data-testid="hex-dump" role="group">
+        {rows.map((r) => {
+          const off = parseInt(r.offset, 16);
+          const hit = highlight && off < highlight.to && off + 16 > highlight.from;
+          return (
+            <div key={r.offset} className={`hex-row${hit ? ' hit' : ''}`} data-offset={off}>
+              <span className="hex-off">{r.offset}</span>
+              <span className="hex-bytes">{r.hex}</span>
+              <span className="hex-ascii">{r.ascii}</span>
+            </div>
+          );
+        })}
+      </div>
+      {shown < bytes.length && (
+        <div className="muted">
+          {t('logs.tcp.shown', { shown, total: bytes.length })}{' '}
+          <button type="button" className="btn btn-sm" onClick={() => setLimit((n) => n + HEX_PAGE)}>{t('logs.tcp.more')}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function decodeChunksHeader(h) {
+  if (!h) return null;
+  try {
+    const list = JSON.parse(atob(h));
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One direction of a tcp payload: download, chunk timeline and hex/ASCII view of the stored bytes. */
+function TcpDirection({ runId, e, dir }) {
+  const part = dir === 'in' ? 'tcp-in' : 'tcp-out';
+  const payload = e.tcp.payload;
+  const ref = payload[dir];
+  const droppedReason = payload[`${dir}Dropped`];
+  const [bytes, setBytes] = useState(null);
+  const [headerChunks, setHeaderChunks] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [active, setActive] = useState(null);
+  const fileId = ref?.fileId;
+
+  useEffect(() => {
+    if (!fileId) return undefined;
+    const ac = new AbortController();
+    setBytes(null);
+    setFailed(false);
+    fetch(bodyUrl(runId, e._id, part), { signal: ac.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (ac.signal.aborted) return;
+        setHeaderChunks(decodeChunksHeader(res.headers.get('x-air-chunks')));
+        setBytes(buf);
+      })
+      .catch((err) => err.name !== 'AbortError' && !ac.signal.aborted && setFailed(true));
+    return () => ac.abort();
+  }, [runId, e._id, part, fileId]);
+
+  const chunks = Array.isArray(ref?.chunks) ? ref.chunks : headerChunks || [];
+  const t0 = chunks.length ? Date.parse(chunks[0].ts) : 0;
+  return (
+    <section className="tcp-dir" data-testid={`tcp-${dir}`}>
+      <h3>
+        {t(dir === 'in' ? 'logs.tcp.in' : 'logs.tcp.out')}{ref ? ` (${fmtSize(ref.size)})` : ''}{' '}
+        {fileId && <span className="content-badge" data-testid="content-badge">{t('logs.body.full.badge')}</span>}{' '}
+        <DownloadPart runId={runId} eventId={e._id} part={part} bodyRef={ref} />
+      </h3>
+      {!ref && !droppedReason && <div className="muted">{t('logs.tcp.empty')}</div>}
+      {droppedReason && <div className="warn">{t('logs.tcp.dropped', { reason: String(droppedReason) })}</div>}
+      {fileId && !bytes && !failed && <div className="muted">{t('logs.tcp.loading')}</div>}
+      {failed && <div className="warn">{t('logs.tcp.loadError')}</div>}
+      {chunks.length > 0 && (
+        <div className="tcp-chunks" data-testid={`chunks-${dir}`}>
+          <div className="muted">{t('logs.tcp.chunks', { n: chunks.length })}</div>
+          <ol>
+            {chunks.map((c, i) => {
+              const from = Number(c.offset) || 0;
+              const to = from + (Number(c.length) || 0);
+              const dt = Number.isNaN(Date.parse(c.ts)) ? null : Date.parse(c.ts) - t0;
+              return (
+                <li key={i}>
+                  <button type="button" className="btn btn-sm tcp-chunk" aria-pressed={active === i}
+                    data-offset={from} data-length={c.length}
+                    onClick={() => setActive(active === i ? null : i)}>
+                    #{i + 1} · {t('logs.tcp.chunkRange', { from, to })} · {fmtSize(c.length)}{dt !== null ? ` · +${fmtMs(dt)}` : ''}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+      {bytes && (bytes.length
+        ? <HexDump bytes={bytes} highlight={active !== null && chunks[active]
+          ? { from: Number(chunks[active].offset) || 0, to: (Number(chunks[active].offset) || 0) + (Number(chunks[active].length) || 0) }
+          : null} />
+        : <div className="muted">{t('logs.tcp.empty')}</div>)}
+    </section>
+  );
+}
+
+function TcpPayloadPane({ e, runId }) {
+  return (
+    <div>
+      {e.tcp.payload.truncated && <div className="warn" data-testid="tcp-truncated">{t('logs.tcp.truncated')}</div>}
+      <TcpDirection runId={runId} e={e} dir="in" />
+      <TcpDirection runId={runId} e={e} dir="out" />
+    </div>
+  );
+}
+
+function hasStoredContent(e) {
+  if (e.request?.bodyRef?.fileId || e.response?.bodyRef?.fileId) return true;
+  const p = e.tcp?.payload;
+  return !!(p && (p.in?.fileId || p.out?.fileId));
 }
 
 // Plan revisions are immutable, so a fetched plan can be cached per (run, service, revision).
@@ -1387,6 +1611,7 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFi
     const list = [{ id: 'overview', label: t('logs.tab.overview') }];
     if (event?.kind === 'jsonrpc-batch') list.push({ id: 'batch', label: t('logs.tab.batch') });
     if (event?.kind === 'ws-connection') list.push({ id: 'timeline', label: t('logs.tab.timeline') });
+    if (event?.tcp?.payload && typeof event.tcp.payload === 'object') list.push({ id: 'payload', label: t('logs.tab.payload') });
     list.push(
       { id: 'request', label: isMsg ? t('logs.tab.frameIn') : t('logs.tab.request') },
       { id: 'response', label: isMsg ? t('logs.tab.frameOut') : t('logs.tab.response') },
@@ -1413,6 +1638,7 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFi
               {event.decision && <Pill value={event.decision}>{txt(event.decision)}</Pill>}
               <span className="mono logs-drawer-op">{operationLabel(event)}</span>
               <span className="spacer" style={{ flex: 1 }} />
+              {hasStoredContent(event) && <span className="content-badge" data-testid="content-badge-event">{t('logs.body.full.badge')}</span>}
               {event.kind === 'jsonrpc' && event.batchId && <RelatedButton id={event.batchId} label={t('logs.rel.batch')} onOpen={open} />}
               {event.kind === 'ws-message' && event.connectionId && (
                 <RelatedButton id={event.connectionId} label={t('logs.rel.connection')} onOpen={open} />
@@ -1425,6 +1651,7 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFi
             {activeTab === 'timeline' && <WsTimeline runId={runId} event={event} onOpenEvent={open} onFilter={onFilter} />}
             {activeTab === 'request' && <MessagePane side="request" e={event} runId={runId} />}
             {activeTab === 'response' && <MessagePane side="response" e={event} runId={runId} />}
+            {activeTab === 'payload' && <TcpPayloadPane e={event} runId={runId} />}
             {activeTab === 'decision' && <DecisionPane e={event} />}
             {activeTab === 'validation' && <ValidationPane e={event} />}
             {activeTab === 'raw' && (

@@ -112,6 +112,20 @@
 .tf-filled { color: var(--accent); }
 .tf-coerced { color: var(--warn); }
 
+/* Full-body status, tcp payload hex dump and chunk timeline. */
+.content-badge { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--ok); border: 1px solid currentColor; white-space: nowrap; }
+.full-body { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.full-body > div { flex: 1 1 100%; }
+.hex-dump { font-family: var(--mono); font-size: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 6px 8px; overflow-x: auto; max-width: 100%; max-height: 50vh; overflow-y: auto; }
+.hex-row { display: flex; gap: 12px; white-space: pre; line-height: 1.5; }
+.hex-row.hit { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.hex-off { color: var(--muted); }
+.hex-ascii { color: var(--muted); }
+.tcp-dir { margin-bottom: 12px; min-width: 0; }
+.tcp-chunks ol { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.tcp-chunk[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+
 @media (max-width: 720px) {
   .logs-filters { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
   .tl-row { grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 6px; }

@@ -1,0 +1,982 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T14:44:18.254Z",
+    "runId": "r-20261029-logsm3",
+    "ids": {
+      "full": "01a1881e-6e1b-734c-b863-689099e84404",
+      "pending": "01a1881e-6e1c-727c-8580-955bb3447242",
+      "sampled": "01a1881e-6e1c-727f-a78b-56584aee8906",
+      "dropped": "01a1881e-6e1c-7282-a409-64ac70ad95bb",
+      "tcpFull": "01a1881e-6e1c-7285-89a5-259b1ff2f296",
+      "tcpTrunc": "01a1881e-6e3e-702f-9a13-c9bee1c13609",
+      "tcpPending": "01a1881e-6e61-72f5-8700-0d915d007458"
+    }
+  },
+  "responses": {
+    "/api/sim/runs/r-20261029-logsm3/events?limit=100": {
+      "items": [
+        {
+          "_id": "01a1881e-6e61-72f5-8700-0d915d007458",
+          "phase": "closed",
+          "runId": "r-20261029-logsm3",
+          "serviceId": "gw",
+          "ts": "2026-10-29T14:44:18.145Z",
+          "endTs": "2026-10-29T14:44:18.179Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "driver",
+            "to": "gw"
+          },
+          "traceId": "01a1881e-6e61-72f6-9c5e-2ccfde9c4368",
+          "spanId": "01a1881e-6e61-72f7-a09e-146013df283e",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": "tcp:6379",
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 46,
+            "bytesOut": 22,
+            "durationMs": 34,
+            "closeReason": "end",
+            "payload": {
+              "truncated": false,
+              "in": {
+                "pending": true,
+                "size": 38
+              },
+              "out": {
+                "pending": true,
+                "size": 17
+              }
+            }
+          },
+          "timing": {
+            "totalMs": 34,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          }
+        },
+        {
+          "_id": "01a1881e-6e3e-702f-9a13-c9bee1c13609",
+          "phase": "closed",
+          "runId": "r-20261029-logsm3",
+          "serviceId": "gw",
+          "ts": "2026-10-29T14:44:18.110Z",
+          "endTs": "2026-10-29T14:44:18.145Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "driver",
+            "to": "gw"
+          },
+          "traceId": "01a1881e-6e3e-7030-852e-8f04dd884c27",
+          "spanId": "01a1881e-6e3e-7031-b23e-180512236dee",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": "tcp:6379",
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 46,
+            "bytesOut": 22,
+            "durationMs": 35,
+            "closeReason": "end",
+            "payload": {
+              "truncated": true,
+              "in": {
+                "fileId": "6ae35bc2b36ae1ea7c0cf642",
+                "size": 30,
+                "sha256": "130795f1b108fbf67b278558d576c7587b8b29d7595d3ad06977b651fc7ede6b",
+                "chunks": [
+                  {
+                    "offset": 0,
+                    "length": 24,
+                    "ts": "2026-10-29T14:44:18.110Z"
+                  },
+                  {
+                    "offset": 24,
+                    "length": 6,
+                    "ts": "2026-10-29T14:44:18.145Z"
+                  }
+                ]
+              },
+              "out": {
+                "fileId": "6ae35bc2b36ae1ea7c0cf644",
+                "size": 17,
+                "sha256": "7a6174032157df554a0d1eb0af38cf5abb09b61860909ee0ad77e9b80e8e5413",
+                "chunks": [
+                  {
+                    "offset": 0,
+                    "length": 17,
+                    "ts": "2026-10-29T14:44:18.127Z"
+                  }
+                ]
+              }
+            }
+          },
+          "timing": {
+            "totalMs": 35,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          }
+        },
+        {
+          "_id": "01a1881e-6e1c-7285-89a5-259b1ff2f296",
+          "phase": "closed",
+          "runId": "r-20261029-logsm3",
+          "serviceId": "gw",
+          "ts": "2026-10-29T14:44:18.076Z",
+          "endTs": "2026-10-29T14:44:18.110Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "driver",
+            "to": "gw"
+          },
+          "traceId": "01a1881e-6e1c-7286-ac68-8390f05fffc5",
+          "spanId": "01a1881e-6e1c-7287-a659-746b986587cd",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": "tcp:6379",
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 46,
+            "bytesOut": 22,
+            "durationMs": 34,
+            "closeReason": "end",
+            "payload": {
+              "truncated": false,
+              "in": {
+                "fileId": "6ae35bc2b36ae1ea7c0cf63d",
+                "size": 38,
+                "sha256": "76453b6d14d015cf2a9a2ee4d9e7c78d6790703b7da08f9d0a4314a1ad8104ba",
+                "chunks": [
+                  {
+                    "offset": 0,
+                    "length": 24,
+                    "ts": "2026-10-29T14:44:18.076Z"
+                  },
+                  {
+                    "offset": 24,
+                    "length": 14,
+                    "ts": "2026-10-29T14:44:18.110Z"
+                  }
+                ]
+              },
+              "out": {
+                "fileId": "6ae35bc2b36ae1ea7c0cf640",
+                "size": 17,
+                "sha256": "7a6174032157df554a0d1eb0af38cf5abb09b61860909ee0ad77e9b80e8e5413",
+                "chunks": [
+                  {
+                    "offset": 0,
+                    "length": 17,
+                    "ts": "2026-10-29T14:44:18.093Z"
+                  }
+                ]
+              }
+            }
+          },
+          "timing": {
+            "totalMs": 34,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          }
+        },
+        {
+          "_id": "01a1881e-6e1c-7282-a409-64ac70ad95bb",
+          "phase": "complete",
+          "runId": "r-20261029-logsm3",
+          "serviceId": "gw",
+          "ts": "2026-10-29T14:44:18.076Z",
+          "endTs": "2026-10-29T14:44:18.076Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "driver",
+            "to": "gw"
+          },
+          "traceId": "01a1881e-6e1c-7283-aba5-e05691957254",
+          "spanId": "01a1881e-6e1c-7284-8d3e-1326a273a895",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": "POST /dropped",
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "POST",
+            "path": "/dropped",
+            "query": "",
+            "headers": {
+              "content-type": "application/json"
+            },
+            "bodySize": 15,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "bodySize": 8191,
+            "truncated": true,
+            "encoding": "utf-8",
+            "fullBodyDropped": "too-large"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          }
+        },
+        {
+          "_id": "01a1881e-6e1c-727f-a78b-56584aee8906",
+          "phase": "complete",
+          "runId": "r-20261029-logsm3",
+          "serviceId": "gw",
+          "ts": "2026-10-29T14:44:18.076Z",
+          "endTs": "2026-10-29T14:44:18.076Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "driver",
+            "to": "gw"
+          },
+          "traceId": "01a1881e-6e1c-7280-b26b-9481893b40c1",
+          "spanId": "01a1881e-6e1c-7281-929a-7f5ae5476ff2",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": "POST /sampled",
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "POST",
+            "path": "/sampled",
+            "query": "",
+            "headers": {
+              "content-type": "application/json"
+            },
+            "bodySize": 15,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "bodySize": 1031,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "bodySampled": false
+        },
+        {
+          "_id": "01a1881e-6e1c-727c-8580-955bb3447242",
+          "phase": "complete",
+          "runId": "r-20261029-logsm3",
+          "serviceId": "gw",
+          "ts": "2026-10-29T14:44:18.076Z",
+          "endTs": "2026-10-29T14:44:18.076Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "driver",
+            "to": "gw"
+          },
+          "traceId": "01a1881e-6e1c-727d-adef-e3dd14c92480",
+          "spanId": "01a1881e-6e1c-727e-9aeb-f50ff8760147",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": "POST /pending",
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "POST",
+            "path": "/pending",
+            "query": "",
+            "headers": {
+              "content-type": "application/json"
+            },
+            "bodySize": 15,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "bodySize": 8191,
+            "truncated": true,
+            "encoding": "utf-8",
+            "bodyRef": {
+              "pending": true,
+              "size": 8191
+            }
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          }
+        },
+        {
+          "_id": "01a1881e-6e1b-734c-b863-689099e84404",
+          "phase": "complete",
+          "runId": "r-20261029-logsm3",
+          "serviceId": "gw",
+          "ts": "2026-10-29T14:44:18.074Z",
+          "endTs": "2026-10-29T14:44:18.076Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "driver",
+            "to": "gw"
+          },
+          "traceId": "01a1881e-6e1b-734d-9772-6bcf63d57398",
+          "spanId": "01a1881e-6e1b-734e-bdb2-6418fd39d60d",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": "POST /search",
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "POST",
+            "path": "/search",
+            "query": "",
+            "headers": {
+              "content-type": "application/json"
+            },
+            "bodySize": 15,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "bodySize": 8191,
+            "truncated": true,
+            "encoding": "utf-8",
+            "bodyRef": {
+              "fileId": "6ae35bc2b36ae1ea7c0cf63c",
+              "size": 8191,
+              "sha256": "63c9e60e152439369c0c28f28fa79480353bd95643ce1535a0752ff1b6d50178"
+            }
+          },
+          "timing": {
+            "totalMs": 2,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          }
+        }
+      ],
+      "nextCursor": null
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e1b-734c-b863-689099e84404": {
+      "_id": "01a1881e-6e1b-734c-b863-689099e84404",
+      "phase": "complete",
+      "runId": "r-20261029-logsm3",
+      "serviceId": "gw",
+      "ts": "2026-10-29T14:44:18.074Z",
+      "endTs": "2026-10-29T14:44:18.076Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "driver",
+        "to": "gw"
+      },
+      "traceId": "01a1881e-6e1b-734d-9772-6bcf63d57398",
+      "spanId": "01a1881e-6e1b-734e-bdb2-6418fd39d60d",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": "POST /search",
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "POST",
+        "path": "/search",
+        "query": "",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"query\":\"all\"}",
+        "bodySize": 15,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"items\":[{\"i\":0,\"name\":\"item-0\"},{\"i\":1,\"name\":\"item-1\"},{\"i\":2,\"name\":\"item-2\"},{\"i\":3,\"name\":\"item-3\"},{\"i\":4,\"name\":\"item-4\"},{\"i\":5,\"name\":\"item-5\"},{\"i\":6,\"name\":\"item-6\"},{\"i\":7,\"name\":\"item-7\"},{\"i\":8,\"name\":\"item-8\"},{\"i\":9,\"name\":\"item-9\"},{\"i\":1",
+        "bodySize": 8191,
+        "truncated": true,
+        "encoding": "utf-8",
+        "bodyRef": {
+          "fileId": "6ae35bc2b36ae1ea7c0cf63c",
+          "size": 8191,
+          "sha256": "63c9e60e152439369c0c28f28fa79480353bd95643ce1535a0752ff1b6d50178"
+        }
+      },
+      "timing": {
+        "totalMs": 2,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      }
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e1c-727c-8580-955bb3447242": {
+      "_id": "01a1881e-6e1c-727c-8580-955bb3447242",
+      "phase": "complete",
+      "runId": "r-20261029-logsm3",
+      "serviceId": "gw",
+      "ts": "2026-10-29T14:44:18.076Z",
+      "endTs": "2026-10-29T14:44:18.076Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "driver",
+        "to": "gw"
+      },
+      "traceId": "01a1881e-6e1c-727d-adef-e3dd14c92480",
+      "spanId": "01a1881e-6e1c-727e-9aeb-f50ff8760147",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": "POST /pending",
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "POST",
+        "path": "/pending",
+        "query": "",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"query\":\"all\"}",
+        "bodySize": 15,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"items\":[{\"i\":0,\"name\":\"item-0\"},{\"i\":1,\"name\":\"item-1\"},{\"i\":2,\"name\":\"item-2\"},{\"i\":3,\"name\":\"item-3\"},{\"i\":4,\"name\":\"item-4\"},{\"i\":5,\"name\":\"item-5\"},{\"i\":6,\"name\":\"item-6\"},{\"i\":7,\"name\":\"item-7\"},{\"i\":8,\"name\":\"item-8\"},{\"i\":9,\"name\":\"item-9\"},{\"i\":1",
+        "bodySize": 8191,
+        "truncated": true,
+        "encoding": "utf-8",
+        "bodyRef": {
+          "pending": true,
+          "size": 8191
+        }
+      },
+      "timing": {
+        "totalMs": 0,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      }
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e1c-727f-a78b-56584aee8906": {
+      "_id": "01a1881e-6e1c-727f-a78b-56584aee8906",
+      "phase": "complete",
+      "runId": "r-20261029-logsm3",
+      "serviceId": "gw",
+      "ts": "2026-10-29T14:44:18.076Z",
+      "endTs": "2026-10-29T14:44:18.076Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "driver",
+        "to": "gw"
+      },
+      "traceId": "01a1881e-6e1c-7280-b26b-9481893b40c1",
+      "spanId": "01a1881e-6e1c-7281-929a-7f5ae5476ff2",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": "POST /sampled",
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "POST",
+        "path": "/sampled",
+        "query": "",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "bodySize": 15,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "bodySize": 1031,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 0,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "bodySampled": false
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e1c-7282-a409-64ac70ad95bb": {
+      "_id": "01a1881e-6e1c-7282-a409-64ac70ad95bb",
+      "phase": "complete",
+      "runId": "r-20261029-logsm3",
+      "serviceId": "gw",
+      "ts": "2026-10-29T14:44:18.076Z",
+      "endTs": "2026-10-29T14:44:18.076Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "driver",
+        "to": "gw"
+      },
+      "traceId": "01a1881e-6e1c-7283-aba5-e05691957254",
+      "spanId": "01a1881e-6e1c-7284-8d3e-1326a273a895",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": "POST /dropped",
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "POST",
+        "path": "/dropped",
+        "query": "",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"query\":\"all\"}",
+        "bodySize": 15,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"items\":[{\"i\":0,\"name\":\"item-0\"},{\"i\":1,\"name\":\"item-1\"},{\"i\":2,\"name\":\"item-2\"},{\"i\":3,\"name\":\"item-3\"},{\"i\":4,\"name\":\"item-4\"},{\"i\":5,\"name\":\"item-5\"},{\"i\":6,\"name\":\"item-6\"},{\"i\":7,\"name\":\"item-7\"},{\"i\":8,\"name\":\"item-8\"},{\"i\":9,\"name\":\"item-9\"},{\"i\":1",
+        "bodySize": 8191,
+        "truncated": true,
+        "encoding": "utf-8",
+        "fullBodyDropped": "too-large"
+      },
+      "timing": {
+        "totalMs": 0,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      }
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e1c-7285-89a5-259b1ff2f296": {
+      "_id": "01a1881e-6e1c-7285-89a5-259b1ff2f296",
+      "phase": "closed",
+      "runId": "r-20261029-logsm3",
+      "serviceId": "gw",
+      "ts": "2026-10-29T14:44:18.076Z",
+      "endTs": "2026-10-29T14:44:18.110Z",
+      "kind": "tcp",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "driver",
+        "to": "gw"
+      },
+      "traceId": "01a1881e-6e1c-7286-ac68-8390f05fffc5",
+      "spanId": "01a1881e-6e1c-7287-a659-746b986587cd",
+      "protocolId": null,
+      "protocolType": "tcp",
+      "operationKey": "tcp:6379",
+      "routeKey": null,
+      "classification": "unchanged",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": null,
+        "path": null,
+        "query": "",
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": null,
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "tcp": {
+        "bytesIn": 46,
+        "bytesOut": 22,
+        "durationMs": 34,
+        "closeReason": "end",
+        "payload": {
+          "truncated": false,
+          "in": {
+            "fileId": "6ae35bc2b36ae1ea7c0cf63d",
+            "size": 38,
+            "sha256": "76453b6d14d015cf2a9a2ee4d9e7c78d6790703b7da08f9d0a4314a1ad8104ba",
+            "chunks": [
+              {
+                "offset": 0,
+                "length": 24,
+                "ts": "2026-10-29T14:44:18.076Z"
+              },
+              {
+                "offset": 24,
+                "length": 14,
+                "ts": "2026-10-29T14:44:18.110Z"
+              }
+            ]
+          },
+          "out": {
+            "fileId": "6ae35bc2b36ae1ea7c0cf640",
+            "size": 17,
+            "sha256": "7a6174032157df554a0d1eb0af38cf5abb09b61860909ee0ad77e9b80e8e5413",
+            "chunks": [
+              {
+                "offset": 0,
+                "length": 17,
+                "ts": "2026-10-29T14:44:18.093Z"
+              }
+            ]
+          }
+        }
+      },
+      "timing": {
+        "totalMs": 34,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      }
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e3e-702f-9a13-c9bee1c13609": {
+      "_id": "01a1881e-6e3e-702f-9a13-c9bee1c13609",
+      "phase": "closed",
+      "runId": "r-20261029-logsm3",
+      "serviceId": "gw",
+      "ts": "2026-10-29T14:44:18.110Z",
+      "endTs": "2026-10-29T14:44:18.145Z",
+      "kind": "tcp",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "driver",
+        "to": "gw"
+      },
+      "traceId": "01a1881e-6e3e-7030-852e-8f04dd884c27",
+      "spanId": "01a1881e-6e3e-7031-b23e-180512236dee",
+      "protocolId": null,
+      "protocolType": "tcp",
+      "operationKey": "tcp:6379",
+      "routeKey": null,
+      "classification": "unchanged",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": null,
+        "path": null,
+        "query": "",
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": null,
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "tcp": {
+        "bytesIn": 46,
+        "bytesOut": 22,
+        "durationMs": 35,
+        "closeReason": "end",
+        "payload": {
+          "truncated": true,
+          "in": {
+            "fileId": "6ae35bc2b36ae1ea7c0cf642",
+            "size": 30,
+            "sha256": "130795f1b108fbf67b278558d576c7587b8b29d7595d3ad06977b651fc7ede6b",
+            "chunks": [
+              {
+                "offset": 0,
+                "length": 24,
+                "ts": "2026-10-29T14:44:18.110Z"
+              },
+              {
+                "offset": 24,
+                "length": 6,
+                "ts": "2026-10-29T14:44:18.145Z"
+              }
+            ]
+          },
+          "out": {
+            "fileId": "6ae35bc2b36ae1ea7c0cf644",
+            "size": 17,
+            "sha256": "7a6174032157df554a0d1eb0af38cf5abb09b61860909ee0ad77e9b80e8e5413",
+            "chunks": [
+              {
+                "offset": 0,
+                "length": 17,
+                "ts": "2026-10-29T14:44:18.127Z"
+              }
+            ]
+          }
+        }
+      },
+      "timing": {
+        "totalMs": 35,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      }
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e61-72f5-8700-0d915d007458": {
+      "_id": "01a1881e-6e61-72f5-8700-0d915d007458",
+      "phase": "closed",
+      "runId": "r-20261029-logsm3",
+      "serviceId": "gw",
+      "ts": "2026-10-29T14:44:18.145Z",
+      "endTs": "2026-10-29T14:44:18.179Z",
+      "kind": "tcp",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "driver",
+        "to": "gw"
+      },
+      "traceId": "01a1881e-6e61-72f6-9c5e-2ccfde9c4368",
+      "spanId": "01a1881e-6e61-72f7-a09e-146013df283e",
+      "protocolId": null,
+      "protocolType": "tcp",
+      "operationKey": "tcp:6379",
+      "routeKey": null,
+      "classification": "unchanged",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": null,
+        "path": null,
+        "query": "",
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": null,
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "tcp": {
+        "bytesIn": 46,
+        "bytesOut": 22,
+        "durationMs": 34,
+        "closeReason": "end",
+        "payload": {
+          "truncated": false,
+          "in": {
+            "pending": true,
+            "size": 38
+          },
+          "out": {
+            "pending": true,
+            "size": 17
+          }
+        }
+      },
+      "timing": {
+        "totalMs": 34,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      }
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e1c-7285-89a5-259b1ff2f296/body/tcp-in": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/octet-stream",
+        "x-air-sha256": "76453b6d14d015cf2a9a2ee4d9e7c78d6790703b7da08f9d0a4314a1ad8104ba",
+        "x-air-chunks": "W3sib2Zmc2V0IjowLCJsZW5ndGgiOjI0LCJ0cyI6IjIwMjYtMTAtMjlUMTQ6NDQ6MTguMDc2WiJ9LHsib2Zmc2V0IjoyNCwibGVuZ3RoIjoxNCwidHMiOiIyMDI2LTEwLTI5VDE0OjQ0OjE4LjExMFoifV0="
+      },
+      "bodyBase64": "KjINCiQzDQpHRVQNCiQ1DQpoZWxsbw0KKjENCiQ0DQpQSU5HDQo="
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e1c-7285-89a5-259b1ff2f296/body/tcp-out": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/octet-stream",
+        "x-air-sha256": "7a6174032157df554a0d1eb0af38cf5abb09b61860909ee0ad77e9b80e8e5413",
+        "x-air-chunks": "W3sib2Zmc2V0IjowLCJsZW5ndGgiOjE3LCJ0cyI6IjIwMjYtMTAtMjlUMTQ6NDQ6MTguMDkzWiJ9XQ=="
+      },
+      "bodyBase64": "JDUNCndvcmxkDQoAAX+A/wo="
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e3e-702f-9a13-c9bee1c13609/body/tcp-in": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/octet-stream",
+        "x-air-sha256": "130795f1b108fbf67b278558d576c7587b8b29d7595d3ad06977b651fc7ede6b",
+        "x-air-chunks": "W3sib2Zmc2V0IjowLCJsZW5ndGgiOjI0LCJ0cyI6IjIwMjYtMTAtMjlUMTQ6NDQ6MTguMTEwWiJ9LHsib2Zmc2V0IjoyNCwibGVuZ3RoIjo2LCJ0cyI6IjIwMjYtMTAtMjlUMTQ6NDQ6MTguMTQ1WiJ9XQ=="
+      },
+      "bodyBase64": "KjINCiQzDQpHRVQNCiQ1DQpoZWxsbw0KKjENCiQ0"
+    },
+    "/api/sim/runs/r-20261029-logsm3/events/01a1881e-6e3e-702f-9a13-c9bee1c13609/body/tcp-out": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/octet-stream",
+        "x-air-sha256": "7a6174032157df554a0d1eb0af38cf5abb09b61860909ee0ad77e9b80e8e5413",
+        "x-air-chunks": "W3sib2Zmc2V0IjowLCJsZW5ndGgiOjE3LCJ0cyI6IjIwMjYtMTAtMjlUMTQ6NDQ6MTguMTI3WiJ9XQ=="
+      },
+      "bodyBase64": "JDUNCndvcmxkDQoAAX+A/wo="
+    }
+  }
+}
