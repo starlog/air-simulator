@@ -208,7 +208,9 @@ test('unverified email is rejected', async () => {
 test('bad state is rejected', async () => {
   const res = await login({
     editCallback: (u) => {
-      u.searchParams.set('state', `${u.searchParams.get('state').slice(0, -1)}A`);
+      // Tamper with the last character; pick a different one so the state really changes (was 'A' 1 time in 64).
+      const st = u.searchParams.get('state');
+      u.searchParams.set('state', `${st.slice(0, -1)}${st.endsWith('A') ? 'B' : 'A'}`);
       return u;
     },
   });
