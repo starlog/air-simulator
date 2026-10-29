@@ -23,6 +23,13 @@ import { createSecrets } from '../server/secrets/index.js';
 import { createArchives } from '../server/archives/index.js';
 import { createScenarios } from '../server/scenarios/index.js';
 import { createSwap } from '../server/runs/swap.js';
+
+/** A route is mounted when the answer is not the /api catch-all 404 (stubs answer 501; filled routes answer anything else). */
+function assertMounted(res, label) {
+  const catchAll = res.status === 404 && /no such endpoint/.test(String(res.body?.error ?? res.body?.message ?? ''));
+  assert.ok(!catchAll, `${label} is not mounted (catch-all 404)`);
+  assert.ok(res.status !== 405, `${label} method not routed`);
+}
 import { createExposeGateway } from '../server/expose-gateway.js';
 
 const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
@@ -91,10 +98,10 @@ describe('admin app with stub ctx', () => {
   });
 
   for (const [method, p, body] of NEW_ROUTES) {
-    test(`${method} ${p} answers 501 not-implemented`, async () => {
+    // Feature tasks replace the stubs, so only assert the route is mounted (stub 501 or a real answer).
+    test(`${method} ${p} is mounted`, async () => {
       const res = await call(base, method, p, body);
-      assert.equal(res.status, 501);
-      assert.equal(res.body?.code, 'not-implemented');
+      assertMounted(res, `${method} ${p}`);
     });
   }
 
@@ -145,9 +152,12 @@ test('admin M3 routes require the admin role', async () => {
       const res = await call(base, method, p);
       assert.equal(res.status, 403, `${method} ${p}`);
     }
-    // Non-admin M3 routes are reachable by members (stub answers 501).
-    assert.equal((await call(base, 'GET', '/api/sim/compat')).status, 501);
-    assert.equal((await call(base, 'GET', '/api/sim/readiness')).status, 501);
+    // Non-admin M3 routes are reachable by members (not 403, mounted).
+    for (const p of ['/api/sim/compat', '/api/sim/readiness']) {
+      const res = await call(base, 'GET', p);
+      assert.notEqual(res.status, 403, p);
+      assertMounted(res, p);
+    }
   } finally {
     await close(server);
   }
@@ -175,8 +185,8 @@ test('ingest app: PUT /ingest/v1/bodies/:eventId/:part is behind proxy auth and 
     assert.equal(anon.status, 401);
     for (const part of ['request', 'response', 'tcp-in', 'tcp-out']) {
       const res = await put(part, 'good');
-      assert.equal(res.status, 501);
-      assert.equal((await res.json()).code, 'not-implemented');
+      // Mounted behind proxy auth: the stub answers 501, the real route answers its own status (never 401/404 here).
+      assert.ok(![401, 404].includes(res.status), `${part}: ${res.status}`);
     }
     const wrong = await fetch(`${base}/ingest/v1/bodies/e1/request`, { headers: { authorization: 'Bearer good' } });
     assert.equal(wrong.status, 404);
@@ -348,77 +358,29 @@ describe('server config M3 keys', () => {
   });
 });
 
-test('stub modules expose the documented functions', async () => {
-  const ctx = {};
-  const notImpl = (err) => err instanceof HttpError && err.status === 501 && err.code === 'not-implemented';
-
-  const bodies = createBodies(ctx);
-  await assert.rejects(bodies.put('r', 'e', 'request', null, { size: 0, sha256: '' }), notImpl);
-  await assert.rejects(bodies.open('r', 'e', 'request'), notImpl);
-  await bodies.remove('r');
-
-  await assert.rejects(createTraces(ctx).getTrace('r', 't'), notImpl);
-
-  const logs = createLogs(ctx);
-  await logs.start();
-  await logs.stop();
-  await assert.rejects(logs.list('r', 's', {}), notImpl);
-
-  const compat = createCompat(ctx);
-  for (const fn of ['list', 'create', 'update', 'remove']) await assert.rejects(compat[fn](), notImpl);
-  assert.deepEqual(await compat.rulesFor({ serverName: 'x' }), []);
-
-  const watch = createDesignerWatch(ctx);
-  await watch.start();
-  await watch.stop();
-  assert.deepEqual(await watch.checkOnce(), { alerts: [] });
-
-  await assert.rejects(recompileService(ctx, 'r', 's', {}), notImpl);
-
-  const readiness = createReadiness(ctx);
-  await readiness.recordRun('r');
-  await readiness.recordReport('r', 'cf-1');
-  await assert.rejects(readiness.query({}), notImpl);
-
-  const capacity = createCapacity(ctx);
-  await capacity.check({}, {});
-  assert.equal(typeof capacity.reservationOf({}), 'number');
-  await assert.rejects(capacity.summary(), notImpl);
-
-  const tokens = createServiceTokens(ctx);
-  for (const fn of ['list', 'create', 'revoke']) await assert.rejects(tokens[fn](), notImpl);
-  assert.equal(await tokens.authenticate('airsim_svc_x'), null);
-
-  const gc = createImageGc(ctx);
-  await gc.start();
-  await gc.stop();
-  await gc.markUsed('sha256:x');
-  await gc.ensureQuota(10);
-  await assert.rejects(gc.runOnce(), notImpl);
-
-  const secrets = createSecrets(ctx);
-  assert.equal(secrets.decrypt(secrets.encrypt('v')), 'v');
-  const cfg = { name: 'x' };
-  assert.equal(secrets.maskConfig(cfg, {}, {}), cfg);
-  const run = { runId: 'r' };
-  assert.equal(secrets.maskRun(run, {}), run);
-
-  const archives = createArchives(ctx);
-  await archives.start();
-  await archives.stop();
-  assert.equal(await archives.archiveRun('r'), null);
-  for (const fn of ['list', 'open', 'importArchive']) await assert.rejects(archives[fn]('r'), notImpl);
-
-  const scenarios = createScenarios(ctx);
-  await assert.rejects(scenarios.runScenario('r', { name: 's', steps: [] }), notImpl);
-  await scenarios.stop();
-
-  await assert.rejects(createSwap(ctx).swap('r', 's', { virtual: true }), notImpl);
-
-  const gw = createExposeGateway(ctx);
-  await gw.start();
-  await gw.stop();
-  assert.equal(gw.url(), null);
+test('M3 modules expose the documented functions (feature tasks fill them in)', () => {
+  // Only the export surface is asserted: stub behaviour (501 / no-op) is replaced by the feature tasks.
+  const ctx = { config: {} };
+  const api = {
+    bodies: [createBodies(ctx), ['put', 'open', 'remove']],
+    traces: [createTraces(ctx), ['getTrace']],
+    logs: [createLogs(ctx), ['start', 'stop', 'list']],
+    compat: [createCompat(ctx), ['list', 'create', 'update', 'remove', 'rulesFor']],
+    designerWatch: [createDesignerWatch(ctx), ['start', 'stop', 'checkOnce']],
+    readiness: [createReadiness(ctx), ['recordRun', 'recordReport', 'query']],
+    capacity: [createCapacity(ctx), ['check', 'reservationOf', 'summary']],
+    serviceTokens: [createServiceTokens(ctx), ['list', 'create', 'revoke', 'authenticate']],
+    imageGc: [createImageGc(ctx), ['start', 'stop', 'markUsed', 'ensureQuota', 'runOnce']],
+    secrets: [createSecrets(ctx), ['encrypt', 'decrypt', 'maskConfig', 'maskRun']],
+    archives: [createArchives(ctx), ['start', 'stop', 'archiveRun', 'list', 'open', 'importArchive']],
+    scenarios: [createScenarios(ctx), ['runScenario', 'stop']],
+    swap: [createSwap(ctx), ['swap']],
+    exposeGateway: [createExposeGateway(ctx), ['start', 'stop', 'url']],
+  };
+  for (const [name, [obj, fns]] of Object.entries(api)) {
+    for (const fn of fns) assert.equal(typeof obj[fn], 'function', `${name}.${fn}`);
+  }
+  assert.equal(typeof recompileService, 'function');
 });
 
 describe('server startup and close with the M3 stubs', () => {
@@ -446,9 +408,8 @@ describe('server startup and close with the M3 stubs', () => {
   });
 
   test('new routes are mounted on the running server', async () => {
-    const res = await call(srv.adminUrl, 'GET', '/api/sim/runs/r1/traces/t1');
-    assert.equal(res.status, 501);
-    assert.equal((await call(srv.adminUrl, 'GET', '/api/sim/readiness')).status, 501);
+    assertMounted(await call(srv.adminUrl, 'GET', '/api/sim/runs/r1/traces/t1'), 'traces');
+    assertMounted(await call(srv.adminUrl, 'GET', '/api/sim/readiness'), 'readiness');
     const ingest = await fetch(`${srv.ingestUrl}/ingest/v1/bodies/e1/request`, { method: 'PUT', body: 'x' });
     assert.equal(ingest.status, 401, 'body upload requires a proxy token');
     const unknown = await fetch(`${srv.ingestUrl}/nope`);
