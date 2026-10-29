@@ -1961,6 +1961,35 @@ export function createRunController(ctx) {
     return out;
   }
 
+  /**
+   * A swap cannot survive a server restart (its sequence lives in memory): mark running swap records failed,
+   * release the proxy's swapping state and let the audit loop re-derive the service status from Docker.
+   */
+  async function finishInterruptedSwaps(run) {
+    const swaps = Array.isArray(run.swaps) ? run.swaps : [];
+    const running = swaps.filter((w) => w?.status === 'running');
+    const services = await store().services.listByRun(run._id);
+    const swapping = services.filter((sv) => sv.status === 'swapping');
+    if (!running.length && !swapping.length) return;
+    const error = { code: 'interrupted', message: 'server restarted during the swap' };
+    const at = new Date();
+    if (running.length) {
+      await store().runs.update(run._id, {
+        swaps: swaps.map((w) => (w?.status === 'running' ? { ...w, status: 'failed', finishedAt: at, error } : w)),
+      });
+      for (const w of running) publish(run._id, 'swap', { serviceId: w.serviceId, swapId: w.swapId, status: 'failed' });
+    }
+    const ids = new Set([...swapping.map((sv) => sv.serviceId), ...running.map((w) => w.serviceId)]);
+    for (const serviceId of ids) {
+      ctx.ingest?.control?.send?.(run._id, serviceId, { type: 'swap.end' })?.catch?.(() => {});
+      if (swapping.some((sv) => sv.serviceId === serviceId)) {
+        const rt = active.get(run._id);
+        if (rt?.services?.has(serviceId)) await setServiceStatus(rt, serviceId, 'unhealthy', 'swap-interrupted');
+        else await store().services.upsert(run._id, serviceId, { status: 'unhealthy', statusReason: 'swap-interrupted' });
+      }
+    }
+  }
+
   async function reconcile() {
     const groups = groupByRun(await listResources(RUN_LABEL));
     const report = { adopted: [], failed: [], stopped: [], orphans: [] };
@@ -1984,6 +2013,7 @@ export function createRunController(ctx) {
       const rt = await rehydrate(run);
       active.set(run._id, rt);
       if (run.status === 'running' || run.status === 'degraded') {
+        await finishInterruptedSwaps(run).catch((err) => log.warn?.({ runId: run._id, err: err.message }, 'reconcile swap cleanup failed'));
         startAudit(rt);
         rt.audit?.tick();
         report.adopted.push(run._id);

@@ -803,6 +803,25 @@ test('stopping the run during a swap ends it without a rollback', async () => {
   ctl.close();
 });
 
+test('reconcile after a restart fails interrupted swaps and releases the swapping state', async () => {
+  const env = setup();
+  const runId = await startRunning(env);
+  // Simulate a crash in the middle of a swap: the persisted state says "swapping" / "running".
+  const run = await env.store.runs.get(runId);
+  await env.store.runs.update(runId, { swaps: [...(run.swaps || []), { swapId: 'sw-x', serviceId: 'store', status: 'running', startedAt: new Date() }] });
+  await env.store.services.upsert(runId, 'store', { status: 'swapping' });
+  env.controller.close();
+  const ctl = createRunController(env.ctx);
+  env.ctx.controller = ctl;
+  await ctl.reconcile();
+  const after = await env.store.runs.get(runId);
+  const rec = after.swaps.find((w) => w.swapId === 'sw-x');
+  assert.equal(rec.status, 'failed');
+  assert.equal(rec.error.code, 'interrupted');
+  assert.notEqual((await env.store.services.get(runId, 'store')).status, 'swapping');
+  ctl.close();
+});
+
 // ── Route ────────────────────────────────────────────────────────────────────
 
 async function listen(app) {
