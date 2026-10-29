@@ -30,7 +30,7 @@ export function createStreamRouter(ctx) {
       });
       res.flushHeaders?.();
       res.write(`event: snapshot\ndata: ${JSON.stringify({ run, services })}\n\n`);
-      hub.subscribe(runId, res);
+      hub.subscribe(runId, res, { lastEventId: req.get?.('Last-Event-ID') || req.headers?.['last-event-id'] || undefined });
     } catch (err) {
       if (res.headersSent) res.end();
       else next(err);
