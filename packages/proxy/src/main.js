@@ -15,6 +15,7 @@ import { startTcpRelay } from './tcp.js';
 import { createProber } from './probe.js';
 import { runConformance } from './driver.js';
 import { injectMessage } from './ws.js';
+import { startDnsStub } from './dns.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -195,6 +196,39 @@ export function heartbeatState(state) {
   return { planRevision: state.plan?.revision ?? null, swapping: state.swapping === true };
 }
 
+/**
+ * Starts the DNS stub (§X12) when `cfg.dnsStub` is set: UDP `cfg.dnsPort` (default 53) on the svc IP.
+ * Names are read from the live plan on every query (plan updates apply without a restart).
+ * A bind failure never stops the proxy: it is logged (EACCES with the privilege hint) and null is returned.
+ * @param {object} cfg { dnsStub, dnsPort, runId, serviceId }
+ * @param {object} deps { ips, plan (liveRef/getter), ingest, metrics }
+ * @param {(msg: string) => void} [log]
+ * @param {object} [options] { host (bind address override), dedupeMs }
+ * @returns {Promise<object|null>} startDnsStub() handle or null.
+ */
+export async function startDnsIfEnabled(cfg, deps, log = () => {}, options = {}) {
+  if (!cfg?.dnsStub) return null;
+  const host = options.host || deps?.ips?.svc;
+  const port = cfg.dnsPort ?? 53;
+  if (!host) {
+    log('dns-stub-unavailable: no svc interface to bind');
+    return null;
+  }
+  try {
+    const stub = await startDnsStub({ ...deps, cfg, log }, { host, port, dedupeMs: options.dedupeMs });
+    log(`dns-stub listening ${stub.address}:${stub.port}/udp`);
+    return stub;
+  } catch (err) {
+    if (err?.code === 'EACCES') {
+      log(`dns-stub-unavailable: bind ${host}:${port}/udp EACCES - the proxy runs as non-root with capDrop ALL; `
+        + 'add CAP_NET_BIND_SERVICE or sysctl net.ipv4.ip_unprivileged_port_start=0 to the proxy container');
+    } else {
+      log(`dns-stub-unavailable: bind ${host}:${port}/udp ${errText(err)}`);
+    }
+    return null;
+  }
+}
+
 let running = null;
 
 /**
@@ -302,6 +336,9 @@ async function start(options) {
     if (need.ingress) servers.push(await startIngress(deps));
     if (need.egress) servers.push(await startEgress(deps));
     if (need.tcp) servers.push(await startTcpRelay(deps));
+    // §X12: DNS stub on the svc IP (no `listeners` property: not part of the ready listener report).
+    const dns = await startDnsIfEnabled(cfg, deps, log);
+    if (dns) servers.push({ close: () => dns.close() });
     try {
       state.prober = createProber({
         ...deps,

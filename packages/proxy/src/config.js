@@ -24,6 +24,24 @@ function positiveInt(env, name, fallback) {
   return n;
 }
 
+/** Default UDP port of the DNS stub (§X12); AIRSIM_DNS_PORT overrides it (tests). */
+export const DEFAULT_DNS_PORT = 53;
+
+function flag(env, name) {
+  const raw = env[name];
+  if (raw === undefined || raw === null) return false;
+  const v = String(raw).trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on';
+}
+
+function portNumber(env, name, fallback) {
+  const raw = env[name];
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const n = Number(String(raw).trim());
+  if (!Number.isInteger(n) || n < 0 || n > 65535) throw new Error(`invalid ${name}: expected a port 0-65535, got "${raw}"`);
+  return n;
+}
+
 function parseSubnets(raw) {
   let value;
   try {
@@ -69,10 +87,10 @@ export function ingestEndpoint(cfg, path) {
  * Optional: AIRSIM_MODE ('proxy' | 'driver', default 'proxy'), AIRSIM_TARGET_HOST (default 'target'),
  * AIRSIM_RING_SIZE (ingest ring buffer capacity, default 10000), AIRSIM_HEARTBEAT_MS (default 5000),
  * AIRSIM_SPOOL_DIR (ingest disk spool directory; unset = spool off), AIRSIM_SPOOL_MAX_BYTES (spool byte cap,
- * default 209715200).
+ * default 209715200), AIRSIM_DNS_STUB ('1' enables the DNS stub, §X12), AIRSIM_DNS_PORT (stub UDP port, default 53).
  * @param {Record<string, string | undefined>} [env=process.env]
  * @returns {object} { runId, serviceId, token, ingestUrl, planUrl, subnets, mode, targetHost, ringSize, heartbeatMs,
- *   spoolDir, spoolMaxBytes, version }
+ *   spoolDir, spoolMaxBytes, dnsStub, dnsPort, version }
  */
 export function loadProxyConfig(env = process.env) {
   const e = env || {};
@@ -101,6 +119,8 @@ export function loadProxyConfig(env = process.env) {
     heartbeatMs: positiveInt(e, 'AIRSIM_HEARTBEAT_MS', 5000),
     spoolDir: (e.AIRSIM_SPOOL_DIR && String(e.AIRSIM_SPOOL_DIR).trim()) || null,
     spoolMaxBytes: positiveInt(e, 'AIRSIM_SPOOL_MAX_BYTES', DEFAULT_SPOOL_MAX_BYTES),
+    dnsStub: flag(e, 'AIRSIM_DNS_STUB'),
+    dnsPort: portNumber(e, 'AIRSIM_DNS_PORT', DEFAULT_DNS_PORT),
     version: PROXY_VERSION,
   };
   cfg.planUrl = ingestEndpoint(cfg, `/plans/${encodeURIComponent(serviceId)}`);
