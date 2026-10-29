@@ -698,3 +698,12 @@ test('stop while starting aborts the start and cleans up', async () => {
   const run = await env.store.runs.get(runId);
   assert.deepEqual(run.statusHistory.map((h) => h.status), ['pending', 'preparing', 'starting', 'stopping', 'stopped']);
 });
+
+test('concurrent runs get distinct subnets', async () => {
+  const env = setup();
+  const [a, b, c] = await Promise.all([1, 2, 3].map(() => env.controller.createRun(goldenConfig(), { name: 'x' })));
+  const runs = await Promise.all([a, b, c].map((r) => env.controller.settled(r.runId)));
+  for (const run of runs) assert.equal(run.status, 'running', JSON.stringify(run.error));
+  const subnets = runs.map((run) => run.network?.subnet);
+  assert.equal(new Set(subnets).size, 3, `subnets must differ: ${subnets.join(', ')}`);
+});

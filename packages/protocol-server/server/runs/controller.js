@@ -678,9 +678,13 @@ export function createRunController(ctx) {
     try {
       await setRunStatus(runId, 'preparing');
       checkStop(rt);
-      const prep = await prepareRun(ctx, rt.config, { runId, usedSubnets: await usedSubnets(runId) });
-      checkStop(rt);
-      await persistPrepared(rt, prep);
+      // Subnets are chosen from the ones other runs already hold, and a run only becomes visible to
+      // usedSubnets() once persisted: serialize prepare+persist so concurrent runs never pick the same pool.
+      await withSubnetLock(async () => {
+        const prep = await prepareRun(ctx, rt.config, { runId, usedSubnets: await usedSubnets(runId) });
+        checkStop(rt);
+        await persistPrepared(rt, prep);
+      });
       checkStop(rt);
       await setRunStatus(runId, 'starting');
       await startInfrastructure(rt);
@@ -696,6 +700,14 @@ export function createRunController(ctx) {
       log.warn?.({ runId, err: err.message, code: err.code }, 'run failed');
       await failRun(rt, err).catch((e) => log.error?.({ runId, err: e.message }, 'failRun failed'));
     }
+  }
+
+  let subnetChain = Promise.resolve();
+  /** Runs fn after every earlier holder finished (in-process mutex for subnet allocation). */
+  function withSubnetLock(fn) {
+    const result = subnetChain.then(fn, fn);
+    subnetChain = result.catch(() => {});
+    return result;
   }
 
   async function usedSubnets(selfId) {
