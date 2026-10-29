@@ -5,6 +5,11 @@ import { compareSemver, diffProtocols, parseSemver } from 'protocol-designer/ver
 import { HttpError } from '../errors.js';
 
 const isRelease = (v) => !parseSemver(v).pre.length;
+const isSemver = (v) => !!parseSemver(v);
+const specHashOf = (spec) => crypto.createHash('sha256').update(JSON.stringify(spec ?? null)).digest('hex');
+
+/** Version keywords accepted by getVersion besides an exact version (M3 §C1, §S7). */
+export const VERSION_KEYWORDS = Object.freeze(['latest', 'latest-pre', 'current']);
 
 /**
  * Creates the catalog (read-only over the Designer database).
@@ -39,6 +44,61 @@ export function createCatalog(designerDb) {
     return docs.map((d) => d.version).sort((a, b) => compareSemver(b, a));
   }
 
+  /**
+   * Highest released version string of a protocol (by id), or null.
+   * @param {string} protocolId
+   * @param {{ includePre?: boolean }} [opts] includePre: pre-releases count too ('latest-pre').
+   * @returns {Promise<string|null>}
+   */
+  async function latestVersionString(protocolId, { includePre = false } = {}) {
+    const all = (await store.listVersions(protocolId)).map((d) => d.version).filter(isSemver);
+    const list = includePre ? all : all.filter(isRelease);
+    list.sort((a, b) => compareSemver(b, a));
+    return list[0] ?? null;
+  }
+
+  /**
+   * Snapshot of the Designer working copy (the `protocols` document), marked `draft: true`.
+   * `version` is the working copy's version field, `versionDocId` is null, `draftRevision` is the Designer
+   * optimistic-concurrency revision of the document (it increases with every save).
+   * @param {object} p Resolved protocol (resolveProtocol result).
+   */
+  async function workingCopy(p) {
+    let doc;
+    try {
+      doc = await store.getProtocol(p._id);
+    } catch (err) {
+      if (err?.status === 404) throw new HttpError(404, 'protocol-not-found', `Protocol "${p.name}" not found`);
+      throw err;
+    }
+    const spec = doc.spec ?? {};
+    return {
+      protocolId: p._id,
+      name: doc.name ?? p.name,
+      type: doc.type ?? p.type,
+      version: doc.version ?? null,
+      description: doc.description ?? '',
+      spec,
+      versionDocId: null,
+      specHash: specHashOf(spec),
+      draft: true,
+      draftRevision: doc.revision ?? null,
+      updatedAt: doc.updatedAt ?? null,
+    };
+  }
+
+  /**
+   * Working copy summary (no spec) used by the Designer watcher.
+   * @param {string} ref protocol id or name.
+   * @returns {Promise<{ protocolId: string, version: string|null, draftRevision: number|null, specHash: string,
+   *   updatedAt: Date|null }>}
+   */
+  async function workingCopyInfo(ref) {
+    const p = await resolveProtocol(ref);
+    const { protocolId, version, draftRevision, specHash, updatedAt } = await workingCopy(p);
+    return { protocolId, version, draftRevision, specHash, updatedAt };
+  }
+
   async function listVersions(ref) {
     const p = await resolveProtocol(ref);
     const docs = await store.listVersions(p._id);
@@ -55,13 +115,20 @@ export function createCatalog(designerDb) {
       .sort((a, b) => compareSemver(b.version, a.version));
   }
 
+  /**
+   * Loads a version snapshot. `version` is an exact version, 'latest' (highest non-pre-release), 'latest-pre'
+   * (highest version including pre-releases) or 'current' (Designer working copy; snapshot has `draft: true`).
+   */
   async function getVersion(ref, version) {
     const p = await resolveProtocol(ref);
     let wanted = String(version ?? 'latest');
-    if (wanted === 'latest') {
-      const released = (await releasedVersionStrings(p._id)).filter(isRelease);
-      if (!released.length) throw new HttpError(404, 'version-not-found', `Protocol "${p.name}" has no released version`);
-      wanted = released[0];
+    if (wanted === 'current') return workingCopy(p);
+    if (wanted === 'latest' || wanted === 'latest-pre') {
+      const includePre = wanted === 'latest-pre';
+      wanted = await latestVersionString(p._id, { includePre });
+      if (!wanted) {
+        throw new HttpError(404, 'version-not-found', `Protocol "${p.name}" has no released version${includePre ? '' : ' (pre-releases excluded)'}`);
+      }
     }
     let doc;
     try {
@@ -79,7 +146,7 @@ export function createCatalog(designerDb) {
       description: doc.description ?? '',
       spec,
       versionDocId: doc._id,
-      specHash: crypto.createHash('sha256').update(JSON.stringify(spec)).digest('hex'),
+      specHash: specHashOf(spec),
     };
   }
 
@@ -95,5 +162,14 @@ export function createCatalog(designerDb) {
     return { protocolId: a.protocolId, from: a.version, to: b.version, changes, summary };
   }
 
-  return { listProtocols, resolveProtocol, listVersions, getVersion, releasedVersionStrings, diff };
+  return {
+    listProtocols,
+    resolveProtocol,
+    listVersions,
+    getVersion,
+    releasedVersionStrings,
+    latestVersionString,
+    workingCopyInfo,
+    diff,
+  };
 }

@@ -159,6 +159,28 @@ export function dnsStubNames(topology, serviceId) {
   return Object.fromEntries((topology.services || []).map((t) => [t.serviceId, ip]));
 }
 
+/**
+ * Flags plan protocols whose Target is a Designer working copy: `target.draft = true` (+ draftRevision) and a plan
+ * warning `draft` (§S7). Mutates and returns the plan.
+ * @param {object} plan compilePlan result.
+ * @param {Array<{ protocolId: string, target: object }>} compilerServes compiler inputs of the plan.
+ */
+export function markDraftTargets(plan, compilerServes) {
+  const drafts = new Map();
+  for (const cs of compilerServes || []) if (cs?.target?.draft) drafts.set(cs.protocolId, cs.target);
+  if (!drafts.size) return plan;
+  for (const proto of plan.protocols || []) {
+    const T = drafts.get(proto.protocolId);
+    if (T && proto.target && typeof proto.target === 'object') {
+      proto.target = { ...proto.target, draft: true, draftRevision: T.draftRevision ?? null };
+    }
+  }
+  const existing = new Set((plan.warnings || []).filter((w) => w?.code === 'draft').map((w) => w.protocolId));
+  const added = [...drafts.values()].filter((T) => !existing.has(T.protocolId)).map((T) => draftWarning(T));
+  if (added.length) plan.warnings = [...(plan.warnings || []), ...added];
+  return plan;
+}
+
 function withService(err, serviceId, extra = {}) {
   if (err instanceof HttpError) {
     return new HttpError(err.status, err.code, `service ${serviceId}: ${err.message}`, { ...(err.details || {}), serviceId, ...extra });
@@ -166,12 +188,47 @@ function withService(err, serviceId, extra = {}) {
   return err;
 }
 
-/** Resolves config.protocols[] to target snapshots. */
+/**
+ * Plan / run warning for a Target resolved from the Designer working copy (`version: current`, §S7).
+ * @param {object} snap catalog snapshot with `draft: true`.
+ */
+export function draftWarning(snap) {
+  return {
+    code: 'draft',
+    protocolId: snap.protocolId,
+    message: `"${snap.name}" target is the Designer working copy (draft ${snap.version ?? '?'}, revision ${snap.draftRevision ?? '?'}), not a released version`,
+    ...(snap.draftRevision !== undefined && snap.draftRevision !== null && { draftRevision: snap.draftRevision }),
+  };
+}
+
+/**
+ * Target fields stored on a serve record (services.serves[]) besides targetVersion/targetVersionDocId:
+ * the requested version keyword/version, draft marker and allowDraft (read by the Designer watcher, §S7).
+ * @param {object} T Target snapshot.
+ * @param {{ requested?: string, allowDraft?: boolean }|null} target config protocols[] resolution (null = none).
+ */
+export function targetRecordFields(T, target) {
+  return {
+    ...(target?.requested !== undefined && target?.requested !== null && { targetRequested: String(target.requested) }),
+    ...(target?.allowDraft === true && { allowDraft: true }),
+    ...(T?.draft === true && { targetDraft: true, targetDraftRevision: T.draftRevision ?? null }),
+  };
+}
+
+/**
+ * Resolves config.protocols[] to target snapshots. `version` may be an exact version, 'latest', 'latest-pre'
+ * (pre-releases included) or 'current' (Designer working copy; requires `allowDraft: true`).
+ */
 async function resolveTargets(catalog, config) {
   const out = [];
-  for (const p of config.protocols || []) {
+  for (const [i, p] of (config.protocols || []).entries()) {
+    if (p.version === 'current' && p.allowDraft !== true) {
+      throw new HttpError(422, 'config-invalid', `protocols[${i}]: version "current" (Designer working copy) requires allowDraft: true`, {
+        path: `protocols[${i}].version`,
+      });
+    }
     const snap = await catalog.getVersion(p.ref, p.version);
-    out.push({ ref: p.ref, requested: p.version, snap });
+    out.push({ ref: p.ref, requested: p.version ?? 'latest', allowDraft: p.allowDraft === true, snap });
   }
   return out;
 }
@@ -238,7 +295,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
   const warnings = [];
   const services = config.services || [];
 
-  // 1. Target snapshots.
+  // 1. Target snapshots ('latest-pre' / 'current' resolved by the catalog; drafts are flagged).
   const targets = await resolveTargets(catalog, config);
 
   // 2. Images (collect every missing ref before failing). A missing image is pulled first when the service has
@@ -394,6 +451,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
           targetVersion: T.version,
           targetVersionDocId: T.versionDocId ?? null,
           targetSpecified,
+          ...targetRecordFields(T, target),
           ...(serve.basePath !== undefined && { basePath: serve.basePath }),
           ...(serve.targetBasePath !== undefined && { targetBasePath: serve.targetBasePath }),
           ...(declared && { declared: { kind: declared.kind, selectors: declared.selectors, featuresVersion: declared.featuresVersion, source: declared.source } }),
@@ -444,6 +502,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
     });
     // DNS stub (§S5, server config dnsStub): names resolved by the proxy of this service.
     if (ctx.config?.dnsStub === true) plan.system = { ...(plan.system || {}), dnsStub: { names: dnsStubNames(topology, svc.id) } };
+    markDraftTargets(plan, p.compilerServes);
     for (const w of plan.warnings || []) warnings.push({ serviceId: svc.id, ...w });
     out.push({
       serviceId: svc.id,
@@ -465,6 +524,12 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
     });
   }
 
+  // Draft targets no service serves still get a run-level warning (served ones carry it in their plan warnings).
+  const served = new Set(prepared.flatMap((p) => p.compilerServes.map((c) => c.protocolId)));
+  for (const t of targets) {
+    if (t.snap?.draft && !served.has(t.snap.protocolId)) warnings.push({ protocol: t.ref, ...draftWarning(t.snap) });
+  }
+
   // Run-level protocol list (targets actually used).
   const protocols = [];
   const seen = new Set();
@@ -472,13 +537,29 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
     for (const sv of s.serves) {
       if (!sv.protocolId || seen.has(sv.protocolId)) continue;
       seen.add(sv.protocolId);
-      protocols.push({ protocolId: sv.protocolId, name: sv.name, type: sv.type, targetVersion: sv.targetVersion, versionDocId: sv.targetVersionDocId });
+      protocols.push({
+        protocolId: sv.protocolId,
+        name: sv.name,
+        type: sv.type,
+        targetVersion: sv.targetVersion,
+        versionDocId: sv.targetVersionDocId,
+        ...(sv.targetRequested !== undefined && { requested: sv.targetRequested }),
+        ...(sv.targetDraft && { draft: true }),
+      });
     }
   }
   for (const t of targets) {
     if (seen.has(t.snap.protocolId)) continue;
     seen.add(t.snap.protocolId);
-    protocols.push({ protocolId: t.snap.protocolId, name: t.snap.name, type: t.snap.type, targetVersion: t.snap.version, versionDocId: t.snap.versionDocId ?? null });
+    protocols.push({
+      protocolId: t.snap.protocolId,
+      name: t.snap.name,
+      type: t.snap.type,
+      targetVersion: t.snap.version,
+      versionDocId: t.snap.versionDocId ?? null,
+      requested: t.requested,
+      ...(t.snap.draft && { draft: true }),
+    });
   }
 
   return {
