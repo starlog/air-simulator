@@ -1,10 +1,100 @@
 // Proxy configuration loaded from environment variables.
 
+/** Version reported by this proxy build (POST /proxy/ready, heartbeat). */
+export const PROXY_VERSION = '0.1.0';
+
+const MODES = new Set(['proxy', 'driver']);
+
+function required(env, name) {
+  const v = env[name];
+  if (v === undefined || v === null || String(v).trim() === '') {
+    throw new Error(`missing required environment variable ${name}`);
+  }
+  return String(v).trim();
+}
+
+function positiveInt(env, name, fallback) {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`invalid ${name}: expected a positive integer, got "${raw}"`);
+  return n;
+}
+
+function parseSubnets(raw) {
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`invalid AIRSIM_SUBNETS: not JSON (${err.message})`);
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('invalid AIRSIM_SUBNETS: expected an object { ctl, sim, svc? }');
+  }
+  for (const k of ['ctl', 'sim']) {
+    if (typeof value[k] !== 'string' || !value[k]) throw new Error(`invalid AIRSIM_SUBNETS: missing "${k}"`);
+  }
+  if (value.svc !== undefined && value.svc !== null && typeof value.svc !== 'string') {
+    throw new Error('invalid AIRSIM_SUBNETS: "svc" must be a string');
+  }
+  return { ctl: value.ctl, sim: value.sim, svc: value.svc || undefined };
+}
+
+/**
+ * Normalizes the ingest base URL: no trailing slash and no trailing "/ingest/v1".
+ * @param {string} url
+ * @returns {string}
+ */
+export function normalizeIngestUrl(url) {
+  return String(url).trim().replace(/\/+$/, '').replace(/\/ingest\/v1$/, '');
+}
+
+/**
+ * Builds an absolute ingest API URL.
+ * @param {object} cfg Proxy config ({ ingestUrl }).
+ * @param {string} path Path below /ingest/v1, e.g. '/events'.
+ * @returns {string}
+ */
+export function ingestEndpoint(cfg, path) {
+  const p = path.startsWith('/') ? path : `/${path}`;
+  return `${normalizeIngestUrl(cfg.ingestUrl)}/ingest/v1${p}`;
+}
+
 /**
  * Proxy configuration loaded from environment variables.
+ * Required: AIRSIM_RUN_ID, AIRSIM_SERVICE_ID, AIRSIM_TOKEN, AIRSIM_INGEST_URL, AIRSIM_SUBNETS (JSON { ctl, sim, svc? }).
+ * Optional: AIRSIM_MODE ('proxy' | 'driver', default 'proxy'), AIRSIM_TARGET_HOST (default 'target'),
+ * AIRSIM_RING_SIZE (ingest ring buffer capacity, default 10000), AIRSIM_HEARTBEAT_MS (default 5000).
  * @param {Record<string, string | undefined>} [env=process.env]
- * @returns {object} { runId, serviceId, planUrl, ingestUrl, token, listen ports, subnets, ... }
+ * @returns {object} { runId, serviceId, token, ingestUrl, planUrl, subnets, mode, targetHost, ringSize, heartbeatMs, version }
  */
 export function loadProxyConfig(env = process.env) {
-  throw new Error('not implemented: loadProxyConfig');
+  const e = env || {};
+  const runId = required(e, 'AIRSIM_RUN_ID');
+  const serviceId = required(e, 'AIRSIM_SERVICE_ID');
+  const token = required(e, 'AIRSIM_TOKEN');
+  const ingestRaw = required(e, 'AIRSIM_INGEST_URL');
+  const subnets = parseSubnets(required(e, 'AIRSIM_SUBNETS'));
+  let ingestUrl;
+  try {
+    ingestUrl = normalizeIngestUrl(new URL(ingestRaw).toString());
+  } catch {
+    throw new Error(`invalid AIRSIM_INGEST_URL: "${ingestRaw}"`);
+  }
+  const mode = (e.AIRSIM_MODE === undefined || e.AIRSIM_MODE === '' ? 'proxy' : String(e.AIRSIM_MODE).trim());
+  if (!MODES.has(mode)) throw new Error(`invalid AIRSIM_MODE: "${mode}" (expected proxy or driver)`);
+  const cfg = {
+    runId,
+    serviceId,
+    token,
+    ingestUrl,
+    subnets,
+    mode,
+    targetHost: (e.AIRSIM_TARGET_HOST && String(e.AIRSIM_TARGET_HOST).trim()) || 'target',
+    ringSize: positiveInt(e, 'AIRSIM_RING_SIZE', 10000),
+    heartbeatMs: positiveInt(e, 'AIRSIM_HEARTBEAT_MS', 5000),
+    version: PROXY_VERSION,
+  };
+  cfg.planUrl = ingestEndpoint(cfg, `/plans/${encodeURIComponent(serviceId)}`);
+  return cfg;
 }
