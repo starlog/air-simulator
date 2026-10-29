@@ -1,10 +1,957 @@
 // Ingress listener: receives traffic addressed to the module and applies plan decisions.
+import http from 'node:http';
+import net from 'node:net';
+import { createCapture } from './capture.js';
+import { createMatcher } from './matcher.js';
+import { synthesize, rejectResponse } from './synth.js';
+
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000;
+const DEFAULT_MAX_BODY = 65536;
+const MAX_SIMULATE_BODY = 10 * 1024 * 1024;
+const MAX_UPGRADE_HEAD = 64 * 1024;
+const NO_BODY_STATUS = new Set([204, 304]);
+const BODYLESS_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'DELETE', 'TRACE']);
+
+/** Hop-by-hop headers never forwarded between connections. */
+const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'upgrade']);
+
+// ── Shared helpers (also used by egress.js) ──────────────────────────────────
+
+/** Resolves a dependency that may be a getter (or a liveRef) or a plain value. */
+export function current(ref) {
+  return typeof ref === 'function' ? ref() : ref;
+}
+
+/** Splits a request URL into its path and query string (without '?'). */
+export function splitUrl(url) {
+  const s = String(url || '/');
+  const hash = s.indexOf('#');
+  const noHash = hash >= 0 ? s.slice(0, hash) : s;
+  const q = noHash.indexOf('?');
+  if (q < 0) return { path: noHash || '/', query: '' };
+  return { path: noHash.slice(0, q) || '/', query: noHash.slice(q + 1) };
+}
+
+/** Parses a query string into an object (repeated keys become arrays). */
+export function parseQuery(query) {
+  const out = {};
+  if (!query) return out;
+  for (const [k, v] of new URLSearchParams(query)) {
+    if (Object.prototype.hasOwnProperty.call(out, k)) {
+      out[k] = Array.isArray(out[k]) ? [...out[k], v] : [out[k], v];
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/** Bounded copy of a body stream (validation tee). */
+export function createTee(limit) {
+  const max = Math.max(0, Number(limit) || 0);
+  return {
+    chunks: [],
+    kept: 0,
+    size: 0,
+    add(chunk) {
+      if (chunk === undefined || chunk === null) return;
+      const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      this.size += b.length;
+      const room = max - this.kept;
+      if (room > 0) {
+        const part = b.length > room ? b.subarray(0, room) : b;
+        this.chunks.push(part);
+        this.kept += part.length;
+      }
+    },
+    buffer() {
+      return this.chunks.length ? Buffer.concat(this.chunks) : Buffer.alloc(0);
+    },
+    get truncated() {
+      return this.size > this.kept;
+    },
+  };
+}
+
+/** Header names listed in a Connection header (also hop-by-hop). */
+function connectionTokens(headers) {
+  const v = headers && headers.connection;
+  if (!v) return [];
+  return String(Array.isArray(v) ? v.join(',') : v)
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/**
+ * Headers to send upstream: request headers without hop-by-hop headers and x-air-decision,
+ * plus `extra` (e.g. x-air-trace-id).
+ */
+export function upstreamRequestHeaders(headers, extra = {}) {
+  const drop = new Set(connectionTokens(headers));
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    const l = k.toLowerCase();
+    if (HOP_BY_HOP.has(l) || drop.has(l) || l === 'x-air-decision' || v === undefined) continue;
+    if (Object.prototype.hasOwnProperty.call(extra, l)) continue;
+    out[l] = v;
+  }
+  for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== null) out[k.toLowerCase()] = v;
+  return out;
+}
+
+/** Headers to send back to the client: upstream headers without hop-by-hop and framing headers. */
+export function downstreamResponseHeaders(headers) {
+  const drop = new Set(connectionTokens(headers));
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    const l = k.toLowerCase();
+    // transfer-encoding is re-applied by node's ServerResponse when needed.
+    if (HOP_BY_HOP.has(l) || drop.has(l) || l === 'transfer-encoding' || v === undefined) continue;
+    out[l] = v;
+  }
+  return out;
+}
+
+/** Upstream timeout (ms) from the plan: policies.upstreamTimeout or proxy.upstreamTimeout. */
+export function upstreamTimeoutOf(plan) {
+  const candidates = [plan?.policies?.upstreamTimeout, plan?.proxy?.upstreamTimeout];
+  for (const c of candidates) {
+    const n = Number(c);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return DEFAULT_UPSTREAM_TIMEOUT_MS;
+}
+
+/** Capture body limit of the plan. */
+export function maxBodyOf(plan) {
+  const n = plan?.capture?.maxBodyBytes;
+  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_MAX_BODY;
+}
+
+/** Whether responses carry the x-air-decision header. */
+export function decisionHeaderEnabled(plan) {
+  return plan?.policies?.decisionHeader !== false && plan?.proxy?.decisionHeader !== false;
+}
+
+/** Hands the finished event to the ingest queue and metrics. Never throws. */
+export async function completeExchange(deps, rec) {
+  try {
+    const event = await rec.finish();
+    try {
+      deps.ingest?.enqueue?.(event);
+    } catch {
+      // ingest must never break traffic
+    }
+    try {
+      deps.metrics?.record?.(event);
+    } catch {
+      // ignore
+    }
+    return event;
+  } catch {
+    return null;
+  }
+}
+
+/** Sends a JSON error produced by the proxy itself. */
+export function sendProxyError(req, res, rec, status, code, message, extraHeaders = {}) {
+  rec.setError(code, message);
+  const body = Buffer.from(JSON.stringify({ error: code, message }));
+  const headers = { 'content-type': 'application/json', 'content-length': body.length, ...extraHeaders };
+  rec.setResponse(status, headers);
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+  if (req.method !== 'HEAD') rec.addResponseChunk(body);
+  try {
+    res.writeHead(status, headers);
+    res.end(req.method === 'HEAD' ? undefined : body);
+  } catch {
+    res.destroy();
+  }
+}
+
+/** Sends a locally produced response ({ status, headers, body: Buffer|undefined }). */
+export function sendLocal(req, res, rec, out, extraHeaders = {}) {
+  const status = out.status;
+  const headers = { ...(out.headers || {}), ...extraHeaders };
+  const body = NO_BODY_STATUS.has(status) ? undefined : out.body;
+  if (body !== undefined) headers['content-length'] = body.length;
+  rec.setResponse(status, headers);
+  const head = req.method === 'HEAD';
+  if (body !== undefined && !head) rec.addResponseChunk(body);
+  res.writeHead(status, headers);
+  res.end(head ? undefined : body);
+}
+
+/**
+ * Reads a request body completely (for local responses), keeping at most `limit` bytes.
+ * Every chunk is also handed to the capture recorder.
+ * @returns {Promise<{ body: Buffer, size: number, overflow: boolean, aborted: boolean }>}
+ */
+export function readBody(req, rec, limit) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    let kept = 0;
+    let settled = false;
+    const done = (aborted) => {
+      if (settled) return;
+      settled = true;
+      resolve({ body: Buffer.concat(chunks), size, overflow: size > kept, aborted });
+    };
+    req.on('data', (chunk) => {
+      rec.setRequestBody(chunk);
+      size += chunk.length;
+      if (kept + chunk.length <= limit) {
+        chunks.push(chunk);
+        kept += chunk.length;
+      }
+    });
+    req.on('end', () => done(false));
+    req.on('error', () => done(true));
+    req.on('close', () => done(!req.complete));
+  });
+}
+
+/**
+ * Forwards one HTTP exchange upstream, streaming both bodies.
+ * @param {object} o
+ * @param {http.IncomingMessage} o.req
+ * @param {http.ServerResponse} o.res
+ * @param {object} o.rec Capture recorder.
+ * @param {string} o.host Upstream host.
+ * @param {number} o.port Upstream port.
+ * @param {string} o.path Upstream request path (with query).
+ * @param {object} o.headers Upstream request headers.
+ * @param {http.Agent} o.agent
+ * @param {number} o.timeoutMs Time allowed until upstream response headers.
+ * @param {(chunk: Buffer) => void} [o.onRequestChunk] Request body tee.
+ * @param {(headers: object, upRes: http.IncomingMessage) => object} [o.mapResponseHeaders]
+ * @param {(chunk: Buffer) => void} [o.onResponseChunk] Response body tee.
+ * @returns {Promise<{ status: number|null, headers: object|null, error: object|null, complete: boolean }>}
+ */
+export function forwardHttp(o) {
+  const { req, res, rec } = o;
+  const method = req.method;
+  const bodyless =
+    BODYLESS_METHODS.has(method) &&
+    !req.headers['transfer-encoding'] &&
+    (req.headers['content-length'] === undefined || Number(req.headers['content-length']) === 0);
+
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let settled = false;
+    let upReq = null;
+    let responded = false;
+    let clientGone = false;
+
+    const settle = (info) => {
+      if (settled) return;
+      settled = true;
+      rec.setTiming({ upstreamMs: Date.now() - started });
+      resolve({ status: null, headers: null, error: null, complete: false, ...info });
+    };
+
+    req.on('data', (chunk) => {
+      rec.setRequestBody(chunk);
+      o.onRequestChunk?.(chunk);
+    });
+    if (bodyless) req.resume();
+
+    res.on('close', () => {
+      if (!res.writableFinished) {
+        clientGone = true;
+        if (upReq) upReq.destroy();
+        if (!settled) {
+          rec.setError('client-aborted', 'client closed the connection before the response completed');
+          settle({ status: responded ? res.statusCode : null, error: { code: 'client-aborted' } });
+        }
+      }
+    });
+
+    const attempt = (retry) => {
+      let timedOut = false;
+      upReq = http.request({
+        host: o.host,
+        port: o.port,
+        method,
+        path: o.path,
+        headers: o.headers,
+        agent: o.agent,
+        setHost: false,
+      });
+      const timer = setTimeout(() => {
+        timedOut = true;
+        upReq.destroy(new Error(`upstream did not respond within ${o.timeoutMs} ms`));
+      }, o.timeoutMs);
+      timer.unref?.();
+
+      upReq.on('response', (upRes) => {
+        clearTimeout(timer);
+        responded = true;
+        if (clientGone) {
+          upRes.resume();
+          return;
+        }
+        let headers = downstreamResponseHeaders(upRes.headers);
+        if (o.mapResponseHeaders) headers = o.mapResponseHeaders(headers, upRes) || headers;
+        rec.setResponse(upRes.statusCode, headers);
+        try {
+          res.writeHead(upRes.statusCode, upRes.statusMessage, headers);
+        } catch (err) {
+          upRes.destroy();
+          sendProxyError(req, res, rec, 502, 'upstream-refused', `invalid upstream response: ${err.message}`, o.errorHeaders);
+          settle({ status: 502, error: { code: 'upstream-refused' } });
+          return;
+        }
+        upRes.on('data', (chunk) => {
+          rec.addResponseChunk(chunk);
+          o.onResponseChunk?.(chunk);
+        });
+        upRes.on('end', () => settle({ status: upRes.statusCode, headers: upRes.headers, complete: true }));
+        upRes.on('error', (err) => {
+          rec.setError('upstream-reset', String(err?.message || err));
+          res.destroy();
+          settle({ status: upRes.statusCode, headers: upRes.headers, error: { code: 'upstream-reset' } });
+        });
+        upRes.on('aborted', () => {
+          rec.setError('upstream-reset', 'upstream aborted the response');
+          res.destroy();
+          settle({ status: upRes.statusCode, headers: upRes.headers, error: { code: 'upstream-reset' } });
+        });
+        upRes.pipe(res);
+      });
+
+      upReq.on('error', (err) => {
+        clearTimeout(timer);
+        if (settled || clientGone) return;
+        if (responded) {
+          // Failure after the response head: nothing sensible to send any more.
+          rec.setError('upstream-reset', String(err?.message || err));
+          res.destroy();
+          settle({ status: res.statusCode, error: { code: 'upstream-reset' } });
+          return;
+        }
+        // A keep-alive socket closed by the upstream while idle: retry body-less requests once.
+        if (!retry && !timedOut && bodyless && upReq.reusedSocket && err?.code === 'ECONNRESET') {
+          attempt(true);
+          return;
+        }
+        if (timedOut) {
+          sendProxyError(req, res, o.rec, 504, 'upstream-timeout', String(err.message), o.errorHeaders);
+          settle({ status: 504, error: { code: 'upstream-timeout' } });
+        } else {
+          const why = err?.code ? `${err.code} ${o.host}:${o.port}` : String(err?.message || err);
+          sendProxyError(req, res, o.rec, 502, 'upstream-refused', why, o.errorHeaders);
+          settle({ status: 502, error: { code: 'upstream-refused' } });
+        }
+      });
+
+      if (bodyless) upReq.end();
+      else req.pipe(upReq);
+    };
+
+    attempt(false);
+  });
+}
+
+/** Serializes a request head (request line + headers) for a raw upgrade connection. */
+function requestHead(req, setHeaders) {
+  const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+  const drop = new Set(['x-air-decision', ...Object.keys(setHeaders).map((k) => k.toLowerCase())]);
+  const raw = req.rawHeaders || [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    if (drop.has(raw[i].toLowerCase())) continue;
+    lines.push(`${raw[i]}: ${raw[i + 1]}`);
+  }
+  for (const [k, v] of Object.entries(setHeaders)) if (v !== undefined && v !== null) lines.push(`${k}: ${v}`);
+  return `${lines.join('\r\n')}\r\n\r\n`;
+}
+
+function parseResponseHead(text) {
+  const lines = text.split('\r\n');
+  const m = /^HTTP\/\d(?:\.\d)?\s+(\d{3})/.exec(lines[0] || '');
+  const headers = {};
+  for (const line of lines.slice(1)) {
+    const i = line.indexOf(':');
+    if (i <= 0) continue;
+    const k = line.slice(0, i).trim().toLowerCase();
+    const v = line.slice(i + 1).trim();
+    headers[k] = headers[k] === undefined ? v : `${headers[k]}, ${v}`;
+  }
+  return { status: m ? Number(m[1]) : null, headers };
+}
+
+function rawErrorResponse(socket, status, code, message, extraHeaders) {
+  const reason = http.STATUS_CODES[status] || 'Error';
+  const body = JSON.stringify({ error: code, message });
+  const lines = [`HTTP/1.1 ${status} ${reason}`, 'content-type: application/json', `content-length: ${Buffer.byteLength(body)}`, 'connection: close'];
+  for (const [k, v] of Object.entries(extraHeaders || {})) lines.push(`${k}: ${v}`);
+  try {
+    socket.end(`${lines.join('\r\n')}\r\n\r\n${body}`);
+  } catch {
+    socket.destroy();
+  }
+  return body;
+}
+
+/**
+ * Pipes an HTTP upgrade (WebSocket) raw to an upstream: writes the original request head
+ * (with `setHeaders` applied and x-air-decision removed), adds `responseHeaders` to the
+ * upstream response head (replacing same-named headers when `overrideResponseHeaders`,
+ * otherwise only when absent), then pipes both directions. The whole connection is one event.
+ * @param {object} o { req, socket, head, host, port, rec, setHeaders, responseHeaders,
+ *   overrideResponseHeaders, timeoutMs, sockets, metrics, onDone }
+ */
+export function pipeUpgrade(o) {
+  const { req, socket, head, rec } = o;
+  const started = Date.now();
+  let finished = false;
+  let failing = false;
+  let opened = false;
+  let headParsed = false;
+  let closeReason = 'end';
+  if (o.sockets) o.sockets.add(socket);
+
+  const upstream = net.connect({ host: o.host, port: o.port });
+  upstream.setNoDelay(true);
+  socket.setNoDelay?.(true);
+
+  const lateDestroy = () => {
+    const t = setTimeout(() => socket.destroy(), 2000);
+    t.unref?.();
+  };
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    if (o.sockets) o.sockets.delete(socket);
+    if (opened) o.metrics?.adjust?.('wsConnections', -1);
+    const durationMs = Date.now() - started;
+    rec.event.ws = {
+      raw: true,
+      bytesIn: socket.bytesRead || 0,
+      bytesOut: socket.bytesWritten || 0,
+      durationMs,
+      closeReason,
+    };
+    rec.setTiming({ totalMs: durationMs });
+    upstream.destroy();
+    if (!socket.destroyed) socket.destroy();
+    o.onDone?.(rec);
+  };
+
+  const fail = (status, code, message) => {
+    if (failing || finished) return;
+    failing = true;
+    closeReason = 'error';
+    clearTimeout(timer);
+    rec.setError(code, message);
+    const headers = { 'content-type': 'application/json', ...(o.responseHeaders || {}) };
+    rec.setResponse(status, headers);
+    const body = rawErrorResponse(socket, status, code, message, o.responseHeaders);
+    rec.addResponseChunk(Buffer.from(body));
+    upstream.destroy();
+    lateDestroy();
+  };
+
+  const timer = setTimeout(() => {
+    fail(504, 'upstream-timeout', `upstream did not answer the upgrade within ${o.timeoutMs} ms`);
+  }, o.timeoutMs);
+  timer.unref?.();
+
+  upstream.once('connect', () => {
+    upstream.write(requestHead(req, o.setHeaders || {}));
+    if (head && head.length) upstream.write(head);
+  });
+
+  let headBuf = Buffer.alloc(0);
+  const onHead = (chunk) => {
+    headBuf = Buffer.concat([headBuf, chunk]);
+    const end = headBuf.indexOf('\r\n\r\n');
+    if (end < 0) {
+      if (headBuf.length > MAX_UPGRADE_HEAD) {
+        upstream.removeListener('data', onHead);
+        fail(502, 'upstream-refused', 'upstream response head too large');
+      }
+      return;
+    }
+    clearTimeout(timer);
+    headParsed = true;
+    upstream.removeListener('data', onHead);
+    const headText = headBuf.subarray(0, end).toString('latin1');
+    const rest = headBuf.subarray(end + 4);
+    const parsed = parseResponseHead(headText);
+    const add = Object.entries(o.responseHeaders || {}).filter(
+      ([k]) => o.overrideResponseHeaders || parsed.headers[k.toLowerCase()] === undefined,
+    );
+    const replaced = new Set(add.map(([k]) => k.toLowerCase()));
+    const lines = headText.split('\r\n').filter((line, i) => {
+      if (i === 0) return true;
+      const k = line.slice(0, line.indexOf(':')).trim().toLowerCase();
+      return !replaced.has(k);
+    });
+    for (const [k, v] of add) lines.push(`${k}: ${v}`);
+    const headers = { ...parsed.headers };
+    for (const [k, v] of add) headers[k.toLowerCase()] = String(v);
+    rec.setResponse(parsed.status, headers);
+    if (parsed.status === 101) {
+      opened = true;
+      o.metrics?.adjust?.('wsConnections', 1);
+    }
+    socket.write(`${lines.join('\r\n')}\r\n\r\n`);
+    if (rest.length) socket.write(rest);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  };
+  upstream.on('data', onHead);
+
+  upstream.on('error', (err) => {
+    if (finished || failing) return;
+    if (!headParsed) {
+      fail(502, 'upstream-refused', err?.code ? `${err.code} ${o.host}:${o.port}` : String(err?.message || err));
+    } else {
+      closeReason = 'error';
+      rec.setError('upstream-reset', String(err?.message || err));
+    }
+  });
+  upstream.on('close', () => {
+    if (finished || failing) return;
+    if (!headParsed) {
+      fail(502, 'upstream-refused', 'upstream closed the connection before answering the upgrade');
+      return;
+    }
+    if (!socket.destroyed) {
+      socket.end();
+      lateDestroy();
+    }
+  });
+  socket.on('error', () => {
+    closeReason = 'error';
+  });
+  socket.on('close', finish);
+}
+
+/**
+ * Listens one server per address on the same port (port 0: the first bound port is reused).
+ * @returns {Promise<number>} The bound port.
+ */
+export async function listenAll(servers, makeServer, port, addresses) {
+  let bound = port;
+  const addrs = addresses.length ? addresses : [undefined];
+  for (const addr of addrs) {
+    const server = makeServer();
+    await new Promise((resolve, reject) => {
+      const onError = (err) => reject(err);
+      server.once('error', onError);
+      server.listen({ port: bound, host: addr }, () => {
+        server.removeListener('error', onError);
+        resolve();
+      });
+    });
+    servers.push(server);
+    if (!bound) bound = server.address().port;
+  }
+  return bound;
+}
+
+/** Closes servers, open connections and upgraded sockets. */
+export async function closeAll(servers, sockets, agent) {
+  for (const s of sockets) s.destroy();
+  sockets.clear();
+  await Promise.all(
+    servers.map(
+      (s) =>
+        new Promise((resolve) => {
+          s.close(() => resolve());
+          s.closeAllConnections?.();
+        }),
+    ),
+  );
+  agent?.destroy();
+}
+
+function uniq(list) {
+  return [...new Set(list.filter(Boolean))];
+}
+
+function normBase(b) {
+  if (!b || b === '/') return '';
+  let s = String(b).startsWith('/') ? String(b) : `/${b}`;
+  while (s.length > 1 && s.endsWith('/')) s = s.slice(0, -1);
+  return s;
+}
+
+/** Rewrites a Location value from the S base path to the T base path. */
+export function rewriteLocation(location, sBase, tBase) {
+  const loc = String(location);
+  if (sBase === tBase) return loc;
+  const absolute = /^[a-z][a-z0-9+.-]*:\/\//i.test(loc);
+  if (!absolute && !(loc.startsWith('/') && !loc.startsWith('//'))) return loc;
+  let u;
+  try {
+    u = new URL(loc, 'http://placeholder');
+  } catch {
+    return loc;
+  }
+  const p = u.pathname;
+  let np = null;
+  if (sBase === '') np = tBase + (p === '/' ? '' : p) || '/';
+  else if (p === sBase || p.startsWith(`${sBase}/`)) np = tBase + p.slice(sBase.length) || '/';
+  if (np === null) return loc;
+  if (absolute) {
+    u.pathname = np;
+    return u.toString();
+  }
+  return np + u.search + u.hash;
+}
+
+// ── Ingress ──────────────────────────────────────────────────────────────────
 
 /**
  * Ingress listener: receives traffic addressed to the module and applies plan decisions.
- * @param {object} deps { cfg, plan, matcher, synth, validator, ingest, metrics, ... }.
- * @returns {Promise<{ close: () => Promise<void> }>}
+ * One server per ingress listener port ('protocol' and 'http' modes) bound to the sim and ctl IPs.
+ * Listener entries may carry `targetPort` (defaults to `port`) for the upstream port.
+ * @param {object} deps { cfg, ips, plan, matcher, validator, capture, ingest, metrics, targetHost }
+ *   plan/matcher/validator/capture are getters (or liveRefs) returning the current objects.
+ * @returns {Promise<{ close: () => Promise<void>, listeners: object[] }>}
  */
 export async function startIngress(deps) {
-  throw new Error('not implemented: startIngress');
+  const cfg = deps.cfg || {};
+  const ips = deps.ips || {};
+  const targetHost = deps.targetHost || cfg.targetHost || 'target';
+  const agent = new http.Agent({ keepAlive: true, keepAliveMsecs: 1000, maxFreeSockets: 64 });
+  const servers = [];
+  const sockets = new Set();
+  const listeners = [];
+
+  const fallbackMatchers = new WeakMap();
+  const fallbackCaptures = new WeakMap();
+
+  const planOf = () => current(deps.plan) || {};
+  const serviceIdOf = (plan) => cfg.serviceId ?? plan.serviceId ?? null;
+
+  function captureFor(plan) {
+    const c = current(deps.capture);
+    if (c && typeof c.startHttp === 'function') return c;
+    if (!fallbackCaptures.has(plan)) {
+      fallbackCaptures.set(plan, createCapture(plan, { serviceId: serviceIdOf(plan), runId: cfg.runId ?? plan.runId }));
+    }
+    return fallbackCaptures.get(plan);
+  }
+
+  function matcherFor(plan) {
+    const m = current(deps.matcher);
+    if (m && typeof m.matchRest === 'function') return m;
+    if (!fallbackMatchers.has(plan)) fallbackMatchers.set(plan, createMatcher(plan));
+    return fallbackMatchers.get(plan);
+  }
+
+  function responseHeaders(plan, rec, decision) {
+    const h = { 'x-air-trace-id': rec.traceId };
+    if (decisionHeaderEnabled(plan)) h['x-air-decision'] = decision;
+    return h;
+  }
+
+  // ── validation ──
+  function requestValidation(plan, match, request) {
+    if (plan?.policies?.validateRequests === 'off') return null;
+    const op = match.operation;
+    const validator = current(deps.validator);
+    if (!op || !validator) return null;
+    const protocolId = match.protocol?.protocolId;
+    let against = 'target';
+    let errs;
+    try {
+      if (match.legacyPath) {
+        // Legacy (S base path) requests are validated against S.
+        if (!op.supported || typeof validator.forProtocol !== 'function') return null;
+        against = 'supported';
+        const v = validator.forProtocol(protocolId, 'supported');
+        if (!v?.validateRequest) return null;
+        if (request.truncated) return [{ against, where: 'request', skipped: true, reason: 'truncated' }];
+        errs = v.validateRequest({ key: op.key, target: op.supported }, request);
+      } else {
+        if (!op.target || typeof validator.validateRequest !== 'function') return null;
+        if (request.truncated) return [{ against, where: 'request', skipped: true, reason: 'truncated' }];
+        errs = validator.validateRequest(op, request, { protocolId });
+      }
+    } catch (err) {
+      return [{ against, where: 'request', skipped: true, reason: 'error', message: String(err?.message || err) }];
+    }
+    return (errs || []).map((e) => ({ against, where: 'request', ...e }));
+  }
+
+  function responseValidation(match, status, headers, tee, method) {
+    const op = match.operation;
+    const validator = current(deps.validator);
+    if (!op || !validator || typeof validator.validateResponse !== 'function' || match.options || method === 'HEAD') return null;
+    let against = match.legacyPath ? 'supported' : op.validateAgainst === 'target' ? 'target' : 'supported';
+    if (against === 'supported' && !op.supported) against = 'target';
+    if (against === 'target' && !op.target) return null;
+    const view = against === 'supported' ? { key: op.key, target: op.supported } : op;
+    const enc = String(headers?.['content-encoding'] || 'identity').toLowerCase();
+    if (enc !== 'identity') return [{ against, where: 'response', skipped: true, reason: 'encoded' }];
+    try {
+      const errs = validator.validateResponse(view, status, headers?.['content-type'] || '', tee.buffer(), {
+        against,
+        protocolId: match.protocol?.protocolId,
+        truncated: tee.truncated,
+      });
+      return (errs || []).map((e) => ({ against, where: 'response', ...e }));
+    } catch (err) {
+      return [{ against, where: 'response', skipped: true, reason: 'error', message: String(err?.message || err) }];
+    }
+  }
+
+  // ── decisions ──
+  async function forward(ctx, path, { validate = false, rewriteLocations = false } = {}) {
+    const { req, res, rec, plan, match, listener, decision } = ctx;
+    const maxBytes = maxBodyOf(plan);
+    const reqTee = createTee(validate ? maxBytes : 0);
+    const resTee = createTee(validate ? maxBytes : 0);
+    const reqEnded = new Promise((resolve) => {
+      if (req.complete) resolve();
+      req.on('end', resolve);
+      req.on('close', resolve);
+    });
+    const base = responseHeaders(plan, rec, decision);
+    let sBase = null;
+    let tBase = null;
+    if (rewriteLocations && match.mode === 'target' && match.protocol?.supported) {
+      sBase = normBase(match.protocol.supported.basePath);
+      tBase = normBase(match.protocol.target?.basePath);
+    }
+    const result = await forwardHttp({
+      req,
+      res,
+      rec,
+      host: targetHost,
+      port: listener.targetPort,
+      path,
+      headers: upstreamRequestHeaders(req.headers, { 'x-air-trace-id': rec.traceId }),
+      agent,
+      timeoutMs: upstreamTimeoutOf(plan),
+      errorHeaders: base,
+      onRequestChunk: validate ? (c) => reqTee.add(c) : undefined,
+      onResponseChunk: validate ? (c) => resTee.add(c) : undefined,
+      mapResponseHeaders: (h) => {
+        if (sBase !== null && sBase !== tBase) {
+          for (const k of ['location', 'content-location']) {
+            if (h[k] !== undefined) h[k] = rewriteLocation(h[k], sBase, tBase);
+          }
+        }
+        return Object.assign(h, base);
+      },
+    });
+    if (validate) {
+      const reqOff = plan?.policies?.validateRequests === 'off';
+      rec.setValidation(
+        (async () => {
+          await reqEnded;
+          await new Promise((resolve) => setImmediate(resolve));
+          const out = [];
+          if (!reqOff) {
+            const r = requestValidation(plan, match, {
+              pathParams: match.params || {},
+              query: parseQuery(ctx.query),
+              headers: req.headers,
+              body: reqTee.size ? reqTee.buffer() : undefined,
+              truncated: reqTee.truncated,
+            });
+            if (r) out.push(...r);
+          }
+          if (result.complete && result.status !== null && !result.error) {
+            const r = responseValidation(match, result.status, result.headers, resTee, req.method);
+            if (r) out.push(...r);
+          }
+          return out.length ? out : null;
+        })(),
+      );
+    }
+  }
+
+  async function local(ctx, produce, { limit = MAX_SIMULATE_BODY, validate = true } = {}) {
+    const { req, res, rec, plan, match } = ctx;
+    const body = await readBody(req, rec, limit);
+    if (body.aborted && res.destroyed) return;
+    if (body.overflow) {
+      sendProxyError(req, res, rec, 413, 'payload-too-large', `request body exceeds ${limit} bytes`, responseHeaders(plan, rec, ctx.decision));
+      return;
+    }
+    if (validate) {
+      const v = requestValidation(plan, match, {
+        pathParams: match.params || {},
+        query: parseQuery(ctx.query),
+        headers: req.headers,
+        body: body.size ? body.body : undefined,
+      });
+      if (v && v.length) rec.setValidation(v);
+    }
+    const out = produce(body.body);
+    rec.setTiming({ upstreamMs: 0, simulatedDelayMs: 0 });
+    sendLocal(req, res, rec, out, responseHeaders(plan, rec, ctx.decision));
+  }
+
+  function rejectOut(plan, match) {
+    const policy = plan?.policies?.rejectResponse;
+    if (match.reason === 'method-not-allowed') return rejectResponse('method-not-allowed', policy, { allow: match.allow || [] });
+    const proto = match.protocol || (plan.protocols || []).find((p) => p.type === 'rest') || null;
+    return rejectResponse('rest', policy, {
+      models: proto?.targetModels || [],
+      version: proto?.target?.version,
+    });
+  }
+
+  async function handleProtocol(ctx) {
+    const { req, plan, rec } = ctx;
+    let match;
+    try {
+      match = matcherFor(plan).matchRest(req.method, req.url, req.headers) || {};
+    } catch (err) {
+      match = { decision: plan?.policies?.unknownPolicy || 'bypass', classification: 'unknown', reason: 'matcher-error', decidedBy: 'policy' };
+      rec.setError('matcher-error', String(err?.message || err));
+    }
+    // Unknown operations can only be bypassed or rejected; other policies fall back to reject.
+    if (!match.operation && !match.system && !match.synthesized && match.decision !== 'bypass' && match.decision !== 'passthrough') {
+      match = { ...match, decision: 'reject' };
+    }
+    if (match.decision === 'adapt') match = { ...match, decision: 'bypass' };
+    ctx.match = match;
+    ctx.decision = match.decision;
+    rec.setDecision(match);
+
+    switch (match.decision) {
+      case 'passthrough':
+        return forward(ctx, req.url);
+      case 'bypass':
+        if (!match.operation) return forward(ctx, req.url);
+        return forward(ctx, match.rewritePath || req.url, { validate: true, rewriteLocations: true });
+      case 'simulate':
+        if (match.synthesized && match.options) {
+          return local(ctx, () => rejectResponse('options', plan?.policies?.rejectResponse, { allow: match.allow || [] }), { validate: false });
+        }
+        return local(ctx, (body) => {
+          const proto = match.protocol || {};
+          const method = req.method === 'HEAD' ? 'GET' : req.method;
+          const out = synthesize(
+            match.operation,
+            { method, pathParams: match.params || {}, query: parseQuery(ctx.query), body },
+            { models: proto.targetModels || [], protocol: proto, policies: plan.policies || {} },
+          );
+          if (out.stub !== undefined) rec.event.stub = out.stub;
+          return out;
+        });
+      case 'reject':
+      default:
+        return local(ctx, () => rejectOut(plan, match));
+    }
+  }
+
+  function handleHttp(ctx) {
+    ctx.match = { decision: 'passthrough', decidedBy: 'policy' };
+    ctx.decision = 'passthrough';
+    ctx.rec.setDecision(ctx.match);
+    return forward(ctx, ctx.req.url);
+  }
+
+  function onRequest(listener, req, res) {
+    const plan = planOf();
+    let capture;
+    try {
+      capture = captureFor(plan);
+    } catch {
+      capture = createCapture({}, { serviceId: serviceIdOf(plan), runId: cfg.runId });
+    }
+    const { path, query } = splitUrl(req.url);
+    const serviceId = serviceIdOf(plan);
+    const rec = capture.startHttp({
+      method: req.method,
+      path,
+      query,
+      headers: req.headers,
+      direction: 'ingress',
+      kind: 'http',
+      peer: { from: capture.peerOf(req.socket.remoteAddress), to: serviceId },
+    });
+    const ctx = { req, res, rec, plan, listener, query, match: null, decision: 'passthrough' };
+    const run = listener.mode === 'http' ? handleHttp(ctx) : handleProtocol(ctx);
+    Promise.resolve(run)
+      .catch((err) => {
+        if (!res.headersSent) {
+          sendProxyError(req, res, rec, 500, 'proxy-error', String(err?.message || err), responseHeaders(plan, rec, ctx.decision));
+        } else {
+          rec.setError('proxy-error', String(err?.message || err));
+          res.destroy();
+        }
+      })
+      .then(() => completeExchange(deps, rec));
+  }
+
+  function onUpgrade(listener, req, socket, head) {
+    const plan = planOf();
+    const capture = captureFor(plan);
+    const { path, query } = splitUrl(req.url);
+    const rec = capture.startHttp({
+      method: req.method,
+      path,
+      query,
+      headers: req.headers,
+      direction: 'ingress',
+      kind: 'http',
+      peer: { from: capture.peerOf(socket.remoteAddress), to: serviceIdOf(plan) },
+    });
+    rec.setDecision({ decision: 'passthrough', decidedBy: 'policy', reason: 'upgrade' });
+    pipeUpgrade({
+      req,
+      socket,
+      head,
+      host: targetHost,
+      port: listener.targetPort,
+      rec,
+      setHeaders: { 'x-air-trace-id': rec.traceId },
+      responseHeaders: responseHeaders(plan, rec, 'passthrough'),
+      overrideResponseHeaders: true,
+      timeoutMs: upstreamTimeoutOf(plan),
+      sockets,
+      metrics: deps.metrics,
+      onDone: () => completeExchange(deps, rec),
+    });
+  }
+
+  const plan = planOf();
+  const addresses = uniq([ips.sim, ips.ctl]);
+  try {
+    for (const l of plan.ingress || []) {
+      if (l.mode !== 'protocol' && l.mode !== 'http') continue;
+      const listener = { port: l.port, mode: l.mode, targetPort: l.targetPort ?? l.port };
+      const make = () => {
+        const server = http.createServer({ keepAlive: true }, (req, res) => onRequest(listener, req, res));
+        server.on('upgrade', (req, socket, head) => onUpgrade(listener, req, socket, head));
+        server.on('clientError', (err, socket) => {
+          if (socket.writable && !socket.destroyed) socket.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\n');
+          else socket.destroy();
+        });
+        return server;
+      };
+      const bound = await listenAll(servers, make, l.port, addresses);
+      listeners.push({ direction: 'ingress', port: bound, mode: l.mode, ips: addresses });
+    }
+  } catch (err) {
+    await closeAll(servers, sockets, agent);
+    throw err;
+  }
+
+  let closing = null;
+  return {
+    listeners,
+    close() {
+      if (!closing) closing = closeAll(servers, sockets, agent);
+      return closing;
+    },
+  };
 }
