@@ -62,3 +62,15 @@ test('passed, skips, auth, schema violation, timeout', async () => {
   assert.equal(cat.headers.authorization, 'Bearer secret-token');
   assert.ok(cat.headers['x-air-trace-id']);
 });
+
+test('schema violations are detected even when deps carries the driver plan validator', async () => {
+  // In driver mode main.js passes the driver proxy's own plan validator, which has no protocols
+  // and accepts everything; the driver must validate against the job's models instead.
+  const { createPlanValidators } = await import('../src/main.js');
+  const { results } = await runConformance(
+    job([operation('GET', '/products/{productId}', { fixtures: { path: { productId: 'bad' } } })]),
+    { validator: createPlanValidators({ protocols: [] }) },
+  );
+  assert.equal(results[0].status, 'failed');
+  assert.equal(results[0].reason, 'schema-violation');
+});

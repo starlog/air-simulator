@@ -123,22 +123,25 @@ t('tcp: store-api to store-db connection is recorded on both proxies and closed'
   try { stack.docker(['exec', apiTarget, 'sh', '-c', 'printf ping | nc -w 2 store-db 27017']); } catch { /* nc may exit non-zero on close */ }
   const closed = (svc, dir) => async () => {
     const items = await listAll(runId, { service: svc, direction: dir, kind: 'tcp' });
-    const done = items.filter((e) => e.phase === 'closed' && e.tcp?.bytesOut > 0);
+    // bytesIn = caller -> upstream. MongoDB sends nothing back for a 4-byte "ping", so bytesOut stays 0.
+    const done = items.filter((e) => e.phase === 'closed' && e.tcp?.bytesIn > 0);
     return done.length ? done : null;
   };
   const eg = await waitFor(closed('store-api', 'egress'), 60000, 'store-api tcp egress closed');
   const ig = await waitFor(closed('store-db', 'ingress'), 60000, 'store-db tcp ingress closed');
   assert.equal(eg[0].kind, 'tcp');
   assert.equal(ig[0].kind, 'tcp');
-  assert.ok(eg[0].tcp.bytesOut > 0 && ig[0].tcp.bytesOut > 0);
+  assert.ok(eg[0].tcp.bytesIn >= 4 && ig[0].tcp.bytesIn >= 4);
 });
 
 t('resilience: events sent during an ingest outage arrive exactly once and metrics match', async () => {
-  // Warm-up call to learn the operation key.
-  await stack.call(runId, 'GET', '/v2/categories');
+  // Warm-up call to learn the operation key. Wait for this call's own event (by trace id) so
+  // that `before` cannot be counted before it lands.
+  const warmTrace = `warm-${Date.now()}`;
+  await stack.call(runId, 'GET', '/v2/categories', undefined, { 'x-air-trace-id': warmTrace });
   const warm = await waitFor(async () => {
     const items = await listAll(runId, { service: 'store-api', direction: 'ingress' });
-    return items.find((e) => e.request?.path === '/v2/categories' || /categories/.test(e.operationKey || ''));
+    return items.find((e) => e.traceId === warmTrace);
   }, 60000, 'warm-up ingress event');
   const op = warm.operationKey;
   assert.ok(op);
@@ -177,6 +180,13 @@ t('resilience: events sent during an ingest outage arrive exactly once and metri
 });
 
 t('export: ndjson filters, HAR 1.2 with _air.decision, CLI export writes HAR', async () => {
+  // Produce a simulated exchange first (payments is added in 2.0.0, so 3.4.1 simulates it).
+  const sim = await stack.call(runId, 'POST', '/v2/orders/ord-1/payments', { amount: { amount: '1.00', currency: 'USD' } });
+  assert.ok(sim.status < 500, JSON.stringify(sim));
+  await waitFor(async () => {
+    const items = await listAll(runId, { service: 'store-api', direction: 'ingress', decision: 'simulate' });
+    return items.length ? items : null;
+  }, 60000, 'simulate event');
   const res = await fetch(`${stack.adminUrl}/api/sim/runs/${runId}/events/export?format=ndjson&service=store-api&decision=simulate`);
   assert.equal(res.status, 200);
   const lines = (await res.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -240,12 +250,13 @@ t('egress routing: Host store-api and catalog reach different modules; duplicate
     assert.ok(web);
     const get = (host, n) => {
       for (let i = 0; i < n; i += 1) {
-        stack.docker(['exec', web, 'wget', '-T', '5', '-q', '-O', '-', `http://${host}:8080/v2/categories`]);
+        // http passthrough forwards the path unchanged; the 3.4.1 stub serves /v1.
+        stack.docker(['exec', web, 'wget', '-T', '5', '-q', '-O', '-', `http://${host}:8080/v1/categories`]);
       }
     };
     const seen = (svc) => {
       const out = stack.docker(['exec', target(id, svc), 'wget', '-T', '5', '-q', '-O', '-', 'http://127.0.0.1:8080/__requests']);
-      return JSON.parse(out).filter((r) => r.path === '/v2/categories').length;
+      return JSON.parse(out).filter((r) => r.path === '/v1/categories').length;
     };
     const apiBefore = seen('store-api');
     const catBefore = seen('catalog');

@@ -11,8 +11,15 @@ function summarizeCauses(causes) {
 
 /** Maps a prepared service to the preview shape. */
 export function previewService(s) {
+  // Declaration source per protocol ('config' or 'cli' from an overlay --declare).
+  const declaredSource = new Map();
+  for (const v of s.serves || []) {
+    if (!v.declared?.source) continue;
+    for (const k of [v.protocol, v.name]) if (k) declaredSource.set(k, v.declared.source);
+  }
   const operations = [];
   for (const proto of s.plan?.protocols || []) {
+    const source = declaredSource.get(proto.protocolId) ?? declaredSource.get(proto.name);
     for (const op of proto.operations || []) {
       operations.push({
         protocol: proto.name,
@@ -20,6 +27,7 @@ export function previewService(s) {
         classification: op.classification,
         decision: op.decision,
         decidedBy: op.decidedBy,
+        ...(op.decidedBy === 'declared' && source ? { declaredSource: source } : {}),
         causes: summarizeCauses(op.causes),
       });
     }
@@ -38,6 +46,7 @@ export function previewService(s) {
       T: v.targetVersion ?? null,
       resolvedBy: v.supportedResolvedBy ?? null,
       ...(v.floorOf ? { floorOf: v.floorOf } : {}),
+      ...(v.declared ? { declared: v.declared } : {}),
     })),
     operations,
     warnings: s.plan?.warnings || [],

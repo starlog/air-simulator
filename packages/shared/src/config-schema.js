@@ -150,6 +150,8 @@ const serveEntry = strictObj({
   pendingFeatures: z.unknown().optional(),
   featuresVersion: z.string().optional(),
   declaredBasePath: z.string().optional(),
+  // Set by CLI overlays (--declare); read by the metadata resolver as the declaration source.
+  declaredSource: z.enum(['config', 'cli']).optional(),
 }).superRefine((s, ctx) => {
   if (s.extraFeatures !== undefined && s.pendingFeatures !== undefined) {
     ctx.addIssue({ code: 'custom', path: ['pendingFeatures'], message: 'extraFeatures and pendingFeatures cannot be used in the same serves entry' });

@@ -170,6 +170,14 @@ function redactJsonPrefix(text, paths) {
 
 const BODY_OMITTED = '[body omitted: redaction could not be applied]';
 
+/** One-line summary of a plan operation's diff causes ("section › location: detail; …"), or null. */
+function causesSummary(causes) {
+  if (!Array.isArray(causes) || !causes.length) return null;
+  return causes
+    .map((c) => [c.section, c.location].filter(Boolean).join(' › ') + (c.detail ? `: ${c.detail}` : ''))
+    .join('; ');
+}
+
 function isTextual(ct) {
   const c = String(ct || '').toLowerCase();
   return c.startsWith('text/') || c.includes('json') || c.includes('+json');
@@ -322,7 +330,7 @@ export function createCapture(plan, options = {}) {
         event.decision = match.decision || event.decision;
         event.classification = match.classification || event.classification;
         event.decidedBy = match.decidedBy || event.decidedBy;
-        event.decisionReason = match.reason ?? match.decisionReason ?? null;
+        event.decisionReason = match.reason ?? match.decisionReason ?? causesSummary(op.causes);
         event.declared = match.declared !== undefined ? !!match.declared : !!match.operation;
         event.operationKey = match.operationKey ?? op.key ?? event.operationKey;
         event.routeKey = match.routeKey ?? op.routeKey ?? op.key ?? event.routeKey;

@@ -84,6 +84,7 @@ export async function runConformance(job, deps = {}) {
     ? [...all.filter((o) => String(o.method).toUpperCase() === 'POST'), ...all.filter((o) => String(o.method).toUpperCase() !== 'POST')]
     : all;
   const results = [];
+  const validators = new Map();
   for (const op of ops) {
     const traceId = uuidv7();
     const operation = op.key;
@@ -98,7 +99,11 @@ export async function runConformance(job, deps = {}) {
       push({ status: 'skipped', reason: 'no-fixture' });
       continue;
     }
-    const validator = (deps.validator && deps.validator.validateResponse ? deps.validator : null) || createValidator(op.models || []);
+    // Validate against the job's target models. deps.validator belongs to the driver proxy's own
+    // plan (no protocols), so it would accept every response.
+    const models = op.models || [];
+    if (!validators.has(models)) validators.set(models, createValidator(models));
+    const validator = validators.get(models);
     try {
       const res = await fetch(`http://${simIp}:${port}${req.path}`, {
         method: String(op.method).toUpperCase(),

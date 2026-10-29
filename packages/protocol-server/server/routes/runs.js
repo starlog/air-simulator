@@ -19,6 +19,12 @@ export function createRunsRouter(ctx) {
 
   router.post('/', wrap(async (req, res) => {
     const config = requireValidConfig(req.body || {});
+    // CLI overlays (--image/--virtual/--only/--declare) are already applied to config; keep a record.
+    const overlay = req.body.overlay;
+    if (overlay && typeof overlay === 'object' && !Array.isArray(overlay)) {
+      const { images, virtual, only, declare, warnings } = overlay;
+      config.overlay = { images: images ?? {}, virtual: virtual ?? [], only: only ?? null, declare: declare ?? [], warnings: warnings ?? [] };
+    }
     const name = typeof req.body.name === 'string' && req.body.name ? req.body.name : undefined;
     const { runId } = await ctx.controller.createRun(config, { name });
     res.status(202).json({ runId });

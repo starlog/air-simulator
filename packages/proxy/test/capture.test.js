@@ -133,3 +133,16 @@ test('JSONPath masking holds for truncated and malformed JSON bodies', async () 
   assert.equal(bad.body.includes('Zp5-EEEE'), false);
   assert.match(bad.body, /omitted/);
 });
+
+test('decisionReason summarizes plan causes when the matcher gives no reason', async () => {
+  const c = mk();
+  const r = c.startHttp({ method: 'GET', path: '/v2/products/p-1', headers: {} });
+  r.setDecision({
+    decision: 'simulate', decidedBy: 'classification', classification: 'changed',
+    operation: { key: 'GET /products/{productId}', causes: [{ section: 'models', location: 'Product.price', detail: 'type number → Money' }] },
+  });
+  assert.equal((await r.finish()).decisionReason, 'models › Product.price: type number → Money');
+  const r2 = c.startHttp({});
+  r2.setDecision({ decision: 'reject', reason: 'method-not-allowed', operation: { key: 'x', causes: [{ location: 'y' }] } });
+  assert.equal((await r2.finish()).decisionReason, 'method-not-allowed');
+});

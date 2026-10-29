@@ -119,7 +119,8 @@ export function applyOverlay(config, { images = {}, virtual = [], only = null, d
     const visit = (id) => {
       if (keep.has(id) || !byId.has(id)) return;
       keep.add(id);
-      for (const dep of byId.get(id).dependsOn || []) visit(typeof dep === 'string' ? dep : dep?.id);
+      // Config dependsOn entries are { service, condition }; plain ids are accepted too.
+      for (const dep of byId.get(id).dependsOn || []) visit(typeof dep === 'string' ? dep : dep?.service ?? dep?.id);
     };
     only.forEach(visit);
     const kept = [];
@@ -165,6 +166,18 @@ export function applyOverlay(config, { images = {}, virtual = [], only = null, d
       return;
     }
     const field = d.sign === '-' ? 'pendingFeatures' : 'extraFeatures';
+    if (field === 'extraFeatures' && entry.featuresVersion === undefined) {
+      // CLI-declared extra features are features of the Run's target version of that protocol.
+      const ref = (cfg.protocols || []).find((p) => p && p.ref === entry.protocol);
+      if (!ref || !ref.version || ref.version === 'latest') {
+        errors.push({
+          path: `declare[${i}]`,
+          message: `cannot infer featuresVersion for ${d.serviceId}: pin protocols[].version for "${entry.protocol}" or set featuresVersion in the config`,
+        });
+        return;
+      }
+      entry.featuresVersion = ref.version;
+    }
     entry[field] = [...(entry[field] || []), d.selector];
     entry.declaredSource = 'cli';
   });

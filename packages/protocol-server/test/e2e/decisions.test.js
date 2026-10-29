@@ -166,7 +166,7 @@ t('overlay --declare via CLI plan: payments is bypass/declared with source cli',
   assert.ok(op, JSON.stringify(svc.operations.map((o) => o.key)));
   assert.equal(op.decision, 'bypass');
   assert.equal(op.decidedBy, 'declared');
-  assert.ok(JSON.stringify([op, svc.warnings]).includes('cli'), JSON.stringify(op));
+  assert.equal(op.declaredSource, 'cli', JSON.stringify(op));
 });
 
 t('floor version: unreleased 1.0.5 warns floor-version (S 1.0.0); 0.9.0 is a prepare error', async () => {
