@@ -189,7 +189,8 @@ test('dashboard: recorded run -> one section per layout group, cards in layout o
   try {
     await r.waitFor(() => r.queryAll('.dash-card').length === 3);
     assert.deepEqual(r.queryAll('.dash-group').map((s) => s.getAttribute('data-group')), expected.groups.map((g) => g.id));
-    assert.deepEqual(r.queryAll('.dash-group > h2').map((h) => r.textOf(h)), expected.groups.map((g) => g.title));
+    const KO = { infra: '인프라', clients: '클라이언트' };
+    assert.deepEqual(r.queryAll('.dash-group > h2').map((h) => r.textOf(h)), expected.groups.map((g) => (KO[g.id] && g.title === g.id ? KO[g.id] : g.title)));
     assert.deepEqual(r.queryAll('.dash-card').map((c) => c.getAttribute('data-service')), expected.groups.flatMap((g) => g.cards.map((c) => c.serviceId)));
     // store-db: TCP tab; store-web: HTTP + Egress tabs.
     assert.deepEqual(tabsOf(r, 'store-db'), ['TCP']);
@@ -212,7 +213,8 @@ test('dashboard: full golden run -> 5 group sections, virtual ledger, WS / JSON-
     await r.waitFor(() => r.queryAll('.dash-card').length === 5);
     const groups = ['commerce', FLEET, LEDGER, 'infra', 'clients'];
     assert.deepEqual(r.queryAll('.dash-group').map((s) => s.getAttribute('data-group')), groups);
-    assert.deepEqual(r.queryAll('.dash-group > h2').map((h) => r.textOf(h)), groups);
+    // Built-in group ids (FR-8.11 infra / clients) are translated; protocol and config names are shown as is.
+    assert.deepEqual(r.queryAll('.dash-group > h2').map((h) => r.textOf(h)), ['commerce', FLEET, LEDGER, '인프라', '클라이언트']);
     assert.deepEqual(groups.map((g) => [...section(r, g).querySelectorAll('.dash-card')].map((c) => c.getAttribute('data-service'))),
       [['store-api'], ['fleet-gw'], ['ledger'], ['store-db'], ['store-web']]);
 

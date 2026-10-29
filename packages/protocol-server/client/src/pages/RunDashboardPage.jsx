@@ -28,6 +28,8 @@ export const messages = {
     'dash.timeline': '상태 이력',
     'dash.expose': '노출 URL',
     'dash.logs': '로그',
+    'dash.group.infra': '인프라',
+    'dash.group.clients': '클라이언트',
     'dash.detail': '상세',
     'dash.restart': '재시작',
     'dash.stop': 'Run 중지',
@@ -74,6 +76,8 @@ export const messages = {
     'dash.timeline': 'Status history',
     'dash.expose': 'Exposed URLs',
     'dash.logs': 'Logs',
+    'dash.group.infra': 'Infrastructure',
+    'dash.group.clients': 'Clients',
     'dash.detail': 'Detail',
     'dash.restart': 'Restart',
     'dash.stop': 'Stop run',
@@ -384,7 +388,7 @@ function CompactList({ runId, groups, statusOf, perService, canControl, busy, on
             if (item.kind === 'group') {
               return (
                 <div key={`g:${str(item.group.id)}`} className="dash-cgroup" data-group={str(item.group.id)} style={style}>
-                  <h2>{str(item.group.title) || str(item.group.id)}</h2>
+                  <h2>{groupTitle(item.group)}</h2>
                   <span className="muted">{arr(item.group.cards).length}</span>
                 </div>
               );
@@ -427,6 +431,13 @@ function CompactList({ runId, groups, statusOf, perService, canControl, busy, on
       </div>
     </div>
   );
+}
+
+/** Built-in layout groups ('infra', 'clients' - FR-8.11) are translated; config and protocol names are shown as is. */
+function groupTitle(g) {
+  const id = str(g?.id);
+  if ((id === 'infra' || id === 'clients') && str(g?.title) === id) return t(`dash.group.${id}`);
+  return str(g?.title) || id;
 }
 
 export default function RunDashboardPage({ runId, me }) {
@@ -761,7 +772,7 @@ export default function RunDashboardPage({ runId, me }) {
 
       {layout && !compact && groups.map((g) => (
         <section className="dash-group" key={str(g.id)} data-group={str(g.id)}>
-          <h2>{str(g.title) || str(g.id)}</h2>
+          <h2>{groupTitle(g)}</h2>
           <div className="dash-cards" data-cols={cols} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {arr(g.cards).map((card) => {
               const sid = str(card?.serviceId);
