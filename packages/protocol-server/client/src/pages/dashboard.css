@@ -1,0 +1,44 @@
+/* Run dashboard and service detail (scoped by class names). */
+.dash-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 8px 0 16px; }
+.dash-kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; min-width: 0; }
+.dash-kpi .label { color: var(--muted); font-size: 12px; }
+.dash-kpi .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dash-kpi .sub { color: var(--muted); font-size: 11px; }
+.dash-ratio { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); margin-top: 4px; }
+.dash-ratio span { display: block; height: 100%; }
+.dash-ratio .r-bypass { background: var(--decision-bypass); }
+.dash-ratio .r-simulate { background: var(--decision-simulate); }
+.dash-ratio .r-reject { background: var(--decision-reject); }
+.dash-timeline { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 12px; font-size: 12px; color: var(--muted); }
+.dash-timeline li { list-style: none; display: flex; gap: 6px; align-items: center; }
+.dash-timeline ul { display: contents; margin: 0; padding: 0; }
+.dash-expose { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; }
+.dash-group > h2 { font-size: 14px; margin: 16px 0 8px; text-transform: capitalize; }
+.dash-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.dash-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dash-card header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dash-card h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.dash-card .row { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; align-items: center; }
+.dash-card .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.badge { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 17px; border: 1px solid var(--line); color: var(--muted); background: var(--bg); }
+.badge-warn { color: var(--warn); border-color: var(--warn); }
+.badge-virtual { color: var(--decision-simulate); border-color: var(--decision-simulate); }
+.badge-src { color: var(--accent); border-color: var(--accent); }
+.dash-link { color: var(--accent); text-decoration: none; }
+.dash-link:hover { text-decoration: underline; }
+.dash-counters { display: flex; gap: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dash-sec { margin: 16px 0; }
+.dash-sec > h2 { font-size: 14px; margin: 0 0 6px; }
+.dash-grid { border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; }
+.dash-grid .gr { display: grid; gap: 8px; padding: 4px 8px; align-items: center; border-bottom: 1px solid var(--line); min-width: 900px; }
+.dash-grid .gh { color: var(--muted); font-weight: 600; background: var(--surface); position: sticky; top: 0; z-index: 1; }
+.dash-grid .gh button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; text-align: left; }
+.dash-grid .gr > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-grid .gr > .num { text-align: right; font-variant-numeric: tabular-nums; }
+.dash-scroll { overflow: auto; max-height: 460px; }
+.dash-input { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 8px; min-width: 200px; }
+.dash-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+@media (max-width: 640px) {
+  .dash-cards { grid-template-columns: 1fr; }
+  .dash-kpi .value { font-size: 17px; }
+}
