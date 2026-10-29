@@ -5,6 +5,7 @@ import { HttpError } from '../errors.js';
 import { prepareRun } from './prepare.js';
 import { auditTarget, startAuditLoop, AUDIT_INTERVAL_MS } from './audit.js';
 import { interfacesEnv } from './topology.js';
+import { ENC_PREFIX } from '../secrets/index.js';
 
 export const RUN_LABEL = 'io.aircode.sim.run';
 export const SERVICE_LABEL = 'io.aircode.sim.service';
@@ -35,6 +36,43 @@ const sleep = (ms) => new Promise((r) => {
   t.unref?.();
 });
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+/** Mount point of the proxy disk spool (§S5, §X9). */
+export const SPOOL_DIR = '/spool';
+
+/** Name of the named docker volume holding the disk spool of one proxy (§S5). */
+export function spoolVolumeName(runId, serviceId) {
+  return `airsim_${runId}_${serviceId}_spool`;
+}
+
+/** Spool volume names of every proxy a run config can create (services + driver). */
+export function spoolVolumesOf(runId, config) {
+  return [...(config?.services || []).map((s) => spoolVolumeName(runId, s.id)), spoolVolumeName(runId, 'driver')];
+}
+
+/**
+ * Target env: config `env` plus `secretEnv` (secretEnv wins), encrypted values ('enc:v1:...') decrypted
+ * with `secrets.decrypt` (§S5, §S11).
+ * @param {object} svcCfg service config.
+ * @param {{ decrypt?: (v: string) => string }} [secrets]
+ * @returns {Record<string, string>}
+ * @throws {HttpError} 500 secret-decrypt-failed (the value itself is never included).
+ */
+export function targetEnv(svcCfg, secrets) {
+  const out = {};
+  const put = (k, v) => {
+    if (typeof v === 'string' && v.startsWith(ENC_PREFIX) && typeof secrets?.decrypt === 'function') {
+      try {
+        out[k] = secrets.decrypt(v);
+      } catch (err) {
+        throw new HttpError(500, 'secret-decrypt-failed', `service ${svcCfg?.id}: could not decrypt ${k}: ${err?.message || err}`, { serviceId: svcCfg?.id, key: k });
+      }
+    } else out[k] = v;
+  };
+  for (const [k, v] of Object.entries(svcCfg?.env || {})) put(k, v);
+  for (const [k, v] of Object.entries(svcCfg?.secretEnv || {})) put(k, v);
+  return out;
+}
 
 /** Generates a run id `r-YYYYMMDD-xxxx`. */
 export function newRunId(now = new Date()) {
@@ -311,24 +349,43 @@ export function createRunController(ctx) {
         runId: n.Labels?.[RUN_LABEL],
         subnets: (n.IPAM?.Config || []).map((x) => x.Subnet).filter(Boolean),
       })),
+      volumes: (r?.volumes || []).map((v) => ({
+        name: v.Name,
+        runId: v.Labels?.[RUN_LABEL],
+        serviceId: v.Labels?.[SERVICE_LABEL] ?? null,
+      })),
     };
   }
 
   function groupByRun(res) {
     const groups = new Map();
     const g = (runId) => {
-      if (!groups.has(runId)) groups.set(runId, { runId, containers: [], networks: [] });
+      if (!groups.has(runId)) groups.set(runId, { runId, containers: [], networks: [], volumes: [] });
       return groups.get(runId);
     };
     for (const c of res.containers) if (c.runId) g(c.runId).containers.push(c);
     for (const n of res.networks) if (n.runId) g(n.runId).networks.push(n);
+    for (const v of res.volumes || []) if (v.runId) g(v.runId).volumes.push(v);
     return groups;
   }
 
-  async function removeResources({ containers = [], networks = [] }) {
+  /** Merges volume lists by name ({ name } entries or plain names). */
+  function mergeVolumes(...lists) {
+    const out = new Map();
+    for (const list of lists) {
+      for (const v of list || []) {
+        const name = typeof v === 'string' ? v : v?.name;
+        if (name && !out.has(name)) out.set(name, typeof v === 'string' ? { name } : v);
+      }
+    }
+    return [...out.values()];
+  }
+
+  async function removeResources({ containers = [], networks = [], volumes = [] }) {
     const failed = [];
     let removedContainers = 0;
     let removedNetworks = 0;
+    let removedVolumes = 0;
     for (const c of containers) {
       try {
         await docker().remove(c.id, { force: true });
@@ -345,7 +402,17 @@ export function createRunController(ctx) {
         failed.push({ kind: 'network', id: n.id ?? n.name, name: n.name, error: err.message });
       }
     }
-    return { removed: { containers: removedContainers, networks: removedNetworks }, failed };
+    // Spool volumes (after their proxies are gone; a missing volume is not an error).
+    if (volumes.length && typeof docker()?.removeVolume === 'function') {
+      for (const v of volumes) {
+        try {
+          if ((await docker().removeVolume(v.name)) !== false) removedVolumes += 1;
+        } catch (err) {
+          failed.push({ kind: 'volume', id: v.name, name: v.name, error: err.message });
+        }
+      }
+    }
+    return { removed: { containers: removedContainers, networks: removedNetworks, volumes: removedVolumes }, failed };
   }
 
   // ── Expose ports ────────────────────────────────────────────────────────────
@@ -401,6 +468,10 @@ export function createRunController(ctx) {
     return { [RUN_LABEL]: runId, [SERVICE_LABEL]: serviceId, [ROLE_LABEL]: role };
   }
 
+  function dnsStubEnabled() {
+    return ctx.config?.dnsStub === true;
+  }
+
   function proxyBaseSpec(rt, { name, serviceId, role, token, mode, subnetsEnv, ctl, publish: pub }) {
     return {
       name,
@@ -413,9 +484,18 @@ export function createRunController(ctx) {
         AIRSIM_MODE: mode,
         ...(ctx.config?.proxyRingSize ? { AIRSIM_RING_SIZE: String(ctx.config.proxyRingSize) } : {}),
         ...(ctx.config?.proxyHeartbeatMs ? { AIRSIM_HEARTBEAT_MS: String(ctx.config.proxyHeartbeatMs) } : {}),
+        AIRSIM_SPOOL_DIR: SPOOL_DIR,
+        ...(role === 'proxy' && dnsStubEnabled() ? { AIRSIM_DNS_STUB: '1' } : {}),
         ...subnetsEnv,
       },
       labels: labels(rt.runId, serviceId, role),
+      // Disk spool of the ingest client (§S5): one named volume per proxy, removed with the run.
+      mounts: [{
+        type: 'volume',
+        source: spoolVolumeName(rt.runId, serviceId),
+        target: SPOOL_DIR,
+        labels: { [RUN_LABEL]: rt.runId, [SERVICE_LABEL]: serviceId },
+      }],
       network: { name: ctl.name, ip: ctl.ip },
       publish: pub || [],
       restart: { name: 'on-failure', maximumRetryCount: 5 },
@@ -433,12 +513,17 @@ export function createRunController(ctx) {
     return {
       name: s.topo.containers.target,
       image: s.imageId || s.imageRef,
-      env: c.env || {},
+      env: targetEnv(c, ctx.secrets),
       ...(c.command?.length ? { cmd: c.command } : {}),
       ...(c.entrypoint?.length ? { entrypoint: c.entrypoint } : {}),
       ...(c.workingDir ? { workingDir: c.workingDir } : {}),
-      labels: labels(rt.runId, s.serviceId, 'target'),
+      ...(c.user ? { user: c.user } : {}),
+      ...(c.tmpfs && Object.keys(c.tmpfs).length ? { tmpfs: { ...c.tmpfs } } : {}),
+      // Config labels first: the controller labels always win (io.aircode.* keys are rejected by validation).
+      labels: { ...(c.labels || {}), ...labels(rt.runId, s.serviceId, 'target') },
       network: { name: svcNet.name, ip: svcNet.targetIp, aliases: [s.topo.targetAlias || 'target'] },
+      // DNS stub (§S5): the Target resolves names through its own proxy's svc IP.
+      ...(dnsStubEnabled() && svcNet.proxyIp ? { dns: [svcNet.proxyIp] } : {}),
       resources: {
         ...(res.cpus ? { nanoCpus: Math.round(res.cpus * 1e9) } : {}),
         ...(res.memory ? { memory: res.memory } : {}),
@@ -455,8 +540,21 @@ export function createRunController(ctx) {
     s.targetId = id;
     if (s.cfg.files?.length) await docker().putFiles(id, toTarFiles(s.cfg.files));
     await docker().start(id);
+    markImageUsed(s.imageId);
     await setServiceStatus(rt, s.serviceId, 'starting', null, { 'docker.targetId': id });
     return id;
+  }
+
+  /** Image GC input (§S5, §S10): best effort, never blocks or fails a start. */
+  function markImageUsed(imageId) {
+    if (!imageId) return;
+    const target = typeof ctx.images?.markUsed === 'function' ? ctx.images : ctx.imageGc;
+    if (typeof target?.markUsed !== 'function') return;
+    try {
+      Promise.resolve(target.markUsed(imageId)).catch((err) => log.warn?.({ imageId, err: err?.message }, 'markUsed failed'));
+    } catch (err) {
+      log.warn?.({ imageId, err: err?.message }, 'markUsed failed');
+    }
   }
 
   // ── Health ──────────────────────────────────────────────────────────────────
@@ -781,6 +879,11 @@ export function createRunController(ctx) {
     const targets = all.filter((c) => c.role === 'target');
     const proxies = all.filter((c) => c.role === 'proxy' || c.role === 'driver');
     const others = all.filter((c) => !targets.includes(c) && !proxies.includes(c));
+    // Spool volumes of the proxies this run created (plus any labelled ones docker reports).
+    const volumes = mergeVolumes(
+      proxies.filter((p) => p.serviceId).map((p) => spoolVolumeName(runId, p.serviceId)),
+      found.volumes,
+    );
     const cfgById = new Map((config.services || []).map((s) => [s.id, s]));
 
     // 1. Targets in reverse dependsOn order.
@@ -822,11 +925,12 @@ export function createRunController(ctx) {
     if (keep) {
       for (const c of all) leftovers.push({ kind: 'container', id: c.id, name: c.name });
       for (const n of networks.values()) leftovers.push({ kind: 'network', id: n.id ?? n.name, name: n.name });
+      for (const v of volumes) leftovers.push({ kind: 'volume', id: v.name, name: v.name });
       return { leftovers };
     }
 
-    // 4. Remove containers, then networks.
-    const r = await removeResources({ containers: [...proxies, ...targets, ...others], networks: [...networks.values()] });
+    // 4. Remove containers, then networks, then spool volumes.
+    const r = await removeResources({ containers: [...proxies, ...targets, ...others], networks: [...networks.values()], volumes });
     for (const f of r.failed) leftovers.push({ kind: f.kind, id: f.id, name: f.name });
     rt.resources.containers.clear();
     rt.resources.networks.clear();
@@ -862,6 +966,7 @@ export function createRunController(ctx) {
         leftovers: [
           ...found.containers.map((c) => ({ kind: 'container', id: c.id, name: c.name })),
           ...found.networks.map((n) => ({ kind: 'network', id: n.id, name: n.name })),
+          ...(found.volumes || []).map((v) => ({ kind: 'volume', id: v.name, name: v.name })),
         ],
       });
     }
@@ -1337,7 +1442,8 @@ export function createRunController(ctx) {
     const run = await getRunDoc(runId);
     if (!TERMINAL.has(run.status)) throw new HttpError(409, 'run-active', `Run ${runId} is ${run.status}; stop it first`);
     const res = await listResources(`${RUN_LABEL}=${runId}`);
-    if (res.containers.length || res.networks.length) await removeResources(res);
+    res.volumes = mergeVolumes(res.volumes, spoolVolumesOf(runId, run.config));
+    await removeResources(res);
     await store().runs.delete(runId);
     const rt = active.get(runId);
     if (rt) stopAudit(rt);
@@ -1402,6 +1508,7 @@ export function createRunController(ctx) {
       const run = await store().runs.get(runId);
       if (run && !TERMINAL.has(run.status)) throw new HttpError(409, 'run-active', `Run ${runId} is ${run.status}; stop it first`);
       const res = await listResources(`${RUN_LABEL}=${runId}`);
+      res.volumes = mergeVolumes(res.volumes, run ? spoolVolumesOf(runId, run.config) : []);
       const r = await removeResources(res);
       if (run) {
         await updateRun(runId, {
@@ -1412,7 +1519,7 @@ export function createRunController(ctx) {
       return { runIds: [runId], ...r };
     }
     const groups = groupByRun(await listResources(RUN_LABEL));
-    const total = { runIds: [], removed: { containers: 0, networks: 0 }, failed: [] };
+    const total = { runIds: [], removed: { containers: 0, networks: 0, volumes: 0 }, failed: [] };
     for (const g of groups.values()) {
       const run = await store().runs.get(g.runId);
       if (run && !TERMINAL.has(run.status)) continue; // never touch active runs
@@ -1420,6 +1527,7 @@ export function createRunController(ctx) {
       total.runIds.push(g.runId);
       total.removed.containers += r.removed.containers;
       total.removed.networks += r.removed.networks;
+      total.removed.volumes += r.removed.volumes;
       total.failed.push(...r.failed);
       if (run) {
         await updateRun(g.runId, {

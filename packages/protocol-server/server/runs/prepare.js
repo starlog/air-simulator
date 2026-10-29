@@ -33,6 +33,96 @@ export function compatRules(config) {
   }));
 }
 
+const DOCKER_HUB = 'docker.io';
+
+/**
+ * Registry host of an image reference ('docker.io' when the first path component is not a host).
+ * @param {string} ref
+ * @returns {string}
+ */
+export function registryOf(ref) {
+  const s = String(ref ?? '');
+  const slash = s.indexOf('/');
+  if (slash < 0) return DOCKER_HUB;
+  const first = s.slice(0, slash);
+  if (first === 'localhost' || first.includes('.') || first.includes(':')) return first.toLowerCase();
+  return DOCKER_HUB;
+}
+
+/** Fully qualified form of a Docker Hub reference ('postgres:16' -> 'docker.io/library/postgres:16'). */
+function qualifiedRef(ref) {
+  const s = String(ref ?? '');
+  if (registryOf(s) !== DOCKER_HUB || s.startsWith(`${DOCKER_HUB}/`)) return s;
+  return s.includes('/') ? `${DOCKER_HUB}/${s}` : `${DOCKER_HUB}/library/${s}`;
+}
+
+/** Whether `ref` lies under the registry prefix (prefix boundary = end, '/', ':' or '@'). */
+function underPrefix(ref, prefix) {
+  if (!prefix || !ref.startsWith(prefix)) return false;
+  if (ref.length === prefix.length || /[/:@]$/.test(prefix)) return true;
+  return '/:@'.includes(ref[prefix.length]);
+}
+
+const normHost = (k) => String(k ?? '').trim().replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+
+/**
+ * Registry credentials for a ref from SIM_REGISTRY_AUTH (`{ "<registry>": { username, password } }`; keys may carry a
+ * scheme or path, Docker Hub also matches 'index.docker.io').
+ * @returns {{ username: string, password: string, serveraddress: string }|undefined}
+ */
+export function registryAuthFor(ref, registryAuth) {
+  if (!registryAuth || typeof registryAuth !== 'object') return undefined;
+  const registry = registryOf(ref);
+  const aliases = registry === DOCKER_HUB ? [DOCKER_HUB, 'index.docker.io', 'registry-1.docker.io'] : [registry];
+  for (const [key, cred] of Object.entries(registryAuth)) {
+    if (!cred || typeof cred !== 'object') continue;
+    if (!aliases.includes(normHost(key))) continue;
+    return {
+      username: cred.username,
+      password: cred.password,
+      serveraddress: registry === DOCKER_HUB ? 'https://index.docker.io/v1/' : registry,
+    };
+  }
+  return undefined;
+}
+
+/**
+ * Pull decision for a missing service image (§S5): pull only with `pullPolicy: ifNotPresent` and a ref under one of
+ * the SIM_ALLOWED_REGISTRIES prefixes.
+ * @param {string} ref image reference.
+ * @param {string} [pullPolicy] 'never' (default) | 'ifNotPresent'.
+ * @param {{ allowedRegistries?: string[]|string, registryAuth?: object }} [serverConfig]
+ * @returns {{ pull: boolean, reason: 'policy-never'|'registry-not-allowed'|'allowed', registry: string,
+ *   auth?: object }}
+ */
+export function pullDecision(ref, pullPolicy, serverConfig = {}) {
+  const registry = registryOf(ref);
+  if (pullPolicy !== 'ifNotPresent') return { pull: false, reason: 'policy-never', registry };
+  const raw = serverConfig?.allowedRegistries;
+  const prefixes = (Array.isArray(raw) ? raw : String(raw ?? '').split(','))
+    .map((p) => String(p).trim())
+    .filter(Boolean);
+  const candidates = [...new Set([String(ref), qualifiedRef(ref)])];
+  const allowed = prefixes.some((p) => candidates.some((c) => underPrefix(c, p)));
+  if (!allowed) return { pull: false, reason: 'registry-not-allowed', registry };
+  const auth = registryAuthFor(ref, serverConfig?.registryAuth);
+  return { pull: true, reason: 'allowed', registry, ...(auth ? { auth } : {}) };
+}
+
+/**
+ * Plan `system.dnsStub.names` of one service (§P5, §S5): every serviceId of the run -> the proxy svc IP of the
+ * calling service (its sim IP for virtual services, which have no svc network).
+ * @param {object} topology planTopology() result.
+ * @param {string} serviceId calling service.
+ * @returns {Record<string, string>}
+ */
+export function dnsStubNames(topology, serviceId) {
+  const self = topology?.services?.find((t) => t.serviceId === serviceId);
+  const ip = self?.networks?.svc?.proxyIp ?? self?.networks?.sim?.ip;
+  if (!ip) return {};
+  return Object.fromEntries((topology.services || []).map((t) => [t.serviceId, ip]));
+}
+
 function withService(err, serviceId, extra = {}) {
   if (err instanceof HttpError) {
     return new HttpError(err.status, err.code, `service ${serviceId}: ${err.message}`, { ...(err.details || {}), serviceId, ...extra });
@@ -101,6 +191,8 @@ export async function buildDeclaration(catalog, protocolId, declared, warn) {
  * @param {{ runId?: string, dryRun?: boolean, usedSubnets?: string[] }} [opts]
  * @returns {Promise<{ runId: string, dryRun: boolean, topology: object, protocols: object[],
  *   proxyImage: { ref: string, id: string|null }, services: object[], warnings: object[] }>}
+ *   A missing service image is pulled (docker.pull) when its pullPolicy is ifNotPresent and the ref is under
+ *   ctx.config.allowedRegistries; the image record then carries `pulled: true`.
  * @throws {HttpError} images-missing, metadata-*, supported-version-*, topology-invalid, protocol/version-not-found,
  *   config-invalid (422, invalid simulation.triggers).
  */
@@ -113,14 +205,40 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
   // 1. Target snapshots.
   const targets = await resolveTargets(catalog, config);
 
-  // 2. Images (collect every missing ref before failing).
+  // 2. Images (collect every missing ref before failing). A missing image is pulled first when the service has
+  //    pullPolicy ifNotPresent and the ref is under SIM_ALLOWED_REGISTRIES (§S5); one pull per ref.
   const inspects = new Map();
+  const pulled = new Set();
   const missing = [];
+  const pulls = new Map(); // ref -> Promise<{ inspect, error? }>
+  const pullImage = (ref, decision) => {
+    if (!pulls.has(ref)) {
+      pulls.set(ref, (async () => {
+        try {
+          await docker.pull(ref, decision.auth ? { auth: decision.auth } : {});
+          return { inspect: await docker.imageInspect(ref) };
+        } catch (err) {
+          return { inspect: null, error: err?.message || String(err) };
+        }
+      })());
+    }
+    return pulls.get(ref);
+  };
   for (const svc of services) {
     if (svc.virtual) continue;
-    const inspect = await docker.imageInspect(svc.image);
-    if (!inspect) missing.push({ ref: svc.image, serviceId: svc.id });
-    else inspects.set(svc.id, inspect);
+    let inspect = await docker.imageInspect(svc.image);
+    if (!inspect) {
+      const decision = pullDecision(svc.image, svc.pullPolicy, ctx.config);
+      if (decision.pull && typeof docker.pull === 'function') {
+        const r = await pullImage(svc.image, decision);
+        inspect = r.inspect;
+        if (inspect) pulled.add(svc.id);
+        else missing.push({ ref: svc.image, serviceId: svc.id, pullError: r.error || 'image not present after pull' });
+      } else {
+        missing.push({ ref: svc.image, serviceId: svc.id, ...(decision.reason === 'registry-not-allowed' ? { pull: 'registry-not-allowed' } : {}) });
+      }
+    }
+    if (inspect) inspects.set(svc.id, inspect);
   }
   const proxyRef = ctx.config?.proxyImage;
   let proxyInspect = null;
@@ -224,6 +342,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
           ...(serve.basePath !== undefined && { basePath: serve.basePath }),
           ...(serve.targetBasePath !== undefined && { targetBasePath: serve.targetBasePath }),
           targetSpecified,
+          ...(serve.scope !== undefined && { scope: serve.scope }),
           ...(declared && { declared }),
         });
         serveRecords.push({
@@ -285,7 +404,10 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
       systemPaths: p.systemPaths,
       topology: { ingress: topo.ingress, egress: topo.egress, peers: topo.peers, ctlGateway: topo.ctlGateway },
       serves: p.compilerServes,
+      tcpServes: svc.serves || [],
     });
+    // DNS stub (§S5, server config dnsStub): names resolved by the proxy of this service.
+    if (ctx.config?.dnsStub === true) plan.system = { ...(plan.system || {}), dnsStub: { names: dnsStubNames(topology, svc.id) } };
     for (const w of plan.warnings || []) warnings.push({ serviceId: svc.id, ...w });
     out.push({
       serviceId: svc.id,
@@ -298,6 +420,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
             platform: p.inspect ? `${p.inspect.Os}/${p.inspect.Architecture}` : null,
             labels: p.inspect?.Config?.Labels || {},
             healthcheck: imageHasHealthcheck(p.inspect),
+            ...(pulled.has(svc.id) && { pulled: true }),
           },
       metadata: p.metadata,
       serves: p.serveRecords,

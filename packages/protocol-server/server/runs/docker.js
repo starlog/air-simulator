@@ -112,6 +112,41 @@ export function parseLoadOutput(output) {
   return { imageIds, refs, output };
 }
 
+/**
+ * Converts the adapter mount specs to Engine API HostConfig.Mounts entries.
+ * @param {Array<{ type?: 'volume'|'bind'|'tmpfs', source?: string, target: string, readOnly?: boolean,
+ *   labels?: Record<string, string> }>} [mounts] `labels` are applied when docker creates the named volume.
+ * @returns {object[]|undefined}
+ */
+export function toEngineMounts(mounts) {
+  if (!Array.isArray(mounts) || !mounts.length) return undefined;
+  return mounts.map((m) => {
+    const type = m.type || 'volume';
+    return {
+      Type: type,
+      ...(m.source !== undefined ? { Source: m.source } : {}),
+      Target: m.target,
+      ReadOnly: !!m.readOnly,
+      ...(type === 'volume' && m.labels ? { VolumeOptions: { Labels: { ...m.labels } } } : {}),
+    };
+  });
+}
+
+/**
+ * Builds the dockerode pull auth config from `{ username, password }` (plus the registry host).
+ * @param {{ username?: string, password?: string, serveraddress?: string, registry?: string }} [auth]
+ * @returns {object|undefined}
+ */
+export function toAuthConfig(auth) {
+  if (!auth || typeof auth !== 'object') return undefined;
+  const serveraddress = auth.serveraddress || auth.registry;
+  return {
+    ...(auth.username !== undefined ? { username: auth.username } : {}),
+    ...(auth.password !== undefined ? { password: auth.password } : {}),
+    ...(serveraddress ? { serveraddress } : {}),
+  };
+}
+
 /** Maps an engine / dockerode error to the HttpError the adapter throws ('docker-error', 502). */
 function toHttpError(err) {
   if (err instanceof HttpError) return err;
@@ -293,17 +328,55 @@ export function createDocker(options = {}) {
     }),
 
     listByLabel: (label) => call(async () => {
-      const [containers, networks] = await Promise.all([
+      const [containers, networks, volumes] = await Promise.all([
         docker.listContainers({ all: true, filters: toLabelFilter(label) }),
         docker.listNetworks({ filters: toLabelFilter(label) }),
+        // Volumes are best effort: an engine that cannot list them must not break the listing.
+        docker.listVolumes({ filters: toLabelFilter(label) }).then((r) => r?.Volumes || [], () => []),
       ]);
-      return { containers, networks };
+      return { containers, networks, volumes };
+    }),
+
+    /**
+     * Pulls an image from a registry (only called for refs under SIM_ALLOWED_REGISTRIES, §S5).
+     * @param {string} ref image reference.
+     * @param {{ auth?: { username: string, password: string, serveraddress?: string } }} [options]
+     * @returns {Promise<{ ref: string, imageId: string|null }>}
+     */
+    pull: (ref, { auth } = {}) => call(async () => {
+      const authconfig = toAuthConfig(auth);
+      const stream = await docker.pull(ref, authconfig ? { authconfig } : {});
+      await new Promise((resolve, reject) => {
+        docker.modem.followProgress(stream, (err, output) => {
+          if (err) return reject(err);
+          const bad = (output || []).find((o) => o?.error || o?.errorDetail);
+          if (bad) return reject(new HttpError(502, 'image-pull-failed', `docker pull ${ref} failed: ${bad.errorDetail?.message || bad.error}`));
+          return resolve(output);
+        });
+      });
+      const inspect = await docker.getImage(ref).inspect().catch(() => null);
+      return { ref, imageId: inspect?.Id ?? null };
+    }),
+
+    /**
+     * Removes a named volume. Missing volumes are ignored.
+     * @param {string} name
+     * @returns {Promise<boolean>} false when the volume did not exist.
+     */
+    removeVolume: (name) => call(async () => {
+      try {
+        await docker.getVolume(name).remove();
+        return true;
+      } catch (err) {
+        if (err?.statusCode === 404) return false;
+        throw err;
+      }
     }),
 
     createContainer: (spec) => call(async () => {
       const {
         name, image, env, cmd, entrypoint, workingDir, labels, network, publish, resources, restart,
-        securityOpt, capDrop, capAdd, readonlyRootfs, tmpfs, user, dns,
+        securityOpt, capDrop, capAdd, readonlyRootfs, tmpfs, user, dns, binds, mounts,
       } = spec;
       const exposed = {};
       const bindings = {};
@@ -336,6 +409,8 @@ export function createDocker(options = {}) {
           ReadonlyRootfs: !!readonlyRootfs,
           Tmpfs: tmpfs,
           Dns: dns,
+          Binds: Array.isArray(binds) && binds.length ? binds : undefined,
+          Mounts: toEngineMounts(mounts),
         },
       };
       if (network?.name) {
