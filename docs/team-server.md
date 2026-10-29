@@ -178,3 +178,28 @@ server {
     }
 }
 ```
+
+## 7. M3 운영 설정
+
+모두 서버 환경 변수입니다. 값 형식이 잘못되면 서버가 시작되지 않으며, 비밀 값은 오류 메시지에 노출되지 않습니다.
+
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `SIM_SECRET_KEY` | 프로세스마다 무작위 | Run 의 비밀 값(`secretEnv` 등)을 암호화하는 32바이트 키(64자리 hex, `openssl rand -hex 32`). 미설정이면 경고가 남고 재시작 후 암호화된 값을 복호화할 수 없습니다. 팀 서버에서는 반드시 고정합니다. |
+| `SIM_ARCHIVE_DIR` | `<cwd>/.airsim/archives` | Run 아카이브 저장 위치 |
+| `SIM_ARCHIVE_DAYS` | `90` | 아카이브 보관 일수 |
+| `SIM_ARCHIVE_QUOTA` | 500 GiB | 아카이브 용량 한도 (바이트) |
+| `SIM_IMAGE_GC_DAYS` | `14` | 푸시된 이미지가 이 일수 동안 쓰이지 않고 활성/보관 Run 이나 베이스라인에서 참조되지 않으면 삭제 (0 이하이면 기본값 14 사용) |
+| `SIM_IMAGE_STORAGE_QUOTA` | 200 GiB | 푸시 이미지 저장 한도 (바이트). 초과 시 오래된 미사용 이미지를 지우고, 그래도 넘으면 `413 storage-quota-exceeded` |
+| `SIM_MEMORY_HEADROOM` | `0.8` | 호스트 메모리 중 Run 예약에 쓸 수 있는 비율. 초과 시 `429 capacity-exceeded`, 현황은 `GET /api/sim/admin/capacity` |
+| `SIM_SERVICE_MAX_RUNS` | `4` | 서비스 토큰당 동시 Run 수 |
+| `SIM_DNS_STUB` | `false` | `true` 이면 프록시가 DNS 를 응답: 서비스 이름만 해석하고 외부 이름은 차단 후 기록 |
+| `SIM_DESIGNER_POLL_MS` | `10000` | 실행 중인 Run 이 쓰는 프로토콜의 새 릴리스 확인 주기 (`target-update` 알림) |
+| `SIM_ALLOWED_REGISTRIES` | (없음) | 쉼표로 구분한 이미지 접두사. 서비스에 `pullPolicy: ifNotPresent` 가 있고 이미지가 없을 때 이 접두사 아래의 이미지만 pull |
+| `SIM_REGISTRY_AUTH` | `{}` | pull 용 자격 증명 JSON. 예: `{"registry.example.com":{"username":"u","password":"p"}}` |
+| `SIM_PROXY_SPOOL` | `true` | ingest 에 닿지 못할 때 프록시가 이벤트를 디스크에 보관했다가 재전송 (`false` 로 끔) |
+| `SIM_PROXY_SPOOL_MAX_BYTES` | 프록시 기본값 | 프록시 스풀 최대 크기 |
+| `SIM_EXPOSE_GATEWAY_PORT` / `SIM_EXPOSE_DOMAIN` | (비활성) | 6장의 expose 게이트웨이 |
+
+이미지 GC 와 저장 한도는 `AUTH_MODE=google` 에서만 동작하고 로컬 모드에서는 꺼져 있습니다. 레지스트리 pull 자격 증명은 서버 환경에만 두고 설정 파일에 넣지 않습니다.
+아카이브는 Run 이 정지/실패할 때 만들어지고(`run.archive: false` 이면 생략), `airsim archive ls|get|import` 또는 아카이브 페이지로 내려받거나 복원합니다. 복원된 Run 은 읽기 전용입니다.

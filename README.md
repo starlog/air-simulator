@@ -71,7 +71,45 @@ The proxy dispatches each request by protocol (`selectProtocol`):
   (with `triggers`: `onConnect`, `interval`, `after`), rejects the handshake of removed channels (404), and records
   `ws-connection` (open/closed) and `ws-message` events.
 
-Details and limits: [docs/m1-acceptance.md](docs/m1-acceptance.md), [docs/m2-acceptance.md](docs/m2-acceptance.md).
+Details and limits: [docs/m1-acceptance.md](docs/m1-acceptance.md), [docs/m2-acceptance.md](docs/m2-acceptance.md), [docs/m3-acceptance.md](docs/m3-acceptance.md).
+
+## CLI commands (M3)
+
+| Command | Description |
+| --- | --- |
+| `airsim swap <runId> <svc> --image <ref>` / `--virtual` | Swap one service's Target image (or switch it to the virtual stub) while the run is live; progress is shown until `done`, `failed` or `rolled-back` |
+| `airsim assert <runId> [--service id] [--max-simulate-ratio n] [--max-violations n] [--conformance pass]` | CI gate over `GET /api/sim/runs/:runId/assert`; exit 0 when all thresholds hold, 8 when the assertion fails, 2 on bad arguments |
+| `airsim scenario run <runId> <file> [--service svc] [--json]` | Run a YAML scenario (`steps`) against a run and print per-step results; exit 8 when a step fails |
+| `airsim archive ls [--all]` / `get <runId> [-o file]` / `import <runId>` | List, download and restore run archives (imported runs are read-only) |
+
+## New config keys (M3)
+
+Per-service `simulation` and `serves[]` settings (see `packages/shared/src/config-schema.js`):
+
+- `simulation.changedPolicy`: `simulate` (default) | `bypass` | `adapt` (adapt changed operations towards the S shape).
+- `simulation.stateful`: `true` keeps state across simulated calls (used with scenarios that capture values).
+- `serves[].capture.payload`: raw TCP payload capture; produces the `tcp-payload-unmasked` warning because JSON-path masking cannot apply.
+- `run.archive`: set `false` to skip archiving the run on stop.
+- `pullPolicy: ifNotPresent` on a service pulls a missing image when its registry is allowed (`SIM_ALLOWED_REGISTRIES`).
+
+## New environment keys (M3)
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SIM_ALLOWED_REGISTRIES` | (none) | Comma separated image prefixes the server may pull from |
+| `SIM_REGISTRY_AUTH` | `{}` | JSON `{ "<registry>": { "username", "password" } }` for pulls |
+| `SIM_DNS_STUB` | `false` | Proxies answer DNS; external names are blocked and recorded |
+| `SIM_DESIGNER_POLL_MS` | `10000` | Designer new-version watch interval |
+| `SIM_MEMORY_HEADROOM` | `0.8` | Fraction of host memory that runs may reserve (429 `capacity-exceeded`) |
+| `SIM_SERVICE_MAX_RUNS` | `4` | Concurrent runs per service token |
+| `SIM_IMAGE_GC_DAYS` | `14` | Unused pushed images older than this are removed |
+| `SIM_IMAGE_STORAGE_QUOTA` | 200 GiB | Pushed image storage limit (413 `storage-quota-exceeded`) |
+| `SIM_SECRET_KEY` | random per process | 32 byte hex key encrypting run secrets |
+| `SIM_ARCHIVE_DIR` / `SIM_ARCHIVE_DAYS` / `SIM_ARCHIVE_QUOTA` | `.airsim/archives` / 90 / 500 GiB | Run archive location, retention and quota |
+| `SIM_EXPOSE_GATEWAY_PORT` / `SIM_EXPOSE_DOMAIN` | (disabled) | Authenticated wildcard expose gateway |
+| `SIM_PROXY_SPOOL` / `SIM_PROXY_SPOOL_MAX_BYTES` | `true` / proxy default | Proxy disk spool while the ingest is unreachable |
+
+Details: [docs/team-server.md](docs/team-server.md). Acceptance map: [docs/m3-acceptance.md](docs/m3-acceptance.md).
 
 ## GUI render tests
 
