@@ -68,6 +68,7 @@ export const messages = {
     'logs.field.phase': '단계',
     'logs.field.conformance': '적합성 Run',
     'logs.trace.filter': '이 traceId로 필터',
+    'logs.trace.open': '트레이스',
     'logs.tcp.bytesIn': '수신 바이트',
     'logs.tcp.bytesOut': '송신 바이트',
     'logs.tcp.duration': '지속 시간',
@@ -202,6 +203,7 @@ export const messages = {
     'logs.field.phase': 'Phase',
     'logs.field.conformance': 'Conformance run',
     'logs.trace.filter': 'Filter by this traceId',
+    'logs.trace.open': 'Trace',
     'logs.tcp.bytesIn': 'Bytes in',
     'logs.tcp.bytesOut': 'Bytes out',
     'logs.tcp.duration': 'Duration',
@@ -304,6 +306,13 @@ function readHashQuery() {
     if (v) out[k] = v;
   }
   return out;
+}
+
+/** Event id of a `?event=<id>` hash query (links from the trace page); opens the drawer. */
+function readHashEvent() {
+  const raw = window.location.hash.replace(/^#/, '');
+  const i = raw.indexOf('?');
+  return (i >= 0 && new URLSearchParams(raw.slice(i + 1)).get('event')) || null;
 }
 
 function writeHashQuery(runId, state) {
@@ -481,7 +490,7 @@ export default function LogsPage({ runId }) {
   const [error, setError] = useState(null);
   const [live, setLive] = useState(true);
   const [buffered, setBuffered] = useState([]);
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(readHashEvent);
   const [searchText, setSearchText] = useState(filters.q || '');
   const [searchInfo, setSearchInfo] = useState(null); // { q, from, to, truncated }
   const [searchError, setSearchError] = useState(null);
@@ -1333,7 +1342,12 @@ function OverviewPane({ e, onFilterTrace, onOpenEvent }) {
           <span className="mono">{txt(e.traceId)}</span>{' '}
           <button type="button" className="btn btn-sm" onClick={() => onFilterTrace(e.traceId)}>
             {t('logs.trace.filter')}
-          </button>
+          </button>{' '}
+          {e.runId && (
+            <a className="btn btn-sm" data-testid="logs-trace-link" href={`#/runs/${encodeURIComponent(e.runId)}/traces/${encodeURIComponent(e.traceId)}`}>
+              {t('logs.trace.open')}
+            </a>
+          )}
         </div>
       )}
     </div>

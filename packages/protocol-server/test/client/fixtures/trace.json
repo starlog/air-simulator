@@ -1,0 +1,153 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T14:33:42.581Z",
+    "runId": "r-20261029-trace",
+    "full": "trace-full",
+    "missing": "trace-missing",
+    "unknown": "nope"
+  },
+  "responses": {
+    "GET /api/sim/runs/r-20261029-trace/traces/trace-full": {
+      "status": 200,
+      "body": {
+        "traceId": "trace-full",
+        "spans": [
+          {
+            "eventId": "01a18814-bb98-71c8-81e3-dc74f99dab53",
+            "serviceId": "web-a",
+            "direction": "ingress",
+            "peer": {
+              "from": "host",
+              "to": "web-a"
+            },
+            "operationKey": "GET /page",
+            "decision": "passthrough",
+            "status": 200,
+            "ts": "2026-10-29T10:00:00.000Z",
+            "endTs": "2026-10-29T10:00:00.100Z",
+            "durationMs": 100,
+            "depth": 0,
+            "parentEventId": null
+          },
+          {
+            "eventId": "01a18814-bb98-71ca-93ee-abc7ada63f76",
+            "serviceId": "web-a",
+            "direction": "egress",
+            "peer": {
+              "from": "web-a",
+              "to": "web-b"
+            },
+            "operationKey": "GET /render",
+            "decision": "passthrough",
+            "status": 200,
+            "ts": "2026-10-29T10:00:00.010Z",
+            "endTs": "2026-10-29T10:00:00.090Z",
+            "durationMs": 80,
+            "depth": 1,
+            "parentEventId": "01a18814-bb98-71c8-81e3-dc74f99dab53"
+          },
+          {
+            "eventId": "01a18814-bb99-73c3-8436-dcf91b04b2e2",
+            "serviceId": "web-b",
+            "direction": "ingress",
+            "peer": {
+              "from": "web-a",
+              "to": "web-b"
+            },
+            "operationKey": "GET /render",
+            "decision": "passthrough",
+            "status": 200,
+            "ts": "2026-10-29T10:00:00.020Z",
+            "endTs": "2026-10-29T10:00:00.080Z",
+            "durationMs": 60,
+            "depth": 1,
+            "parentEventId": "01a18814-bb98-71ca-93ee-abc7ada63f76"
+          },
+          {
+            "eventId": "01a18814-bb99-73c5-997d-2b34eb2f905f",
+            "serviceId": "web-b",
+            "direction": "egress",
+            "peer": {
+              "from": "web-b",
+              "to": "store-api"
+            },
+            "operationKey": "GET /items",
+            "decision": "passthrough",
+            "status": 200,
+            "ts": "2026-10-29T10:00:00.030Z",
+            "endTs": "2026-10-29T10:00:00.070Z",
+            "durationMs": 40,
+            "depth": 2,
+            "parentEventId": "01a18814-bb99-73c3-8436-dcf91b04b2e2"
+          },
+          {
+            "eventId": "01a18814-bb99-73c7-879d-d77e44449bb5",
+            "serviceId": "store-api",
+            "direction": "ingress",
+            "peer": {
+              "from": "web-b",
+              "to": "store-api"
+            },
+            "operationKey": "GET /items",
+            "decision": "simulate",
+            "status": 201,
+            "ts": "2026-10-29T10:00:00.035Z",
+            "endTs": "2026-10-29T10:00:00.055Z",
+            "durationMs": 20,
+            "depth": 2,
+            "parentEventId": "01a18814-bb99-73c5-997d-2b34eb2f905f"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/runs/r-20261029-trace/traces/trace-missing": {
+      "status": 200,
+      "body": {
+        "traceId": "trace-missing",
+        "spans": [
+          {
+            "eventId": "01a18814-bb99-73c9-a2ea-5cf6c0f6a0d9",
+            "serviceId": "web-a",
+            "direction": "ingress",
+            "peer": {
+              "from": "host",
+              "to": "web-a"
+            },
+            "operationKey": "GET /page",
+            "decision": "passthrough",
+            "status": 200,
+            "ts": "2026-10-29T10:00:01.000Z",
+            "endTs": "2026-10-29T10:00:01.100Z",
+            "durationMs": 100,
+            "depth": 0,
+            "parentEventId": null
+          },
+          {
+            "eventId": "01a18814-bb99-73cb-8fe0-8b7a722a678e",
+            "serviceId": "web-b",
+            "direction": "ingress",
+            "peer": {
+              "from": "web-a",
+              "to": "web-b"
+            },
+            "operationKey": "GET /render",
+            "decision": "error",
+            "status": 502,
+            "ts": "2026-10-29T10:00:01.020Z",
+            "endTs": "2026-10-29T10:00:01.080Z",
+            "durationMs": 60,
+            "depth": 1,
+            "parentEventId": "01a18814-bb99-73c9-a2ea-5cf6c0f6a0d9"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/runs/r-20261029-trace/traces/nope": {
+      "status": 404,
+      "body": {
+        "error": "trace not found: nope",
+        "code": "not_found"
+      }
+    }
+  }
+}
