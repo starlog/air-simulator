@@ -48,6 +48,10 @@ export function createEventsRouter(ctx) {
     }
     const extra = format === 'har' && !req.query.kind ? () => ({ kind: { $in: query.harKinds } }) : null;
     const events = query.iterateEvents(runId, params, EXPORT_MAX_EVENTS, extra);
+    // NDJSON: `fullBodies=true` adds `fullBody: { request|response: base64 }` (§S1). HAR always uses the
+    // full stored body text when one exists.
+    const fullBodies = format === 'har' || String(req.query.fullBodies) === 'true';
+    const attach = fullBodies && typeof query.withFullBodies === 'function' ? query.withFullBodies : null;
 
     let out = res;
     let gzip = null;
@@ -74,8 +78,9 @@ export function createEventsRouter(ctx) {
         await write('{"log":{"version":"1.2","creator":{"name":"air-simulator","version":"1"},"entries":[');
       }
       let first = true;
-      for await (const e of events) {
+      for await (const raw of events) {
         if (closed) break;
+        const e = attach ? await attach(raw) : raw;
         if (format === 'ndjson') await write(`${JSON.stringify(e)}\n`);
         else {
           await write(`${first ? '' : ','}${JSON.stringify(toHarEntry(e))}`);

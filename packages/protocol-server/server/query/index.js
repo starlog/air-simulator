@@ -1,6 +1,7 @@
 // Read-side queries over events and metrics for the GUI, CLI and API.
 import { percentileFromBuckets } from '@airsim/shared/events';
 import { HttpError } from '../errors.js';
+import { createBodies } from '../bodies/index.js';
 
 export const MAX_LIST_LIMIT = 500;
 export const SEARCH_MAX_RANGE_MS = 3600 * 1000;
@@ -76,7 +77,32 @@ function bodyText(body) {
   return typeof body === 'string' ? body : JSON.stringify(body);
 }
 
-/** Converts a traffic event into a HAR 1.2 entry (masked values stay masked). */
+/** Full-body parts exported with `fullBodies=true` (§S1). */
+const FULL_BODY_PARTS = ['request', 'response'];
+
+function isTextualMime(mime) {
+  const m = String(mime || '').toLowerCase();
+  return !m || m.startsWith('text/') || /json|xml|javascript|ecmascript|x-www-form-urlencoded|graphql|yaml|csv/.test(m);
+}
+
+/**
+ * Full stored body of a part for HAR (§S1): `{ text, encoding?, size }` from `e.fullBody[part]` (base64), or
+ * null when the event has none. Textual content types are decoded as UTF-8, others stay base64.
+ */
+function harFullBody(e, part, mime) {
+  const b64 = e.fullBody?.[part];
+  if (typeof b64 !== 'string') return null;
+  const buf = Buffer.from(b64, 'base64');
+  if (isTextualMime(mime)) return { text: buf.toString('utf8'), size: buf.length };
+  return { text: b64, encoding: 'base64', size: buf.length };
+}
+
+/** True when the event references a stored full body of `part`. */
+export function hasStoredBody(e, part) {
+  return !!e?.[part]?.bodyRef?.fileId;
+}
+
+/** Converts a traffic event into a HAR 1.2 entry (masked values stay masked; full bodies when attached). */
 export function toHarEntry(e) {
   const req = e.request || {};
   const res = e.response || {};
@@ -95,8 +121,10 @@ export function toHarEntry(e) {
   const url = `http://${host}${req.path || '/'}${qs ? `?${qs}` : ''}`;
   const reqMime = headerValue(req.headers, 'content-type') || 'application/json';
   const resMime = headerValue(res.headers, 'content-type') || 'application/json';
-  const reqText = bodyText(req.body);
-  const resText = bodyText(res.body);
+  const reqFull = harFullBody(e, 'request', reqMime);
+  const resFull = harFullBody(e, 'response', resMime);
+  const reqText = reqFull ? reqFull.text : bodyText(req.body);
+  const resText = resFull ? resFull.text : bodyText(res.body);
   const total = Number(e.timing?.totalMs);
   const upstream = Number(e.timing?.upstreamMs);
   const wait = Number.isFinite(upstream) ? upstream : 0;
@@ -109,9 +137,12 @@ export function toHarEntry(e) {
     headers: headerList(req.headers),
     queryString: query,
     headersSize: -1,
-    bodySize: Number.isFinite(req.bodySize) ? req.bodySize : reqText.length,
+    bodySize: reqFull ? reqFull.size : Number.isFinite(req.bodySize) ? req.bodySize : reqText.length,
   };
-  if (reqText) request.postData = { mimeType: reqMime, text: reqText };
+  if (reqText) {
+    request.postData = { mimeType: reqMime, text: reqText };
+    if (reqFull?.encoding) request.postData._encoding = reqFull.encoding;
+  }
   return {
     startedDateTime: new Date(e.ts).toISOString(),
     time: totalMs,
@@ -123,13 +154,14 @@ export function toHarEntry(e) {
       cookies: [],
       headers: headerList(res.headers),
       content: {
-        size: Number.isFinite(res.bodySize) ? res.bodySize : resText.length,
+        size: resFull ? resFull.size : Number.isFinite(res.bodySize) ? res.bodySize : resText.length,
         mimeType: resMime,
         text: resText,
+        ...(resFull?.encoding ? { encoding: resFull.encoding } : {}),
       },
       redirectURL: '',
       headersSize: -1,
-      bodySize: Number.isFinite(res.bodySize) ? res.bodySize : resText.length,
+      bodySize: resFull ? resFull.size : Number.isFinite(res.bodySize) ? res.bodySize : resText.length,
     },
     cache: {},
     timings: { send: 0, wait, receive: Math.max(0, totalMs - wait) },
@@ -248,6 +280,28 @@ export function createQuery(ctx) {
     return { items, scanned, truncated };
   }
 
+  let ownBodies = null;
+  const bodies = () => ctx.bodies || (ownBodies ??= createBodies(ctx));
+
+  /**
+   * Returns the event with `fullBody: { request?: base64, response?: base64 }` holding the stored full bodies
+   * (§S1); events without a stored body are returned unchanged. A body that cannot be read is skipped.
+   */
+  async function withFullBodies(e) {
+    if (!e || !FULL_BODY_PARTS.some((p) => hasStoredBody(e, p))) return e;
+    const fullBody = {};
+    for (const part of FULL_BODY_PARTS) {
+      if (!hasStoredBody(e, part)) continue;
+      try {
+        const buf = await bodies().read(e.runId, e._id ?? e.id, part);
+        if (buf) fullBody[part] = buf.toString('base64');
+      } catch (err) {
+        ctx.log?.warn?.({ err: err?.message, eventId: e._id ?? e.id, part }, 'full body read failed');
+      }
+    }
+    return Object.keys(fullBody).length ? { ...e, fullBody } : e;
+  }
+
   async function getEvent(runId, eventId) {
     const e = await store().events.get(eventId);
     return e && (!runId || e.runId === runId) ? e : null;
@@ -357,6 +411,7 @@ export function createQuery(ctx) {
     iterateEvents,
     searchEvents,
     getEvent,
+    withFullBodies,
     metricsSeries,
     coverage,
     toHarEntry,

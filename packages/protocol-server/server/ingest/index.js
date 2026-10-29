@@ -2,6 +2,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HttpError } from '../errors.js';
 import { createMetaVerifier } from '../runs/meta-verify.js';
+import { hasPendingBody } from '../bodies/index.js';
 
 const FINISHED = new Set(['stopped', 'failed']);
 const ACK_TIMEOUT_MS = 10000;
@@ -305,6 +306,16 @@ export function createIngest(ctx) {
       valid.push(e);
     }
     const r = await store.events.insertBatch(valid);
+    // Full bodies (§S1) uploaded before their event: copy the stored refs onto the events. Also re-applied
+    // when a closed event replaced an open one that already carried the ref.
+    const withBodies = valid.filter(hasPendingBody).map((e) => e.id ?? e._id);
+    if (withBodies.length && typeof ctx.bodies?.applyPending === 'function') {
+      try {
+        await ctx.bodies.applyPending(proxy.runId, proxy.serviceId, withBodies);
+      } catch (err) {
+        ctx.log?.warn?.({ err: err?.message, runId: proxy.runId }, 'body ref apply failed');
+      }
+    }
     // Only non-system traffic (health checks, probes etc. are system) counts as Run activity.
     const userTraffic = r.accepted > 0 && valid.some((e) => e.system !== true);
     if (r.accepted) await store.runs.incEventCount?.(proxy.runId, r.accepted);
@@ -375,6 +386,11 @@ export function createIngest(ctx) {
       'proxy.lastHeartbeatAt': now,
       'proxy.queue': num(body.queue),
       'proxy.dropped': num(body.dropped),
+      // Disk spool size (§X9), null when the proxy runs without a spool.
+      'proxy.spool':
+        body.spool && typeof body.spool === 'object'
+          ? { bytes: num(body.spool.bytes), segments: num(body.spool.segments) }
+          : null,
       'proxy.epoch': epoch,
       'proxy.health': health,
       'proxy.planRevision': body.planRevision ?? null,
