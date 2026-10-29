@@ -10,6 +10,14 @@ const DURATION_UNITS = { ms: 1, s: 1000, m: 60000, h: 3600000 };
 const MEMORY_UNITS = { '': 1, b: 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3 };
 const MAX_MEMORY = 8 * 1024 ** 3;
 const MAX_CPUS = 4;
+const MAX_FULL_BODY_BYTES = 104857600;
+const MAX_TCP_PAYLOAD_BYTES = 10485760;
+const RESERVED_LABEL_PREFIX = 'io.aircode.';
+/** CLI-only local file references; the CLI inlines them before sending the config to the server. */
+const LOCAL_REFS = {
+  compatFile: 'compatFile is a CLI-only local file reference; the CLI inlines it into "compat" before sending',
+  envFile: 'envFile is a CLI-only local file reference; the CLI inlines it into "env" before sending',
+};
 
 /** Parses "500ms" / "2s" / "5m" / "8h" (or a number of ms) to milliseconds; null when invalid. */
 function parseDurationMs(v) {
@@ -49,19 +57,26 @@ const port = z.number().int().min(1).max(65535);
 const strictObj = (shape) => z.strictObject(shape);
 const strMap = z.record(z.string(), z.string());
 const strArr = z.array(z.string());
-const semverOrLatest = z.string().refine((s) => s === 'latest' || SEMVER_RE.test(s), {
-  message: 'must be a semver version or "latest"',
+const PROTOCOL_VERSION_KEYWORDS = ['latest', 'latest-pre', 'current'];
+const semverOrLatest = z.string().refine((s) => PROTOCOL_VERSION_KEYWORDS.includes(s) || SEMVER_RE.test(s), {
+  message: 'must be a semver version, "latest", "latest-pre" or "current"',
 });
 const semverOrNone = z.string().refine((s) => s === 'none' || SEMVER_RE.test(s), {
   message: 'must be a semver version or "none"',
 });
+
+const jsonObject = z.record(z.string(), z.unknown());
 
 const request = strictObj({
   path: z.string(),
   query: z.record(z.string(), z.unknown()).optional(),
   headers: strMap.optional(),
   body: z.unknown().optional(),
+  wsPayload: jsonObject.optional(),
 });
+
+/** Bytes as an integer or a memory string ("64k", "10m"); normalized to an integer number of bytes. */
+const bytesUpTo = (max, label) => memory.refine((b) => b <= max, { message: `${label} must not exceed ${max} bytes` });
 
 const resources = strictObj({
   cpus: z.number().positive().max(MAX_CPUS).optional(),
@@ -96,6 +111,47 @@ const trigger = strictObj({
   }
 });
 
+/** Fixed or uniform delay: { fixedMs } | { minMs, maxMs }; values accept "200ms"/"1s" or a number of ms. */
+const latencySchema = strictObj({
+  fixedMs: duration.optional(),
+  minMs: duration.optional(),
+  maxMs: duration.optional(),
+}).superRefine((l, ctx) => {
+  const has = (k) => l[k] !== undefined;
+  if (has('fixedMs') && (has('minMs') || has('maxMs'))) {
+    ctx.addIssue({ code: 'custom', message: 'latency must be either { fixedMs } or { minMs, maxMs }' });
+  } else if (!has('fixedMs') && !(has('minMs') && has('maxMs'))) {
+    ctx.addIssue({ code: 'custom', message: 'latency requires fixedMs, or both minMs and maxMs' });
+  } else if (has('minMs') && l.minMs > l.maxMs) {
+    ctx.addIssue({ code: 'custom', path: ['maxMs'], message: 'maxMs must not be less than minMs' });
+  }
+});
+
+const faultsSchema = strictObj({
+  rate: z.number().min(0).max(1),
+  status: z.number().int().min(100).max(599).optional(),
+  rpcError: strictObj({ code: z.number().int(), message: z.string() }).optional(),
+});
+
+const stubMatch = strictObj({
+  headers: strMap.optional(),
+  query: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+  body: z.record(z.string(), z.unknown()).superRefine((b, ctx) => {
+    for (const k of Object.keys(b)) {
+      if (!/^\$(\.|\[|$)/.test(k)) ctx.addIssue({ code: 'custom', path: [k], message: 'body match keys must be JSON paths starting with "$"' });
+    }
+  }).optional(),
+});
+
+const operationSetting = strictObj({
+  operation: z.string().min(1),
+  protocol: z.string().optional(),
+  latency: latencySchema.optional(),
+  faults: faultsSchema.optional(),
+}).refine((o) => o.latency !== undefined || o.faults !== undefined, {
+  message: 'operationSettings entries need latency or faults',
+});
+
 const simulation = strictObj({
   changedClientPolicy: z.enum(['forward', 'simulate', 'drop']).optional(),
   changedPushPolicy: z.enum(['synthesize', 'forward', 'drop']).optional(),
@@ -105,12 +161,19 @@ const simulation = strictObj({
   triggers: z.array(trigger).optional(),
   changeSensitivity: z.enum(['any', 'impact']).optional(),
   addedPolicy: z.enum(['simulate', 'reject']).optional(),
-  changedPolicy: z.enum(['simulate', 'bypass']).optional(),
+  changedPolicy: z.enum(['simulate', 'bypass', 'adapt']).optional(),
   removedPolicy: z.enum(['reject', 'bypass']).optional(),
   unknownPolicy: z.enum(['bypass', 'reject']).optional(),
   legacyPathPolicy: z.enum(['bypass', 'reject']).optional(),
   pendingPolicy: z.enum(['simulate', 'reject']).optional(),
-  validateRequests: z.enum(['off', 'log']).optional(),
+  validateRequests: z.enum(['off', 'log', 'enforce']).optional(),
+  enforceAuth: z.boolean().optional(),
+  scopePolicy: z.enum(['reject', 'unknown']).optional(),
+  stateful: z.boolean().optional(),
+  latency: latencySchema.optional(),
+  faults: faultsSchema.optional(),
+  // Service level only (rejected under defaults in crossValidate).
+  operationSettings: z.array(operationSetting).optional(),
   rejectResponse: strictObj({
     rest: strictObj({ status: z.number().int().min(100).max(599).optional() }).optional(),
     jsonrpc: strictObj({ code: z.number().int().optional() }).optional(),
@@ -124,6 +187,7 @@ const simulation = strictObj({
   stubs: z.array(strictObj({
     operation: z.string(),
     protocol: z.string().optional(),
+    match: stubMatch.optional(),
     respond: strictObj({
       status: z.number().int().optional(),
       headers: strMap.optional(),
@@ -138,6 +202,9 @@ const capture = strictObj({
   maxBodyBytes: z.number().int().min(0).optional(),
   redact: strArr.optional(),
   redactDefaults: z.boolean().optional(),
+  bodySampleRate: z.number().min(0).max(1).optional(),
+  fullBody: z.boolean().optional(),
+  fullBodyMaxBytes: bytesUpTo(MAX_FULL_BODY_BYTES, 'fullBodyMaxBytes').optional(),
 });
 
 const proxy = strictObj({
@@ -161,8 +228,11 @@ const tunables = {
   simulation: simulation.optional(),
   capture: capture.optional(),
   strictMetadata: z.boolean().optional(),
+  pullPolicy: z.enum(['never', 'ifNotPresent']).optional(),
 };
 const TUNABLE_KEYS = Object.keys(tunables);
+
+const selector = z.string().min(1, { message: 'selector must not be empty' });
 
 const serveEntry = strictObj({
   protocol: z.string().min(1),
@@ -177,12 +247,24 @@ const serveEntry = strictObj({
   declaredBasePath: z.string().optional(),
   // Set by CLI overlays (--declare); read by the metadata resolver as the declaration source.
   declaredSource: z.enum(['config', 'cli']).optional(),
+  scope: strictObj({
+    include: z.array(selector).optional(),
+    exclude: z.array(selector).optional(),
+  }).optional(),
+  // tcp serves only (checked below).
+  capture: strictObj({
+    payload: z.boolean().optional(),
+    maxBytesPerDirection: bytesUpTo(MAX_TCP_PAYLOAD_BYTES, 'maxBytesPerDirection').optional(),
+  }).optional(),
 }).superRefine((s, ctx) => {
   if (s.extraFeatures !== undefined && s.pendingFeatures !== undefined) {
     ctx.addIssue({ code: 'custom', path: ['pendingFeatures'], message: 'extraFeatures and pendingFeatures cannot be used in the same serves entry' });
   }
   if (s.extraFeatures !== undefined && s.featuresVersion === undefined) {
     ctx.addIssue({ code: 'custom', path: ['featuresVersion'], message: 'featuresVersion is required when extraFeatures is set' });
+  }
+  if (s.capture !== undefined && s.protocol !== 'tcp') {
+    ctx.addIssue({ code: 'custom', path: ['capture'], message: 'serves[].capture is only allowed on tcp serves' });
   }
 });
 
@@ -205,6 +287,20 @@ const serviceSchema = strictObj({
   image: z.string().min(1).optional(),
   virtual: z.boolean().optional(),
   env: strMap.optional(),
+  secretEnv: strMap.optional(),
+  tmpfs: z.record(z.string(), z.string()).superRefine((t, ctx) => {
+    for (const k of Object.keys(t)) {
+      if (!k.startsWith('/')) ctx.addIssue({ code: 'custom', path: [k], message: 'tmpfs paths must be absolute' });
+    }
+  }).optional(),
+  user: z.string().min(1).optional(),
+  labels: z.record(z.string(), z.string()).superRefine((l, ctx) => {
+    for (const k of Object.keys(l)) {
+      if (k.toLowerCase().startsWith(RESERVED_LABEL_PREFIX)) {
+        ctx.addIssue({ code: 'custom', path: [k], message: `label keys starting with "${RESERVED_LABEL_PREFIX}" are reserved` });
+      }
+    }
+  }).optional(),
   command: strArr.optional(),
   entrypoint: strArr.optional(),
   workingDir: z.string().optional(),
@@ -235,6 +331,7 @@ const serviceSchema = strictObj({
     color: z.string().optional(),
     icon: z.string().optional(),
     hidden: z.boolean().optional(),
+    widgets: z.array(z.string().min(1)).optional(),
   }).optional(),
   ...tunables,
 });
@@ -243,7 +340,15 @@ const topSchema = strictObj({
   apiVersion: z.literal(API_VERSION, { message: `apiVersion must be "${API_VERSION}"` }),
   name: z.string().min(1),
   description: z.string().optional(),
-  protocols: z.array(strictObj({ ref: z.string(), version: semverOrLatest })).optional(),
+  protocols: z.array(strictObj({
+    ref: z.string(),
+    version: semverOrLatest,
+    allowDraft: z.boolean().optional(),
+  }).superRefine((p, ctx) => {
+    if (p.version === 'current' && p.allowDraft !== true) {
+      ctx.addIssue({ code: 'custom', path: ['version'], message: 'version "current" (Designer working copy) requires allowDraft: true' });
+    }
+  })).optional(),
   compat: z.array(strictObj({
     serverName: z.string(),
     releaseRange: z.string(),
@@ -257,7 +362,11 @@ const topSchema = strictObj({
       protocol: z.string().optional(),
       request: request.optional(),
     })).optional(),
-    auth: strictObj({ protocol: z.string().optional(), headers: strMap.optional() }).optional(),
+    auth: strictObj({
+      protocol: z.string().optional(),
+      headers: strMap.optional(),
+      ws: strictObj({ message: channelMessage, payload: jsonObject.optional() }).optional(),
+    }).optional(),
     timeout: duration.optional(),
   }).optional(),
   run: strictObj({
@@ -269,6 +378,7 @@ const topSchema = strictObj({
       .refine((ms) => ms <= 24 * 3600000, { message: 'ttl must be at most 24h' })
       .optional(),
     idleTimeout: duration.optional(),
+    archive: z.boolean().optional(),
   }).optional(),
   defaults: strictObj(tunables).optional(),
   services: z.array(serviceSchema).optional(),
@@ -304,6 +414,9 @@ export const BUILTIN_DEFAULTS = deepFreeze({
     legacyPathPolicy: 'bypass',
     pendingPolicy: 'simulate',
     validateRequests: 'log',
+    enforceAuth: false,
+    scopePolicy: 'reject',
+    stateful: false,
     rejectResponse: { rest: { status: 410 }, jsonrpc: { code: -32601 }, wsHandshake: { status: 404 } },
     changedClientPolicy: 'forward',
     changedPushPolicy: 'synthesize',
@@ -314,8 +427,16 @@ export const BUILTIN_DEFAULTS = deepFreeze({
     stubs: [],
     triggers: [],
   },
-  capture: { maxBodyBytes: 65536, redact: [], redactDefaults: true },
+  capture: {
+    maxBodyBytes: 65536,
+    redact: [],
+    redactDefaults: true,
+    bodySampleRate: 1,
+    fullBody: false,
+    fullBodyMaxBytes: 10485760,
+  },
   strictMetadata: false,
+  pullPolicy: 'never',
   run: {
     audit: { onViolation: 'stop' },
     cleanupOnFailure: true,
@@ -323,8 +444,13 @@ export const BUILTIN_DEFAULTS = deepFreeze({
     allowUnsafe: false,
     ttl: 8 * 3600000,
     idleTimeout: 2 * 3600000,
+    archive: true,
   },
   conformance: { timeout: 10000 },
+  // Not merged into services: filled into simulation.faults / operationSettings[].faults when they are set.
+  faults: { status: 503, rpcError: { code: -32000, message: 'injected fault' } },
+  // Not merged into services: filled into tcp serves[].capture when it is set.
+  tcpCapture: { payload: false, maxBytesPerDirection: 65536 },
 });
 
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -373,6 +499,9 @@ function crossValidate(input, add) {
 
   if (isPlain(obj(root.defaults).simulation) && root.defaults.simulation.triggers !== undefined) {
     add('defaults.simulation.triggers', 'triggers are only allowed on a service, not under defaults');
+  }
+  if (isPlain(obj(root.defaults).simulation) && root.defaults.simulation.operationSettings !== undefined) {
+    add('defaults.simulation.operationSettings', 'operationSettings are only allowed on a service, not under defaults');
   }
 
   const tcpOwners = new Map(); // port -> first service index
@@ -450,6 +579,39 @@ function crossValidate(input, add) {
   for (const id of graph.keys()) if (!state.has(id)) visit(id);
 }
 
+const withFaultDefaults = (f) => deepMerge(BUILTIN_DEFAULTS.faults, f);
+
+/** latency/faults replace (not merge) the defaults-level value; faults get status/rpcError defaults. */
+function normalizeSimulation(sim, dv, sv) {
+  const lat = sv.latency ?? dv.latency;
+  if (lat === undefined) delete sim.latency;
+  else sim.latency = clone(lat);
+  const faults = sv.faults ?? dv.faults;
+  if (faults === undefined) delete sim.faults;
+  else sim.faults = withFaultDefaults(faults);
+  if (Array.isArray(sim.operationSettings)) {
+    sim.operationSettings = sim.operationSettings.map((o) => (
+      o.faults === undefined ? o : { ...o, faults: withFaultDefaults(o.faults) }));
+  }
+}
+
+/** Validation warnings (not errors), computed on the raw input. */
+function collectWarnings(input) {
+  const warnings = [];
+  arr(obj(input).services).forEach((raw, i) => {
+    arr(obj(raw).serves).forEach((sv, k) => {
+      if (obj(obj(sv).capture).payload === true) {
+        warnings.push({
+          code: 'tcp-payload-unmasked',
+          path: `services[${i}].serves[${k}].capture.payload`,
+          message: 'raw TCP payload capture is enabled; JSON-path masking (capture.redact) cannot apply to raw bytes',
+        });
+      }
+    });
+  });
+  return warnings;
+}
+
 function applyDefaults(data) {
   const defaults = obj(data.defaults);
   const config = {
@@ -471,11 +633,13 @@ function applyDefaults(data) {
         if (sv.tcp) delete dv.http;
       }
       out[key] = deepMerge(deepMerge(BUILTIN_DEFAULTS[key], dv), sv);
+      if (key === 'simulation') normalizeSimulation(out.simulation, obj(dv), obj(sv));
     }
     out.virtual = svc.virtual === true;
     out.env = svc.env ?? {};
     out.files = svc.files ?? [];
-    out.serves = svc.serves ?? [];
+    out.serves = (svc.serves ?? []).map((sv) => (
+      isPlain(sv.capture) ? { ...sv, capture: deepMerge(BUILTIN_DEFAULTS.tcpCapture, sv.capture) } : sv));
     out.dependsOn = svc.dependsOn ?? [];
     out.expose = svc.expose ?? [];
     out.consumes = svc.consumes ?? [];
@@ -488,8 +652,10 @@ function applyDefaults(data) {
 /**
  * Validates and normalizes a raw simulation config object.
  * @param {unknown} input Raw config (already parsed from YAML/JSON).
- * @returns {{ ok: boolean, config: object | null, errors: Array<{ path: string, message: string }> }}
- *   ok is true when there are no errors; config is the normalized config (null when invalid).
+ * @returns {{ ok: boolean, config: object | null, errors: Array<{ path: string, message: string }>,
+ *   warnings: Array<{ code: string, path: string, message: string }> }}
+ *   ok is true when there are no errors; config is the normalized config (null when invalid);
+ *   warnings never make the config invalid (e.g. code 'tcp-payload-unmasked').
  */
 export function parseConfig(input) {
   const errors = [];
@@ -503,14 +669,15 @@ export function parseConfig(input) {
 
   if (!isPlain(input)) {
     add('', 'config must be an object');
-    return { ok: false, config: null, errors };
+    return { ok: false, config: null, errors, warnings: [] };
   }
+  const warnings = collectWarnings(input);
 
   const res = topSchema.safeParse(input);
   if (!res.success) {
     for (const issue of res.error.issues) {
       if (issue.code === 'unrecognized_keys') {
-        for (const k of issue.keys) add(fmtPath([...issue.path, k]), `unknown field "${k}"`);
+        for (const k of issue.keys) add(fmtPath([...issue.path, k]), LOCAL_REFS[k] ?? `unknown field "${k}"`);
       } else {
         add(fmtPath(issue.path), issue.message);
       }
@@ -518,7 +685,7 @@ export function parseConfig(input) {
   }
   crossValidate(input, add);
 
-  if (errors.length) return { ok: false, config: null, errors };
+  if (errors.length) return { ok: false, config: null, errors, warnings };
 
   const config = applyDefaults(res.data);
   config.services.forEach((s, i) => {
@@ -526,6 +693,6 @@ export function parseConfig(input) {
       add(`services[${i}].resources.memoryReservation`, 'memoryReservation must not exceed memory');
     }
   });
-  if (errors.length) return { ok: false, config: null, errors };
-  return { ok: true, config, errors: [] };
+  if (errors.length) return { ok: false, config: null, errors, warnings };
+  return { ok: true, config, errors: [], warnings };
 }
