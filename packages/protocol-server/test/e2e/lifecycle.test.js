@@ -102,7 +102,8 @@ t('missing metadata: preparing fails with metadata-missing and CLI exits 3', asy
 
 t('failFast start failure: run failed, cleanup done, nothing left, CLI exits 4', async () => {
   const config = loadGolden('sim-rest', {
-    services: { 'store-api': { command: ['sh', '-c', 'exit 1'], failFast: true, startupTimeout: '20s' } },
+    // The image has ENTRYPOINT ["node", ...], so `command` alone would only become node's args.
+    services: { 'store-api': { entrypoint: ['sh', '-c', 'exit 1'], failFast: true, startupTimeout: '20s' } },
   });
   const runId = await startRun(config);
   const run = await stack.waitForStatus(runId, ['failed'], 150000);
@@ -136,18 +137,20 @@ t('audit: extra network on a target yields violation, target stopped, run degrad
   assert.ok(apiTarget);
   stack.docker(['network', 'connect', `airsim_${runId}_sim`, apiTarget]);
 
+  // All three must hold within 40 s: service violation, run degraded, target stopped.
   const deadline = Date.now() + 40000;
   let run;
+  let running;
   while (Date.now() < deadline) {
     run = (await stack.api(`/api/sim/runs/${runId}`)).body;
+    running = stack.docker(['inspect', '-f', '{{.State.Running}}', apiTarget]).trim();
     const svc = run.services.find((s) => s.serviceId === 'store-api');
-    if (svc?.status === 'violation' && run.status === 'degraded') break;
+    if (svc?.status === 'violation' && run.status === 'degraded' && running === 'false') break;
     await new Promise((r) => setTimeout(r, 1000));
   }
   const svc = run.services.find((s) => s.serviceId === 'store-api');
   assert.equal(svc.status, 'violation');
   assert.equal(run.status, 'degraded');
-  const running = stack.docker(['inspect', '-f', '{{.State.Running}}', apiTarget]).trim();
   assert.equal(running, 'false');
 
   await stopRun(runId);

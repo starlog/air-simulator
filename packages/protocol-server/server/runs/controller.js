@@ -862,6 +862,8 @@ export function createRunController(ctx) {
       if (violations.length) {
         await setServiceStatus(rt, s.serviceId, 'violation', violations.map((v) => v.code).join(','), { violations });
         publish(rt.runId, 'alert', { kind: 'audit-violation', serviceId: s.serviceId, violations, action: onViolation });
+        // Degrade the run now; stopping the target below can take the whole stop grace period.
+        await recomputeRunStatus(rt);
         if (onViolation === 'stop') {
           try {
             await docker().stop(s.targetId, graceSec(s.cfg.stopGracePeriod));

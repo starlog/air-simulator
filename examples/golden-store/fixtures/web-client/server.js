@@ -39,3 +39,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => console.log(`web-client listening on ${PORT}`));
+
+// Exit promptly on docker stop (PID 1 gets no default SIGTERM handling).
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));

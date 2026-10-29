@@ -130,3 +130,6 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, () => console.log(`module-stub listening on ${PORT} base=${BASE_PATH || '/'} routes=${routes.length} mode=${MODE || 'normal'}`));
+
+// Exit promptly on docker stop (PID 1 gets no default SIGTERM handling).
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
