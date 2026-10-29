@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { Readable } from 'node:stream';
+import http from 'node:http';
 import { createAdminApp } from '../server/app.js';
 import { createImages, parseImageRef, isReleaseTag } from '../server/images/index.js';
 import { buildTar, createDocker } from '../server/runs/docker.js';
@@ -366,11 +367,32 @@ test('upload: invalid archives and size cap', async () => {
   assert.equal(notTar.body.code, 'invalid-archive');
   const noTags = await upload('alice', imageArchive({ seed: 'n' }).gz, []);
   assert.equal(noTags.status, 400);
-  const big = Buffer.concat([gzipSync(randomBytes(1024 * 1024 + 10))]);
-  const tooBig = await upload('alice', big, ['aircode/x:1']);
+  // The server refuses an over-limit Content-Length before reading the body and closes the connection, so a client
+  // that is still writing can see EPIPE before the response. Send only the headers and read the answer first.
+  const tooBig = await declaredUpload('alice', 1024 * 1024 + 10, ['aircode/x:1']);
   assert.equal(tooBig.status, 413);
   assert.equal(tooBig.body.code, 'upload-too-large');
 });
+
+/** PUT /upload declaring `length` bytes without sending them; resolves with the early answer. */
+function declaredUpload(who, length, tags) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(`${base}/upload?tags=${encodeURIComponent(tags.join(','))}`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${T[who]}`, 'content-type': 'application/gzip', 'content-length': String(length) },
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => {
+        req.destroy();
+        resolve({ status: res.statusCode, body: text ? JSON.parse(text) : null });
+      });
+    });
+    req.on('error', reject);
+    req.flushHeaders();
+  });
+}
 
 test('upload: streamed body over the cap without content-length -> 413', async () => {
   const svc = createImages({ ...ctx, config: { ...ctx.config, maxImageUpload: 1000 } });
