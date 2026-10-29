@@ -21,6 +21,9 @@ const POLICY_DEFAULTS = Object.freeze({
   legacyPathPolicy: 'bypass',
   pendingPolicy: 'simulate',
   validateRequests: 'log',
+  enforceAuth: false,
+  scopePolicy: 'reject',
+  stateful: false,
   rejectResponse: { rest: { status: 410 }, jsonrpc: { code: -32601 }, wsHandshake: { status: 404 } },
   changedClientPolicy: 'forward',
   changedPushPolicy: 'synthesize',
@@ -30,7 +33,19 @@ const POLICY_DEFAULTS = Object.freeze({
 });
 
 /** Simulation keys that are per-operation inputs rather than plan-wide policies. */
-const NON_POLICY_KEYS = new Set(['overrides', 'stubs', 'triggers']);
+const NON_POLICY_KEYS = new Set(['overrides', 'stubs', 'triggers', 'latency', 'faults', 'operationSettings']);
+
+/** Protocol types whose changed operations may be adapted (docs/m3-contracts.md §P1). */
+const ADAPT_TYPES = new Set(['rest', 'jsonrpc']);
+
+/** Fault defaults (mirror BUILTIN_DEFAULTS.faults in @airsim/shared/config-schema). */
+const FAULT_DEFAULTS = Object.freeze({ status: 503, rpcError: Object.freeze({ code: -32000, message: 'injected fault' }) });
+
+/** Capture defaults of the M3 keys, used when no capture settings are passed (§P4). */
+const CAPTURE_DEFAULTS = Object.freeze({ bodySampleRate: 1, fullBody: false, fullBodyMaxBytes: 10485760 });
+
+/** tcp serves[].capture defaults (mirror BUILTIN_DEFAULTS.tcpCapture). */
+const TCP_CAPTURE_DEFAULTS = Object.freeze({ payload: false, maxBytesPerDirection: 65536 });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -232,6 +247,9 @@ function attachTriggers(triggers, protocols, serviceIndex) {
     // Target message: in T, server direction, classification added.
     const label = `"${t.message}"`;
     const inT = proto.operations.filter((o) => o.kind === 'message' && o.key === t.message && o.target);
+    if (proto.type === 'websocket' && !inT.length && proto.scope?.outOfScope?.includes(t.message)) {
+      return fail(j, `message ${label} is out of scope (serves[].scope of "${proto.name}")`);
+    }
     if (proto.type !== 'websocket' || !inT.length) {
       return fail(j, `message ${label} is not a message of the target version of "${proto.name}"`);
     }
@@ -270,11 +288,20 @@ function attachTriggers(triggers, protocols, serviceIndex) {
 
 // ── Decisions ─────────────────────────────────────────────────────────────────
 
+/**
+ * Effective changedPolicy of a protocol type: 'adapt' applies to REST and JSON-RPC only
+ * (WebSocket operations never adapt and fall back to 'simulate').
+ */
+function changedDecision(policies, type) {
+  const value = policies.changedPolicy ?? POLICY_DEFAULTS.changedPolicy;
+  return value === 'adapt' && !ADAPT_TYPES.has(type) ? POLICY_DEFAULTS.changedPolicy : value;
+}
+
 /** classification + policy step. */
-function baseDecision(classification, policies, hasSupported) {
+function baseDecision(classification, policies, hasSupported, type) {
   if (!hasSupported) return { decision: 'simulate', decidedBy: 'classification' };
   const fromPolicy = (key) => {
-    const value = policies[key] ?? POLICY_DEFAULTS[key];
+    const value = key === 'changedPolicy' ? changedDecision(policies, type) : policies[key] ?? POLICY_DEFAULTS[key];
     return { decision: value, decidedBy: value === POLICY_DEFAULTS[key] ? 'classification' : 'policy' };
   };
   switch (classification) {
@@ -375,7 +402,7 @@ function applyDeclaration(ctx) {
         const v = featureOps.get(op.key);
         const functional = !v || v.classification === 'changed' || v.classification === 'added';
         if (functional) {
-          const policy = policies.changedPolicy ?? POLICY_DEFAULTS.changedPolicy;
+          const policy = changedDecision(policies, proto.type);
           op.classification = 'changed';
           op.causes = v?.causes ?? [];
           op.decision = policy;
@@ -426,6 +453,141 @@ function applyOverrides({ proto, overrides, plannedOps, hasSupported, warn }) {
   }
 }
 
+// ── Scope (§P2) ───────────────────────────────────────────────────────────────
+
+/** serves[].scope as a plain { include, exclude } object, or null when it is not set. */
+function scopeOf(serve) {
+  const sc = serve?.scope;
+  if (!sc || typeof sc !== 'object' || Array.isArray(sc)) return null;
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : typeof v === 'string' ? [v] : []);
+  return { include: list(sc.include), exclude: list(sc.exclude) };
+}
+
+/**
+ * Splits the operation entries of one protocol into in-scope and out-of-scope ones.
+ * An operation is in scope when it matches any `include` selector (or `include` is empty) and
+ * no `exclude` selector. Invalid selectors are warned about and match nothing.
+ * @returns {{ inScope: Array, outOfScope: string[] }}
+ */
+function applyScope({ proto, scope, entries, warn }) {
+  const compile = (list, field) => list
+    .map((selector) => ({
+      selector,
+      field,
+      hits: 0,
+      pred: safeSelector(selector, (err) =>
+        warn({ code: 'scope-selector-invalid', message: `Invalid scope.${field} selector ${JSON.stringify(selector)} for "${proto.name}": ${err.message}`, selector }),
+      ),
+    }));
+  const include = compile(scope.include, 'include');
+  const exclude = compile(scope.exclude, 'exclude');
+  const hit = (sels, view) => {
+    let any = false;
+    for (const s of sels) {
+      if (s.pred && s.pred(view)) {
+        s.hits += 1;
+        any = true;
+      }
+    }
+    return any;
+  };
+
+  const inScope = [];
+  const outOfScope = [];
+  for (const entry of entries) {
+    const view = selectorView(entry.view);
+    const included = scope.include.length === 0 || hit(include, view);
+    const excluded = hit(exclude, view);
+    if (included && !excluded) inScope.push(entry);
+    else if (!outOfScope.includes(entry.plan.key)) outOfScope.push(entry.plan.key);
+  }
+  for (const s of [...include, ...exclude]) {
+    if (s.pred && s.hits === 0) {
+      warn({ code: 'scope-selector-unmatched', message: `scope.${s.field} selector "${s.selector}" matches no operation of "${proto.name}"`, selector: s.selector });
+    }
+  }
+  if (!inScope.length && entries.length) {
+    warn({ code: 'scope-empty', message: `serves[].scope of "${proto.name}" leaves no operation in scope` });
+  }
+  return { inScope, outOfScope };
+}
+
+// ── Latency / faults (§P1, simulation.latency|faults|operationSettings) ───────
+
+/** Normalized latency ({ fixedMs } | { minMs, maxMs }) or null when invalid. */
+function normalizeLatency(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.fixedMs !== undefined) {
+    const fixedMs = durationMs(raw.fixedMs);
+    return fixedMs === null ? null : { fixedMs };
+  }
+  const minMs = durationMs(raw.minMs);
+  const maxMs = durationMs(raw.maxMs);
+  if (minMs === null || maxMs === null || minMs > maxMs) return null;
+  return { minMs, maxMs };
+}
+
+/** Normalized faults ({ rate, status, rpcError } with defaults) or null when invalid. */
+function normalizeFaults(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rate = raw.rate;
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0 || rate > 1) return null;
+  const status = Number.isInteger(raw.status) && raw.status >= 100 && raw.status <= 599 ? raw.status : FAULT_DEFAULTS.status;
+  const rpcError = raw.rpcError && typeof raw.rpcError === 'object' && Number.isInteger(raw.rpcError.code)
+    ? { code: raw.rpcError.code, message: String(raw.rpcError.message ?? FAULT_DEFAULTS.rpcError.message) }
+    : { ...FAULT_DEFAULTS.rpcError };
+  return { rate, status, rpcError };
+}
+
+/**
+ * Sets op.latency / op.faults: for each field the first matching operationSettings entry that
+ * defines it wins, otherwise the service-level simulation.latency / simulation.faults applies.
+ */
+function applyOperationSettings({ proto, simulation, entries, warn }) {
+  const settings = (Array.isArray(simulation.operationSettings) ? simulation.operationSettings : [])
+    .map((setting, index) => ({ setting, index }))
+    .filter(({ setting }) => setting && typeof setting === 'object' && appliesTo(setting, proto))
+    .map((c) => ({
+      ...c,
+      hits: 0,
+      pred: safeSelector(c.setting.operation, (err) =>
+        warn({ code: 'operation-setting-invalid', message: `Invalid operationSettings[${c.index}].operation ${JSON.stringify(c.setting.operation)}: ${err.message}`, operation: String(c.setting.operation) }),
+      ),
+    }))
+    .filter((c) => c.pred);
+
+  const checked = (value, normalize, label) => {
+    if (value === undefined || value === null) return undefined;
+    const n = normalize(value);
+    if (n === null) warn({ code: `${label}-invalid`, message: `Invalid ${label} ${JSON.stringify(value)} ignored` });
+    return n ?? undefined;
+  };
+  const serviceLatency = checked(simulation.latency, normalizeLatency, 'latency');
+  const serviceFaults = checked(simulation.faults, normalizeFaults, 'faults');
+
+  for (const entry of entries) {
+    const view = selectorView(entry.view);
+    let latency;
+    let faults;
+    for (const c of settings) {
+      if (!c.pred(view)) continue;
+      c.hits += 1;
+      if (latency === undefined && c.setting.latency !== undefined) latency = checked(c.setting.latency, normalizeLatency, 'latency');
+      if (faults === undefined && c.setting.faults !== undefined) faults = checked(c.setting.faults, normalizeFaults, 'faults');
+    }
+    latency ??= serviceLatency;
+    faults ??= serviceFaults;
+    if (latency) entry.plan.latency = structuredClone(latency);
+    if (faults) entry.plan.faults = structuredClone(faults);
+  }
+  for (const c of settings) {
+    // With several protocols an entry without `protocol` may legitimately belong to another one.
+    if (c.hits === 0 && c.setting.protocol !== undefined) {
+      warn({ code: 'operation-setting-unmatched', message: `operationSettings "${c.setting.operation}" matches no operation of "${proto.name}"`, operation: c.setting.operation });
+    }
+  }
+}
+
 // ── Protocol compilation ──────────────────────────────────────────────────────
 
 function compileProtocol(serve, simulation, policies, planWarnings) {
@@ -457,10 +619,10 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
 
   const stubs = Array.isArray(simulation.stubs) ? simulation.stubs.filter((s) => appliesTo(s, proto)) : [];
 
-  const entries = classified.operations.map((op) => {
+  const allEntries = classified.operations.map((op) => {
     const tOp = op.inT ? tIndex.lookup(op, op.key) : null;
     const sOp = op.inS && sIndex ? sIndex.lookup(op, op.renamedFrom ?? op.key) : null;
-    const { decision, decidedBy } = baseDecision(op.classification, policies, hasSupported);
+    const { decision, decidedBy } = baseDecision(op.classification, policies, hasSupported, proto.type);
     const plan = {
       key: op.key,
       routeKey: op.routeKey,
@@ -483,6 +645,17 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
     return { plan, view: op, source: op, inS: op.inS, inT: op.inT };
   });
 
+  // Scope (§P2): out-of-scope operations leave the plan; declarations and policies apply to the rest.
+  const scope = scopeOf(serve);
+  let entries = allEntries;
+  let outOfScope = null;
+  if (scope) ({ inScope: entries, outOfScope } = applyScope({ proto, scope, entries: allEntries, warn }));
+
+  if (hasSupported && policies.changedPolicy === 'adapt' && !ADAPT_TYPES.has(proto.type)
+    && entries.some((e) => e.plan.classification === 'changed')) {
+    warn({ code: 'adapt-unsupported', message: `changedPolicy adapt does not apply to ${proto.type} protocol "${proto.name}"; changed operations are simulated` });
+  }
+
   // Declarations (classification -> policy -> declared -> overrides).
   const declarations = serve.declared ? (Array.isArray(serve.declared) ? serve.declared : [serve.declared]) : [];
   for (const decl of declarations) {
@@ -497,6 +670,8 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
     warn,
   });
 
+  applyOperationSettings({ proto, simulation, entries, warn });
+
   return {
     protocolId: proto.protocolId,
     name: proto.name,
@@ -505,6 +680,7 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
     supported: hasSupported ? snapshotRef(S, sBase) : null,
     target: snapshotRef(T, tBase),
     relation: classified.relation,
+    ...(scope && { scope: { include: scope.include, exclude: scope.exclude, outOfScope } }),
     ...(proto.type === 'websocket' && { wire: wireSettings(T.spec || {}), channels: channelsOf(S, T) }),
     targetModels: T.spec?.models ?? [],
     supportedModels: S?.spec?.models ?? [],
@@ -523,19 +699,27 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
  * @param {number} [input.revision] Plan revision (default 1).
  * @param {string} [input.designerVersion]
  * @param {object} input.simulation Fully merged simulation settings (policies, overrides, stubs, ...).
- * @param {object} [input.capture]
+ * @param {object} [input.capture] Merged capture settings (copied verbatim; when omitted the plan gets the
+ *   M3 defaults { bodySampleRate: 1, fullBody: false, fullBodyMaxBytes: 10485760 }).
  * @param {{ decisionHeader?: boolean, upstreamTimeout?: number }} [input.proxy]
  * @param {object} [input.healthcheck] Merged healthcheck of the service.
  * @param {string} [input.metaEndpoint]
  * @param {string[]} [input.systemPaths]
- * @param {{ ingress?, egress?, peers?, ctlGateway? }} [input.topology] Copied verbatim.
+ * @param {{ ingress?, egress?, peers?, ctlGateway? }} [input.topology] Copied verbatim, except that tcp
+ *   ingress listeners gain `capture: { payload, maxBytesPerDirection }` (§P4).
+ * @param {Array<{ protocol?: string, port: number, capture?: { payload?: boolean, maxBytesPerDirection?: number } }>}
+ *   [input.tcpServes] serves[] entries of the service (non-tcp entries are ignored); their `capture` is attached
+ *   to the tcp ingress listener of the same port (defaults { payload: false, maxBytesPerDirection: 65536 }).
  * @param {Array<{ protocolId: string, name?: string, type?: string, port?: number,
  *   supported: object|null, target: object, basePath?: string, targetBasePath?: string,
- *   targetSpecified?: boolean,
+ *   targetSpecified?: boolean, scope?: { include?: string[], exclude?: string[] },
  *   declared?: { kind: 'extra'|'pending', selectors: string[], featuresVersion?: string,
  *     featuresSnapshot?: object, source?: string, declaredBasePath?: string } }>} input.serves
  *   Snapshots: { version, versionDocId, specHash, spec, name, type }. Pass target === supported when
  *   the Run does not specify a target for the protocol (warning target-not-specified).
+ *   `scope` (serves[].scope) removes out-of-scope operations and lists their keys in
+ *   protocols[].scope.outOfScope (§P2).
+ *   simulation.latency / faults / operationSettings become per-operation `latency` / `faults` fields (§P1).
  * @returns {Promise<object>} Plan document.
  * @throws {HttpError} 422 config-invalid { path: 'services[<i>].simulation.triggers[<j>]', message } for an
  *   invalid trigger (message not in T, not server direction, not added, bad `after`, missing `protocol`).
@@ -574,6 +758,17 @@ export async function compilePlan(input) {
     }
   }
 
+  // tcp ingress capture (§P4): listener.capture, else the tcp serves entry of the same port, over defaults.
+  const tcpCapture = new Map();
+  for (const sv of Array.isArray(input.tcpServes) ? input.tcpServes : []) {
+    if (!sv || typeof sv !== 'object') continue;
+    if (sv.protocol !== undefined && String(sv.protocol).toLowerCase() !== 'tcp') continue;
+    if (!tcpCapture.has(sv.port) && sv.capture && typeof sv.capture === 'object') tcpCapture.set(sv.port, sv.capture);
+  }
+  const ingress = (topology.ingress ?? []).map((l) => (l && l.mode === 'tcp'
+    ? { ...l, capture: { ...TCP_CAPTURE_DEFAULTS, ...(tcpCapture.get(l.port) ?? {}), ...(l.capture ?? {}) } }
+    : l));
+
   const healthPaths = [];
   const addPath = (p) => {
     if (typeof p === 'string' && p !== '' && !healthPaths.includes(p)) healthPaths.push(p);
@@ -588,7 +783,7 @@ export async function compilePlan(input) {
     compiledAt: new Date().toISOString(),
     designerVersion: input.designerVersion ?? null,
     mode: 'proxy',
-    ingress: topology.ingress ?? [],
+    ingress,
     egress: topology.egress ?? [],
     peers: topology.peers ?? {},
     ctlGateway: topology.ctlGateway ?? null,
@@ -599,7 +794,7 @@ export async function compilePlan(input) {
     },
     protocols,
     policies,
-    capture: input.capture ?? {},
+    capture: input.capture ?? { ...CAPTURE_DEFAULTS },
     warnings,
   };
 }
