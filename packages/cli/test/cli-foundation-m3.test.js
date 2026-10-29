@@ -47,3 +47,17 @@ test('loadConfigFile inlines envFile, env wins', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('bare --virtual (swap) is a flag; up --virtual <svc> keeps its value', async () => {
+  assert.deepEqual(parseArgs(['swap', 'r1', 'api', '--virtual']).options.virtual, ['true']);
+  assert.deepEqual(parseArgs(['swap', 'r1', 'api', '--virtual', '--json']).options.virtual, ['true']);
+  assert.deepEqual(parseArgs(['up', 'sim.yaml', '--virtual', 'ledger']).options.virtual, ['ledger']);
+});
+
+test('archive with an unknown subcommand is a usage error (exit 2)', async () => {
+  let err = '';
+  const code = await main(['archive', 'nope'], { out: { write() {} }, err: { write: (s) => { err += s; } }, api: {} });
+  assert.equal(code, 2);
+  assert.match(err, /archive nope/);
+});
+

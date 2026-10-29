@@ -64,7 +64,7 @@ export async function run(args, ctx) {
   if (sub === 'ls') return ls(args, ctx);
   if (sub === 'get') return get(args, ctx);
   if (sub === 'import') return importRun(args, ctx);
-  // Unknown subcommand: usage error (exit 1 keeps the foundation stub contract: "not implemented" message).
-  w(ctx.stderr, `명령이 아직 구현되지 않았습니다: archive ${sub ?? ''}\n${USAGE}`.replace(': archive \n', '\n'));
-  return 1;
+  // Unknown or missing subcommand: usage error.
+  w(ctx.stderr, `${sub ? `알 수 없는 하위 명령: archive ${sub}\n` : ''}${USAGE}`);
+  return 2;
 }

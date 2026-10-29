@@ -45,8 +45,11 @@ const splitCsv = (list) => list.flatMap((v) => v.split(',')).map((s) => s.trim()
 export function parseArgs(argv) {
   const errors = [];
   let parsed;
+  // `swap <run> <svc> --virtual` uses --virtual as a flag, while `up --virtual <svc>` gives it a value: a bare
+  // --virtual (last token or followed by another option) is read as the value "true".
+  const args = argv.flatMap((a, i, all) => (a === '--virtual' && (i === all.length - 1 || String(all[i + 1]).startsWith('-')) ? ['--virtual=true'] : [a]));
   try {
-    parsed = nodeParseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
+    parsed = nodeParseArgs({ args, options: OPTIONS, allowPositionals: true, strict: true });
   } catch (e) {
     errors.push(e.message);
     return { command: null, positionals: [], options: {}, errors };

@@ -153,10 +153,12 @@ export function createMetaVerifier(ctx) {
       const S = resolved.version !== 'none' ? await catalog.getVersion(protocolId, resolved.version) : null;
       let T;
       let targetSpecified = record.targetSpecified !== false;
-      if (targetSpecified) T = await catalog.getVersion(protocolId, record.targetVersion);
+      // A Designer working-copy target (allowDraft + version: current) is re-read as 'current', not by its version string.
+      const targetRef = record.targetDraft ? 'current' : record.targetVersion;
+      if (targetSpecified) T = await catalog.getVersion(protocolId, targetRef);
       else if (S) T = S;
       else {
-        T = await catalog.getVersion(protocolId, record.targetVersion);
+        T = await catalog.getVersion(protocolId, targetRef);
         targetSpecified = true;
       }
       const declared = await buildDeclaration(catalog, protocolId, resolved.declared, pWarn);
