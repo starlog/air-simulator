@@ -53,6 +53,7 @@ export const messages = {
     'svc.plan': '최신 Plan (원본)',
     'svc.noPlan': 'Plan이 없습니다.',
     'svc.logs': '로그',
+    'svc.planGap': 'Plan 격차',
     'svc.restart': '재시작',
     'svc.col.protocol': '프로토콜',
     'svc.filter.decision': '결정: 전체',
@@ -127,6 +128,7 @@ export const messages = {
     'svc.plan': 'Latest plan (raw)',
     'svc.noPlan': 'No plan.',
     'svc.logs': 'Logs',
+    'svc.planGap': 'Plan gap',
     'svc.restart': 'Restart',
     'svc.col.protocol': 'Protocol',
     'svc.filter.decision': 'Decision: all',
@@ -743,6 +745,7 @@ export default function ServicePage({ runId, serviceId, me }) {
         {svc && <Pill value={svc.status || 'unknown'}>{svc.status || 'unknown'}</Pill>}
         {svc?.virtual && <span className="badge badge-virtual">virtual</span>}
         <span className="spacer" />
+        <a className="btn btn-sm" href={`#/runs/${enc(runId)}/services/${enc(serviceId)}/plan`}>{t('svc.planGap')}</a>
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs?service=${enc(serviceId)}`}>{t('svc.logs')}</a>
         {canControl && <button type="button" className="btn btn-sm" disabled={busy} onClick={restart}>{t('svc.restart')}</button>}
       </div>
