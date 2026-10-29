@@ -1,0 +1,16 @@
+# AC-8: the image labels say Online Store API 1.1.0 but /.well-known/air-meta answers 2.0.0.
+apiVersion: airsim/v1
+name: store-meta-mismatch
+protocols:
+  - ref: Online Store API
+    version: 2.0.0
+compatFile: ./compat.yaml
+services:
+  - id: store-api
+    image: aircode/store-api:3.4.1-meta
+    serves:
+      - protocol: Online Store API
+        port: 8080
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 8080, path: /health }

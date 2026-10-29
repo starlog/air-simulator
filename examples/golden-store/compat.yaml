@@ -6,3 +6,7 @@
   releaseRange: ">=3.6.0-0"
   protocol: Online Store API
   protocolVersion: 2.0.0
+- serverName: fleet-gw
+  releaseRange: ">=1.0.0 <2.0.0"
+  protocol: Fleet Dispatch Realtime API
+  protocolVersion: 1.0.0
