@@ -1,6 +1,7 @@
 // Protocol Server configuration loaded from environment variables.
 
 import { randomBytes } from 'node:crypto';
+import path from 'node:path';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost', '[::1]']);
 
@@ -48,6 +49,39 @@ function bool(env, name, fallback) {
   throw new Error(`${name} must be true/false/1/0 (got "${v}")`);
 }
 
+function positiveNumber(env, name, fallback) {
+  const v = env[name];
+  if (v === undefined || v === '') return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a number > 0 (got "${v}")`);
+  return n;
+}
+
+/** Parses a JSON object; the value is never echoed in the error (it may hold credentials). */
+function jsonObject(env, name, fallback) {
+  const v = env[name];
+  if (v === undefined || v === '') return fallback;
+  let parsed;
+  try {
+    parsed = JSON.parse(String(v));
+  } catch {
+    throw new Error(`${name} must be a JSON object`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${name} must be a JSON object`);
+  return parsed;
+}
+
+/** 32-byte hex key (64 hex chars); the value is never echoed in the error. */
+function hexKey(env, name) {
+  const v = env[name];
+  if (v === undefined || v === '') return undefined;
+  const t = String(v).trim();
+  if (!/^[0-9a-fA-F]{64}$/.test(t)) throw new Error(`${name} must be 32 bytes as 64 hex characters`);
+  return t.toLowerCase();
+}
+
+const GiB = 1024 * 1024 * 1024;
+
 const DURATION_UNITS = { ms: 1, s: 1000, m: 60000, h: 3600000 };
 
 function duration(env, name, fallback) {
@@ -70,8 +104,15 @@ function duration(env, name, fallback) {
  *   authAllowedDomains: string[], authAdmins: string[], oidcIssuer: string, oidcClientId?: string,
  *   oidcClientSecret?: string, sessionSecret: string, userMaxRuns: number, retainTtlMs: number,
  *   lifecycleTickMs: number, ttlWarningMs: number, immutableReleaseTags: boolean,
- *   maxImageUpload: number, serverPlatform?: string
+ *   maxImageUpload: number, serverPlatform?: string,
+ *   allowedRegistries: string[], registryAuth: Record<string, { username: string, password: string }>,
+ *   dnsStub: boolean, designerPollMs: number, memoryHeadroom: number, serviceMaxRuns: number,
+ *   imageGcDays: number, imageStorageQuota: number, secretKey: string, secretKeyEphemeral: boolean,
+ *   archiveDir: string, archiveDays: number, archiveQuota: number, exposeGatewayPort?: number,
+ *   exposeDomain?: string
  * }}
+ *   secretKeyEphemeral is true when SIM_SECRET_KEY is unset and secretKey is random for this process (the server
+ *   logs a warning: encrypted run secrets do not survive a restart).
  * @throws {Error} when authMode is 'none' and host is not a loopback address, or a value is malformed.
  */
 export function loadServerConfig(env = process.env) {
@@ -111,7 +152,27 @@ export function loadServerConfig(env = process.env) {
     immutableReleaseTags: bool(env, 'SIM_IMMUTABLE_RELEASE_TAGS', true),
     maxImageUpload: int(env, 'SIM_MAX_IMAGE_UPLOAD', 10737418240),
     serverPlatform: str(env, 'SIM_SERVER_PLATFORM', undefined),
+    // M3 (docs/m3-contracts.md §S).
+    allowedRegistries: list(env, 'SIM_ALLOWED_REGISTRIES'),
+    registryAuth: jsonObject(env, 'SIM_REGISTRY_AUTH', {}),
+    dnsStub: bool(env, 'SIM_DNS_STUB', false),
+    designerPollMs: duration(env, 'SIM_DESIGNER_POLL_MS', 10000),
+    memoryHeadroom: positiveNumber(env, 'SIM_MEMORY_HEADROOM', 0.8),
+    serviceMaxRuns: int(env, 'SIM_SERVICE_MAX_RUNS', 4),
+    imageGcDays: int(env, 'SIM_IMAGE_GC_DAYS', 14),
+    imageStorageQuota: int(env, 'SIM_IMAGE_STORAGE_QUOTA', 200 * GiB),
+    secretKey: hexKey(env, 'SIM_SECRET_KEY'),
+    secretKeyEphemeral: false,
+    archiveDir: path.resolve(str(env, 'SIM_ARCHIVE_DIR', path.join(process.cwd(), '.airsim', 'archives'))),
+    archiveDays: int(env, 'SIM_ARCHIVE_DAYS', 90),
+    archiveQuota: int(env, 'SIM_ARCHIVE_QUOTA', 500 * GiB),
+    exposeGatewayPort: int(env, 'SIM_EXPOSE_GATEWAY_PORT', undefined),
+    exposeDomain: str(env, 'SIM_EXPOSE_DOMAIN', undefined),
   };
+  if (!cfg.secretKey) {
+    cfg.secretKey = randomBytes(32).toString('hex');
+    cfg.secretKeyEphemeral = true;
+  }
   if (cfg.authMode === 'none' && !isLoopback(cfg.host)) {
     throw new Error(`AUTH_MODE=none requires a loopback HOST (got "${cfg.host}")`);
   }

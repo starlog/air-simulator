@@ -20,6 +20,20 @@ import { createBaselines } from './baselines/index.js';
 import { createImages } from './images/index.js';
 import { createLifecycle } from './runs/lifecycle.js';
 import { createLayoutService } from './layout/index.js';
+import { createBodies } from './bodies/index.js';
+import { createTraces } from './traces/index.js';
+import { createLogs } from './logs/index.js';
+import { createCompat } from './compat/index.js';
+import { createDesignerWatch } from './catalog/watcher.js';
+import { createReadiness } from './readiness/index.js';
+import { createCapacity } from './runs/capacity.js';
+import { createServiceTokens } from './auth/service-tokens.js';
+import { createImageGc } from './images/gc.js';
+import { createSecrets } from './secrets/index.js';
+import { createArchives } from './archives/index.js';
+import { createScenarios } from './scenarios/index.js';
+import { createSwap } from './runs/swap.js';
+import { createExposeGateway } from './expose-gateway.js';
 
 function listen(app, port, host) {
   return new Promise((resolve, reject) => {
@@ -52,6 +66,9 @@ function safely(log, name, fn) {
   }
 }
 
+/** M3 services with an optional start()/stop() lifecycle, in start order (stopped in reverse). */
+const M3_LIFECYCLE = ['logs', 'designerWatch', 'imageGc', 'archives', 'scenarios', 'swap', 'exposeGateway'];
+
 /**
  * Starts the Protocol Server (used by main and by tests).
  * @param {object} [overrides] Config overrides merged over loadServerConfig().
@@ -80,6 +97,13 @@ export async function startServer(overrides = {}) {
       log.warn({ err: err.message }, 'team.ensureIndexes failed');
     }
   }
+  if (cfg.secretKeyEphemeral) {
+    log.warn('SIM_SECRET_KEY is not set: using a random key for this process; encrypted run secrets will not survive a restart');
+  }
+  // M3 services used by auth, run preparation and the controller (docs/m3-contracts.md §W).
+  ctx.secrets = safely(log, 'secrets', () => createSecrets(ctx));
+  ctx.serviceTokens = safely(log, 'serviceTokens', () => createServiceTokens(ctx));
+  ctx.compat = safely(log, 'compat', () => createCompat(ctx));
   // Auth is mandatory: a failure here must not silently disable authentication.
   ctx.auth = createAuth(ctx);
   ctx.catalog = safely(log, 'catalog', () => createCatalog(ctx.designerDb));
@@ -87,6 +111,8 @@ export async function startServer(overrides = {}) {
   ctx.docker = safely(log, 'docker', () => createDocker({}));
   ctx.ingest = safely(log, 'ingest', () => createIngest(ctx));
   ctx.query = safely(log, 'query', () => createQuery(ctx));
+  ctx.capacity = safely(log, 'capacity', () => createCapacity(ctx));
+  ctx.bodies = safely(log, 'bodies', () => createBodies(ctx));
   ctx.controller = safely(log, 'controller', () => createRunController(ctx));
   ctx.conformance = safely(log, 'conformance', () => createConformance(ctx));
   ctx.baselines = safely(log, 'baselines', () => createBaselines(ctx));
@@ -95,6 +121,16 @@ export async function startServer(overrides = {}) {
   // Dynamic layout: recomputed on service.status / plan.updated, pushed as SSE layout.updated.
   ctx.layout = safely(log, 'layout', () => createLayoutService(ctx));
   if (ctx.store) safely(log, 'layout.attach', () => ctx.layout?.attach());
+  // Remaining M3 services (stubs until their feature tasks fill them).
+  ctx.traces = safely(log, 'traces', () => createTraces(ctx));
+  ctx.logs = safely(log, 'logs', () => createLogs(ctx));
+  ctx.designerWatch = safely(log, 'designerWatch', () => createDesignerWatch(ctx));
+  ctx.readiness = safely(log, 'readiness', () => createReadiness(ctx));
+  ctx.imageGc = safely(log, 'imageGc', () => createImageGc(ctx));
+  ctx.archives = safely(log, 'archives', () => createArchives(ctx));
+  ctx.scenarios = safely(log, 'scenarios', () => createScenarios(ctx));
+  ctx.swap = safely(log, 'swap', () => createSwap(ctx));
+  ctx.exposeGateway = safely(log, 'exposeGateway', () => createExposeGateway(ctx));
 
   // Wrap the ingest app so that paths outside /ingest/v1 also answer JSON 404.
   const ingestExpress = express();
@@ -129,6 +165,14 @@ export async function startServer(overrides = {}) {
   const retention = ctx.store ? safely(log, 'retention', () => startRetention(ctx)) : null;
   // TTL / idle auto-stop and stopped-run retention.
   safely(log, 'lifecycle.start', () => ctx.lifecycle?.start?.());
+  // M3 background services; a missing start() is fine, a failing one only logs.
+  for (const name of M3_LIFECYCLE) {
+    try {
+      await ctx[name]?.start?.();
+    } catch (err) {
+      log.warn({ err: err.message }, `${name}.start failed`);
+    }
+  }
   log.info(`admin API listening on ${adminUrl}`);
   log.info(`ingest API listening on ${ingestUrl}`);
 
@@ -147,6 +191,13 @@ export async function startServer(overrides = {}) {
     if (closed) return;
     closed = true;
     retention?.stop();
+    for (const name of [...M3_LIFECYCLE].reverse()) {
+      try {
+        await ctx[name]?.stop?.();
+      } catch (err) {
+        log.warn({ err: err.message }, `${name}.stop failed`);
+      }
+    }
     try {
       await ctx.lifecycle?.stop?.();
     } catch (err) {

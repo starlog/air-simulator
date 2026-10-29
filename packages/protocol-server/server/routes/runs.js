@@ -85,6 +85,8 @@ export function createRunsRouter(ctx) {
     if (!canControl(req.user, run)) throw new HttpError(403, 'forbidden', `you cannot control run ${runId}`);
     return run;
   };
+  /** Secrets masking of a run response (M3 §S11); without a secrets service the run is returned as is. */
+  const maskRun = async (req, run) => (run ? ((await ctx.secrets?.maskRun?.(run, req.user)) ?? run) : run);
   const isPlainObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
   router.post('/', wrap(async (req, res) => {
@@ -123,6 +125,8 @@ export function createRunsRouter(ctx) {
       throw new HttpError(400, 'config-invalid', 'Simulation config uses admin-only fields', { errors: restricted });
     }
     await checkQuota(ctx, user);
+    // Host memory capacity (M3 §S9): throws 429 capacity-exceeded when the run does not fit.
+    await ctx.capacity?.check?.(config, user);
     const name = typeof body.name === 'string' && body.name ? body.name : undefined;
     const owner = user ? { kind: 'user', id: user.id, email: user.email } : null;
     const { runId } = await ctx.controller.createRun(config, { name, owner, ...(baseline ? { baseline } : {}) });
@@ -146,7 +150,8 @@ export function createRunsRouter(ctx) {
       limit: limit ? Number(limit) : undefined,
       cursor: cursor ? String(cursor) : undefined,
     });
-    res.json({ items: (items || []).map((r) => listRun(req, r)), nextCursor: nextCursor ?? null });
+    const rows = await Promise.all((items || []).map((r) => maskRun(req, listRun(req, r))));
+    res.json({ items: rows, nextCursor: nextCursor ?? null });
   }));
 
   router.get('/:runId', wrap(async (req, res) => {
@@ -159,7 +164,7 @@ export function createRunsRouter(ctx) {
     const { _id, ...rest } = run;
     const out = { ...rest, runId: run.runId ?? _id, services, expose: run.expose || [], owner: run.owner ?? null, expiresAt: run.expiresAt ?? null };
     if (out.config !== undefined) out.config = visibleConfig(req, run);
-    res.json(out);
+    res.json(await maskRun(req, out));
   }));
 
   router.post('/:runId/stop', wrap(async (req, res) => {

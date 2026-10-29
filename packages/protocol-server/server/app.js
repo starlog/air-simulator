@@ -22,6 +22,19 @@ import { createAdminUsersRouter } from './routes/admin-users.js';
 import { createImagesRouter } from './routes/images.js';
 import { createBaselinesRouter } from './routes/baselines.js';
 import { createRunLifecycleRouter } from './routes/run-lifecycle.js';
+import { createBodiesRouter } from './routes/bodies.js';
+import { createIngestBodiesRouter } from './routes/ingest-bodies.js';
+import { createTracesRouter } from './routes/traces.js';
+import { createLogsRouter } from './routes/logs.js';
+import { createCompatRouter } from './routes/compat.js';
+import { createRecompileRouter } from './routes/recompile.js';
+import { createReadinessRouter } from './routes/readiness.js';
+import { createAdminM3Router } from './routes/admin-m3.js';
+import { createArchivesRouter } from './routes/archives.js';
+import { createScenariosRouter } from './routes/scenarios.js';
+import { createSwapRouter } from './routes/swap.js';
+import { createAssertRouter } from './routes/assert.js';
+import { createWsInjectRouter } from './routes/ws-inject.js';
 import { createAuth } from './auth/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +65,10 @@ export function createAdminApp(ctx = {}) {
 
   app.use('/api/sim/me', createMeRouter(ctx));
   app.use('/api/sim/admin', createAdminUsersRouter(ctx));
+  app.use('/api/sim/admin', createAdminM3Router(ctx));
+  app.use('/api/sim/compat', createCompatRouter(ctx));
+  app.use('/api/sim/readiness', createReadinessRouter(ctx));
+  app.use('/api/sim/archives', createArchivesRouter(ctx));
   app.use('/api/sim/images', createImagesRouter(ctx));
   app.use('/api/sim/baselines', createBaselinesRouter(ctx));
   app.use('/api/sim/catalog', createCatalogRouter(ctx));
@@ -63,6 +80,15 @@ export function createAdminApp(ctx = {}) {
   app.use('/api/sim/runs', createConformanceRouter(ctx));
   app.use('/api/sim/runs', createStreamRouter(ctx));
   app.use('/api/sim/runs', createLayoutRouter(ctx));
+  // M3 run-scoped routers (docs/m3-contracts.md §W).
+  app.use('/api/sim/runs', createBodiesRouter(ctx));
+  app.use('/api/sim/runs', createTracesRouter(ctx));
+  app.use('/api/sim/runs', createLogsRouter(ctx));
+  app.use('/api/sim/runs', createRecompileRouter(ctx));
+  app.use('/api/sim/runs', createScenariosRouter(ctx));
+  app.use('/api/sim/runs', createSwapRouter(ctx));
+  app.use('/api/sim/runs', createAssertRouter(ctx));
+  app.use('/api/sim/runs', createWsInjectRouter(ctx));
   app.use('/api/sim/runs', createRunsRouter(ctx));
   app.use('/api/sim', createAdminRouter(ctx));
 
@@ -94,6 +120,8 @@ export function createIngestApp(ctx = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/ingest/v1', createIngestRouter(ctx));
+  // After the ingest router: its proxy-token middleware has set req.proxy; the body stream is untouched.
+  app.use('/ingest/v1', createIngestBodiesRouter(ctx));
   app.use(errorMiddleware);
   return app;
 }
