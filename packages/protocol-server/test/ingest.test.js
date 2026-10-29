@@ -79,7 +79,11 @@ test('events: scope rejection, gzip NDJSON, duplicates, sampling', async () => {
   assert.equal(j.duplicates, 0);
   assert.deepEqual(j.rejected.map((r) => [r.id, r.reason]), [['e3', 'scope'], ['e4', 'scope']]);
   assert.equal(await store.events.countByRun('r1'), 2);
+  assert.equal((await store.runs.get('r1')).eventCount, 2, 'run eventCount follows accepted events');
   assert.equal(published.filter((p) => p.type === 'event.sample').length, 2);
+  const sample = published.find((p) => p.type === 'event.sample');
+  const sampleData = sample.data ?? sample.payload ?? sample;
+  for (const k of ['kind', 'system', 'traceId', 'latencyMs']) assert.ok(k in sampleData, `sample has ${k}: ${JSON.stringify(sampleData)}`);
 
   const again = await (await call('/events', { method: 'POST', body: nd([ev('e1'), ev('e5')]), headers: { 'content-type': 'application/x-ndjson' } })).json();
   assert.equal(again.accepted, 1);

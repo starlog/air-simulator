@@ -180,6 +180,9 @@ test('run create, list, get, stop, delete', async () => {
   const list = await call('GET', '/runs?status=running&limit=10');
   assert.equal(list.status, 200);
   assert.ok(list.body.items.some((r) => r.runId === runId));
+  const row = list.body.items.find((r) => r.runId === runId);
+  assert.equal(typeof row.serviceCount, 'number');
+  assert.ok(Array.isArray(row.targetVersions));
 
   const got = await call('GET', `/runs/${runId}`);
   assert.equal(got.status, 200);

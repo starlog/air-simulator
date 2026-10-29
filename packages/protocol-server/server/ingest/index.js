@@ -257,14 +257,20 @@ export function createIngest(ctx) {
       runId: e.runId,
       serviceId: e.serviceId,
       direction: e.direction,
+      // kind/system let live views apply the same filters as the stored-event query.
+      kind: e.kind,
+      system: !!e.system,
+      traceId: e.traceId ?? null,
       peer: e.peer,
-      protocol: e.protocol,
+      protocolId: e.protocolId ?? null,
       operationKey: e.operationKey,
       decision: e.decision,
       classification: e.classification,
       phase: e.phase,
       status: e.response?.status ?? null,
-      latencyMs: e.latencyMs ?? null,
+      latencyMs: e.timing?.totalMs ?? null,
+      response: { status: e.response?.status ?? null, bodySize: e.response?.bodySize ?? null },
+      ...(e.tcp ? { tcp: { bytesIn: e.tcp.bytesIn, bytesOut: e.tcp.bytesOut } } : {}),
     };
   }
 
@@ -298,6 +304,7 @@ export function createIngest(ctx) {
       valid.push(e);
     }
     const r = await store.events.insertBatch(valid);
+    if (r.accepted) await store.runs.incEventCount?.(proxy.runId, r.accepted);
     for (const e of valid) {
       if (!sampleAllowed(proxy.runId)) break;
       publish(proxy.runId, 'event.sample', toSample(e));

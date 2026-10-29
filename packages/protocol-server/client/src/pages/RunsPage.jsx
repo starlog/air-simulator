@@ -35,30 +35,68 @@ export const messages = {
 };
 addMessages(messages);
 
-const EXAMPLE_YAML = `# Online Store API 2.0.0 example
-name: online-store
-protocol:
-  name: Online Store API
-  version: 2.0.0
+const EXAMPLE_YAML = `# Golden example (examples/golden-store/sim-rest.yaml) with compat inlined.
+# Build images first: npm run build:proxy && bash examples/golden-store/fixtures/build.sh
+apiVersion: airsim/v1
+name: store-v2-rest
+protocols:
+  - ref: Online Store API
+    version: 2.0.0
+compat:
+  - serverName: store-api
+    releaseRange: ">=3.2.0 <3.6.0"
+    protocol: Online Store API
+    protocolVersion: 1.1.0
+  - serverName: store-api
+    releaseRange: ">=3.6.0-0"
+    protocol: Online Store API
+    protocolVersion: 2.0.0
+conformance:
+  fixtures:
+    - operation: "POST /orders/*"
+      request:
+        path: /orders
+        headers:
+          Idempotency-Key: golden-0001
+        body:
+          items:
+            - productId: p-1001
+              quantity: 1
+  auth:
+    headers:
+      Authorization: "Bearer test-token"
 services:
-  store-api:
-    image: example/store-api:1.4.0
-    protocol:
-      type: rest
-      version: 1.0.0
-    port: 8080
-  store-db:
-    image: mongo:7
-    protocol:
-      type: tcp
-    port: 27017
-  store-web:
-    image: example/store-web:2.0.0
-    protocol:
-      type: http
-    port: 80
+  - id: store-api
+    image: aircode/store-api:3.4.1
+    serves:
+      - protocol: Online Store API
+        port: 8080
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 8080, path: /health }
     dependsOn:
-      - store-api
+      - { service: store-db, condition: healthy }
+    env:
+      DB_URL: mongodb://store-db:27017/store
+  - id: store-db
+    image: mongo:7
+    serves:
+      - protocol: tcp
+        port: 27017
+    healthcheck:
+      tcp: { port: 27017 }
+    metadataOverride: true
+    metadata:
+      serverName: mongo
+      releaseVersion: 7.0.0
+  - id: store-web
+    image: aircode/store-web:5.0.0-rc.2
+    serves:
+      - protocol: http
+        port: 3000
+    expose:
+      - port: 3000
+    consumes: [store-api]
 `;
 
 function fmtTime(v) {

@@ -16,6 +16,17 @@ export function createRunsRouter(ctx) {
     const { _id, ...rest } = r;
     return { runId: _id, ...rest };
   };
+  // List rows also carry the summary columns shown in the Run list.
+  const listRun = (r) => {
+    const out = publicRun(r);
+    if (!out) return out;
+    const services = r.config?.services;
+    return {
+      ...out,
+      serviceCount: Array.isArray(services) ? services.length : null,
+      targetVersions: (r.protocols || []).map((p) => `${p.name}@${p.targetVersion}`),
+    };
+  };
 
   router.post('/', wrap(async (req, res) => {
     const config = requireValidConfig(req.body || {});
@@ -38,7 +49,7 @@ export function createRunsRouter(ctx) {
       limit: limit ? Number(limit) : undefined,
       cursor: cursor ? String(cursor) : undefined,
     });
-    res.json({ items: (items || []).map(publicRun), nextCursor: nextCursor ?? null });
+    res.json({ items: (items || []).map(listRun), nextCursor: nextCursor ?? null });
   }));
 
   router.get('/:runId', wrap(async (req, res) => {
