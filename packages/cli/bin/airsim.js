@@ -7,7 +7,7 @@ import { parseArgs } from '../src/args.js';
 import { createApi, ApiError } from '../src/api.js';
 import { loadConfigFile } from '../src/load-config.js';
 
-export const COMMANDS = ['validate', 'plan', 'up', 'down', 'status', 'logs', 'prune', 'restart', 'conform', 'export', 'login', 'image', 'baseline', 'extend'];
+export const COMMANDS = ['validate', 'plan', 'up', 'down', 'status', 'logs', 'prune', 'restart', 'conform', 'export', 'login', 'image', 'baseline', 'extend', 'swap', 'assert', 'scenario', 'archive'];
 
 export const USAGE = `사용법: airsim <명령> [옵션]
 
@@ -26,6 +26,10 @@ export const USAGE = `사용법: airsim <명령> [옵션]
   image <하위명령>      이미지 관리: image push|ls|rm|adopt|owners
   baseline <하위명령>   베이스라인 관리: baseline ls|get|push
   extend <runId>        Run 수명 연장 (--ttl 2h)
+  swap <runId> <svc> --image <ref>|--virtual   실행 중인 서비스를 실제 이미지/가상으로 교체
+  assert <runId> [--service] [--max-simulate-ratio n] [--max-violations n] [--conformance pass]  Run 결과 단언
+  scenario run <runId> <file> [--service]      시나리오 파일 실행
+  archive ls|get <runId> [-o file]|import <runId>  Run 아카이브 관리
 
 공통 옵션:
   --set k=v             설정 변수 (반복 가능)
@@ -45,7 +49,7 @@ export const USAGE = `사용법: airsim <명령> [옵션]
   --json                JSON 출력
   -h, --help            도움말
 
-종료 코드: 0 성공, 2 설정 오류, 3 준비 실패, 4 시작 실패, 5 서버 연결 불가, 6 인증/권한 오류, 7 쿼터/용량 초과
+종료 코드: 0 성공, 2 설정 오류, 3 준비 실패, 4 시작 실패, 5 서버 연결 불가, 6 인증/권한 오류, 7 쿼터/용량 초과, 8 단언 실패(assert)
 `;
 
 /** Maps an ApiError code to a CLI exit code. */

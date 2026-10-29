@@ -27,6 +27,10 @@ const OPTIONS = {
   token: { type: 'string' },
   owners: { type: 'string' },
   q: { type: 'string' },
+  'max-simulate-ratio': { type: 'string' },
+  'max-violations': { type: 'string' },
+  conformance: { type: 'string' },
+  protocol: { type: 'string' },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };
