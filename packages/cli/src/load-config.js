@@ -35,7 +35,8 @@ async function loadOne(path, vars, seen, files, errors, warnings) {
     return null;
   }
   files.push(abs);
-  const { text, missing } = substituteVars(raw, vars);
+  // vars === null: keep ${VAR} placeholders untouched (inlineConfigFile).
+  const { text, missing } = vars ? substituteVars(raw, vars) : { text: raw, missing: [] };
   if (missing.length) {
     errors.push({ path: abs, message: `missing variables: ${missing.join(', ')}` });
     return null;
@@ -169,4 +170,19 @@ export async function loadConfigFile(path, options = {}) {
   const files = [];
   const config = await loadOne(abs, vars, [], files, errors, warnings);
   return { config: errors.length ? null : config, sourceDir: dirname(abs), errors, warnings, files };
+}
+
+/**
+ * Inlines compatFile, envFile, files[].from and local extends like loadConfigFile, but keeps ${VAR}
+ * placeholders (no variable substitution). Used to store baselines.
+ * @param {string} path Config file path.
+ * @param {{ cwd?: string }} [options]
+ * @returns {Promise<{ text: string, errors: Array<{ path: string, message: string }> }>}
+ */
+export async function inlineConfigFile(path, options = {}) {
+  const { cwd = process.cwd() } = options;
+  const errors = [];
+  const config = await loadOne(resolve(cwd, path), null, [], [], errors, []);
+  if (errors.length || !config) return { text: '', errors };
+  return { text: YAML.stringify(config), errors };
 }

@@ -1,11 +1,13 @@
 // airsim plan command.
 import { applyOverlay } from '@airsim/shared/overlay';
 import { parseKeyValues, parseDeclares } from '../args.js';
+import { prepareFromBaseline } from './baseline.js';
 
 const w = (s, t) => s.write(t);
 
 /** Loads a config file and applies CLI overlays. Returns { config } or { code } after printing errors. */
 async function prepare(args, ctx) {
+  if (args.options.baseline) return prepareFromBaseline(args, ctx);
   const file = args.positionals[0];
   if (!file) { w(ctx.stderr, "오류: 설정 파일을 지정하세요\n"); return { code: 2 }; }
   const o = args.options;

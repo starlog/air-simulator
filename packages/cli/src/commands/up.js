@@ -1,6 +1,7 @@
 // airsim up command.
 import { applyOverlay } from '@airsim/shared/overlay';
 import { parseKeyValues, parseDeclares } from '../args.js';
+import { baselineOverlay } from './baseline.js';
 
 const w = (s, t) => s.write(t);
 
@@ -43,11 +44,26 @@ function printExpose(run, ctx) {
 
 /** Runs "up <file>". */
 export async function run(args, ctx) {
-  const p = await prepare(args, ctx);
-  if (p.code) return p.code;
-  const body = { config: p.config, overlay: p.overlay };
+  let body;
+  if (args.options.baseline) {
+    // The server resolves the baseline, substitutes --set and applies the overlay.
+    const o = args.options;
+    try {
+      body = {
+        baseline: o.baseline,
+        set: parseKeyValues(o.set),
+        overlay: baselineOverlay({ images: parseKeyValues(o.image), virtual: o.virtual || [], only: o.only || null, declare: parseDeclares(o.declare) }),
+        pin: !!o.pin,
+      };
+    } catch (e) { w(ctx.stderr, `오류: ${e.message}\n`); return 2; }
+  } else {
+    const p = await prepare(args, ctx);
+    if (p.code) return p.code;
+    body = { config: p.config, overlay: p.overlay };
+  }
   if (args.options.name) body.name = args.options.name;
   const created = await ctx.api.post('/api/sim/runs', body);
+  for (const x of created?.warnings || []) w(ctx.stderr, `경고 [${x.code ?? ''}]: ${x.message ?? x}\n`);
   const id = runIdOf(created);
   if (args.options.json && args.options.detach) { w(ctx.stdout, JSON.stringify(created, null, 2) + '\n'); return 0; }
   w(ctx.stdout, `Run 생성: ${id}\n`);
