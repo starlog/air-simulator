@@ -184,6 +184,52 @@ function toItem(doc) {
   };
 }
 
+/**
+ * Line diff of two texts using a small LCS table.
+ * @param {string} a Old text.
+ * @param {string} b New text.
+ * @returns {Array<{ op: ' '|'+'|'-', text: string }>}
+ */
+export function diffLines(a, b) {
+  const x = String(a ?? '').split('\n');
+  const y = String(b ?? '').split('\n');
+  if (x.length && x[x.length - 1] === '') x.pop();
+  if (y.length && y[y.length - 1] === '') y.pop();
+  let pre = 0;
+  while (pre < x.length && pre < y.length && x[pre] === y[pre]) pre++;
+  let suf = 0;
+  while (suf < x.length - pre && suf < y.length - pre && x[x.length - 1 - suf] === y[y.length - 1 - suf]) suf++;
+  const xm = x.slice(pre, x.length - suf);
+  const ym = y.slice(pre, y.length - suf);
+  const n = xm.length;
+  const m = ym.length;
+  const w = m + 1;
+  const t = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      t[i * w + j] = xm[i] === ym[j] ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1]);
+    }
+  }
+  const lines = x.slice(0, pre).map((text) => ({ op: ' ', text }));
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (xm[i] === ym[j]) {
+      lines.push({ op: ' ', text: xm[i] });
+      i++;
+      j++;
+    } else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) {
+      lines.push({ op: '-', text: xm[i++] });
+    } else {
+      lines.push({ op: '+', text: ym[j++] });
+    }
+  }
+  while (i < n) lines.push({ op: '-', text: xm[i++] });
+  while (j < m) lines.push({ op: '+', text: ym[j++] });
+  for (const text of x.slice(x.length - suf)) lines.push({ op: ' ', text });
+  return lines;
+}
+
 function normEmail(e) {
   return String(e ?? '').trim().toLowerCase();
 }
@@ -342,6 +388,35 @@ export function createBaselines(ctx) {
     };
   }
 
+  /** Revision list (oldest first) without config bodies. */
+  async function listRevisions(name) {
+    const doc = await loadDoc(name);
+    const out = [];
+    for (let r = 1; r <= (doc.latestRevision ?? 0); r++) {
+      const rev = await team().getRevision(name, r);
+      if (rev) out.push({ revision: rev.revision, note: rev.note ?? '', author: rev.author ?? null, createdAt: rev.createdAt ?? null });
+    }
+    return { doc, items: out };
+  }
+
+  /** Line diff between two revisions' stored texts; `transform` maps each text first (secret masking). */
+  async function diff(name, from, to, transform) {
+    const doc = await loadDoc(name);
+    const parse = (v, label) => {
+      const n = Number(v);
+      if (v === undefined || v === '' || !Number.isInteger(n) || n < 1) {
+        throw new HttpError(400, 'invalid-request', `${label} must be a positive revision number`);
+      }
+      return n;
+    };
+    const f = parse(from, 'from');
+    const t = parse(to, 'to');
+    const a = await loadRevision(name, f);
+    const b = await loadRevision(name, t);
+    const fn = transform || ((x) => x);
+    return { doc, result: { from: f, to: t, lines: diffLines(fn(a.config), fn(b.config)) } };
+  }
+
   async function create({ name, description, config, note } = {}, user = {}) {
     if (typeof name !== 'string' || !BASELINE_NAME_RE.test(name)) {
       throw new HttpError(400, 'invalid-baseline-name', 'name must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$');
@@ -463,6 +538,8 @@ export function createBaselines(ctx) {
     canMaintain,
     list,
     get,
+    listRevisions,
+    diff,
     create,
     save,
     update,

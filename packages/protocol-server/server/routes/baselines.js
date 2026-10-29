@@ -42,6 +42,23 @@ export function createBaselinesRouter(ctx) {
     res.status(201).json(out);
   }));
 
+  router.get('/:name/revisions', wrap(async (req, res) => {
+    svc().parseRef(req.params.name);
+    const { items } = await svc().listRevisions(req.params.name);
+    res.json({ items });
+  }));
+
+  router.get('/:name/diff', wrap(async (req, res) => {
+    svc().parseRef(req.params.name);
+    const doc = await ctx.team?.baselines?.get?.(req.params.name);
+    if (!doc) throw new HttpError(404, 'baseline-not-found', `baseline not found: ${req.params.name}`);
+    // Secret env values are masked for viewers who are not admins or baseline maintainers (M3 §S11).
+    const masker = ctx.secrets?.maskConfigText ?? maskConfigText;
+    const transform = svc().canMaintain(req.user, doc) ? undefined : masker;
+    const { result } = await svc().diff(req.params.name, req.query.from, req.query.to, transform);
+    res.json(result);
+  }));
+
   router.get('/:ref', wrap(async (req, res) => {
     const out = await svc().get(req.params.ref);
     // Secret env values are hidden from viewers who are not admins or baseline maintainers (M3 §S11).
