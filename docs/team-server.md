@@ -137,3 +137,44 @@ macOS 에서는 `INGEST_HOST=0.0.0.0` 이 필요한 경우 pf 로 4310 을 외�
    ```
    Run 수명은 설정의 `run.ttl`(기본 8h, 최대 24h)과 `run.idleTimeout`(기본 2h)으로 정합니다.
    Run 은 TTL 만료 또는 유휴 타임아웃 시 자동 정지되며, `airsim extend <runId> --ttl 2h` 로 연장할 수 있습니다. 사용자당 동시 Run 수 제한(`SIM_USER_MAX_RUNS`, 기본 2)을 넘으면 종료 코드 7 로 거절됩니다.
+
+## 6. Expose 게이트웨이 (인증된 와일드카드 접근)
+
+Run 의 expose 포트를 팀원에게 직접 열지 않고, 플랫폼 로그인 세션을 확인한 뒤 프록시하는 게이트웨이입니다.
+`Host: <serviceId>--<runId>.<도메인>` 요청을 해당 Run 의 expose URL 로 전달하며, 세션이 없으면 401, 알 수 없는 Run/서비스면 404 를 반환합니다.
+HTTP 와 WebSocket 업그레이드를 모두 지원합니다.
+
+| 변수 | 설명 |
+| --- | --- |
+| `SIM_EXPOSE_GATEWAY_PORT` | 게이트웨이 리슨 포트 (미설정 시 비활성) |
+| `SIM_EXPOSE_DOMAIN` | 와일드카드 도메인 (예: `expose.sim.example.com`) |
+
+세션 쿠키가 와일드카드 호스트에 전달되려면 DNS 에 `*.expose.sim.example.com` 을 등록하고 와일드카드 인증서를 준비해야 합니다.
+이 경우 세션 쿠키 도메인이 하위 도메인과 공유되는 구성(같은 상위 도메인)이거나, Bearer 토큰 헤더로 접근해야 합니다.
+
+Caddy (와일드카드 인증서는 DNS 챌린지 플러그인 필요):
+
+```caddyfile
+*.expose.sim.example.com {
+    tls { dns cloudflare {env.CF_API_TOKEN} }
+    reverse_proxy 127.0.0.1:4320
+}
+```
+
+nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name *.expose.sim.example.com;
+    ssl_certificate     /etc/ssl/wildcard.crt;
+    ssl_certificate_key /etc/ssl/wildcard.key;
+    location / {
+        proxy_pass http://127.0.0.1:4320;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+    }
+}
+```
