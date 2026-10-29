@@ -71,7 +71,7 @@ export function loadGolden(name, overrides) {
 /** Starts the Protocol Server in-process with a unique database and returns test helpers. */
 export async function startStack(serverOverrides = {}) {
   ensureImages();
-  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
   const suffix = randomBytes(5).toString('hex');
   const dbName = `airsim_test_${suffix}`;
   const designerDbName = `airsim_test_designer_${suffix}`;

@@ -49,5 +49,9 @@ npm start              # Protocol Server (admin http://localhost:4300, ingest :4
 
 Helper: `node scripts/check-syntax.mjs <file...>` checks JS/JSX syntax with esbuild.
 
-Tests that need MongoDB use `MONGODB_URI` (default `mongodb://localhost:27017`); tests that need
-Docker run only with `AIRSIM_DOCKER_TESTS=1`.
+Tests that need MongoDB use `MONGODB_URI` (default `mongodb://127.0.0.1:27018`): a throwaway test database
+in the Docker container `airsim-test-mongo` (data in tmpfs) that `npm test` / `npm run test:e2e` start automatically
+via `scripts/test-mongo.mjs` (run it yourself before `node --test <file>`). Tests create and drop hundreds of
+databases, which jams a MongoDB whose data directory is a macOS bind mount, so they never use the regular
+`mongodb` container. Set `MONGODB_URI` to use another server. Tests that need Docker run only with
+`AIRSIM_DOCKER_TESTS=1`.

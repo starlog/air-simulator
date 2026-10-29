@@ -4,7 +4,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { MongoClient } from 'mongodb';
 import { createTeamStore } from '../server/store/team.js';
 
-const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
 const dbName = `airsim_test_${randomBytes(6).toString('hex')}`;
 let client;
 let db;

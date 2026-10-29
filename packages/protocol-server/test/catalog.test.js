@@ -4,7 +4,7 @@ import { MongoClient } from 'mongodb';
 import { createCatalog } from '../server/catalog/index.js';
 import { seedDesignerDb, randomDbName } from './helpers/designer-fixtures.js';
 
-const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
 const dbName = randomDbName();
 let client;
 let catalog;

@@ -7,7 +7,7 @@ import { createAdminApp } from '../server/app.js';
 import { createAuth, parseCookies, signJwt, verifyJwt, SESSION_COOKIE } from '../server/auth/index.js';
 import { startFakeOidc } from './helpers/fake-oidc.js';
 
-const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
 const dbName = `airsim_test_${randomBytes(6).toString('hex')}`;
 const CLIENT_ID = 'airsim-test-client';
 const CLIENT_SECRET = 'airsim-test-secret';

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { MongoClient } from 'mongodb';
 import { startServer } from '../server/index.js';
 
-const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
 const dbName = `airsim_test_${crypto.randomBytes(5).toString('hex')}`;
 let srv;
 

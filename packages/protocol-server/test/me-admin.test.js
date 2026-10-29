@@ -6,7 +6,7 @@ import { createTeamStore } from '../server/store/team.js';
 import { createAdminApp } from '../server/app.js';
 import { createAuth } from '../server/auth/index.js';
 
-const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
 const dbName = `airsim_test_${randomBytes(6).toString('hex')}`;
 
 let client;

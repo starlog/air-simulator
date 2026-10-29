@@ -8,7 +8,7 @@ import { createEventsRouter } from '../server/routes/events.js';
 import { createMetricsRouter } from '../server/routes/metrics.js';
 import { errorMiddleware } from '../server/errors.js';
 
-const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
 const dbName = `airsim_test_${randomBytes(6).toString('hex')}`;
 let client;
 let server;

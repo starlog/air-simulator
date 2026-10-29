@@ -7,7 +7,7 @@ import { createStore } from '../server/store/index.js';
 import { createIngestApp } from '../server/app.js';
 import { createIngest } from '../server/ingest/index.js';
 
-const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
 const dbName = `airsim_test_${randomBytes(6).toString('hex')}`;
 let client;
 let store;
