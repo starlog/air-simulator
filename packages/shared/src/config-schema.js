@@ -1,10 +1,446 @@
-// Simulation config schema (airsim.yaml) — validation and normalization.
+// Simulation config schema (airsim/v1) — validation and normalization.
+import { z } from 'zod';
+
+const API_VERSION = 'airsim/v1';
+const RESERVED_IDS = ['target', 'proxy', 'host', 'unknown', 'airsim', 'driver'];
+const ID_RE = /^[a-z][a-z0-9-]{1,30}$/;
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+const DURATION_UNITS = { ms: 1, s: 1000, m: 60000, h: 3600000 };
+const MEMORY_UNITS = { '': 1, b: 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3 };
+const MAX_MEMORY = 8 * 1024 ** 3;
+const MAX_CPUS = 4;
+
+/** Parses "500ms" / "2s" / "5m" / "8h" (or a number of ms) to milliseconds; null when invalid. */
+function parseDurationMs(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? v : null;
+  if (typeof v !== 'string') return null;
+  const m = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(v.trim());
+  return m ? Math.round(Number(m[1]) * DURATION_UNITS[m[2]]) : null;
+}
+
+/** Parses "256m" / "2g" / "1024k" / "512" (bytes) to bytes; null when invalid. */
+function parseMemoryBytes(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
+  if (typeof v !== 'string') return null;
+  const m = /^(\d+(?:\.\d+)?)([kmg]?)b?$/i.exec(v.trim());
+  return m ? Math.round(Number(m[1]) * MEMORY_UNITS[m[2].toLowerCase()]) : null;
+}
+
+const duration = z.union([z.string(), z.number()]).transform((v, ctx) => {
+  const ms = parseDurationMs(v);
+  if (ms === null) {
+    ctx.addIssue({ code: 'custom', message: `invalid duration "${v}" (expected e.g. "500ms", "2s", "5m", "8h")` });
+    return z.NEVER;
+  }
+  return ms;
+});
+
+const memory = z.union([z.string(), z.number()]).transform((v, ctx) => {
+  const b = parseMemoryBytes(v);
+  if (b === null) {
+    ctx.addIssue({ code: 'custom', message: `invalid memory size "${v}" (expected e.g. "256m", "2g")` });
+    return z.NEVER;
+  }
+  return b;
+});
+
+const port = z.number().int().min(1).max(65535);
+const strictObj = (shape) => z.strictObject(shape);
+const strMap = z.record(z.string(), z.string());
+const strArr = z.array(z.string());
+const semverOrLatest = z.string().refine((s) => s === 'latest' || SEMVER_RE.test(s), {
+  message: 'must be a semver version or "latest"',
+});
+const semverOrNone = z.string().refine((s) => s === 'none' || SEMVER_RE.test(s), {
+  message: 'must be a semver version or "none"',
+});
+
+const request = strictObj({
+  path: z.string(),
+  query: z.record(z.string(), z.unknown()).optional(),
+  headers: strMap.optional(),
+  body: z.unknown().optional(),
+});
+
+const resources = strictObj({
+  cpus: z.number().positive().max(MAX_CPUS).optional(),
+  memory: memory.refine((b) => b <= MAX_MEMORY, { message: 'memory must not exceed 8g' }).optional(),
+  memoryReservation: memory.optional(),
+});
+
+const healthcheck = strictObj({
+  http: strictObj({ port, path: z.string().optional() }).optional(),
+  tcp: strictObj({ port }).optional(),
+  interval: duration.optional(),
+  timeout: duration.optional(),
+  retries: z.number().int().min(0).optional(),
+}).refine((h) => !(h.http && h.tcp), { message: 'healthcheck must use either http or tcp, not both' });
+
+const simulation = strictObj({
+  changeSensitivity: z.enum(['any', 'impact']).optional(),
+  addedPolicy: z.enum(['simulate', 'reject']).optional(),
+  changedPolicy: z.enum(['simulate', 'bypass']).optional(),
+  removedPolicy: z.enum(['reject', 'bypass']).optional(),
+  unknownPolicy: z.enum(['bypass', 'reject']).optional(),
+  legacyPathPolicy: z.enum(['bypass', 'reject']).optional(),
+  pendingPolicy: z.enum(['simulate', 'reject']).optional(),
+  validateRequests: z.enum(['off', 'log']).optional(),
+  rejectResponse: strictObj({
+    rest: strictObj({ status: z.number().int().min(100).max(599).optional() }).optional(),
+    jsonrpc: strictObj({ code: z.number().int().optional() }).optional(),
+    wsHandshake: strictObj({ status: z.number().int().min(100).max(599).optional() }).optional(),
+  }).optional(),
+  overrides: z.array(strictObj({
+    operation: z.string(),
+    decision: z.enum(['bypass', 'simulate', 'reject']),
+    protocol: z.string().optional(),
+  })).optional(),
+  stubs: z.array(strictObj({
+    operation: z.string(),
+    protocol: z.string().optional(),
+    respond: strictObj({
+      status: z.number().int().optional(),
+      headers: strMap.optional(),
+      body: z.unknown().optional(),
+      bodyRaw: z.string().optional(),
+      rpcError: z.unknown().optional(),
+    }),
+  })).optional(),
+});
+
+const capture = strictObj({
+  maxBodyBytes: z.number().int().min(0).optional(),
+  redact: strArr.optional(),
+  redactDefaults: z.boolean().optional(),
+});
+
+const proxy = strictObj({
+  decisionHeader: z.boolean().optional(),
+  upstreamTimeout: duration.optional(),
+});
+
+const restart = z.string().regex(/^(no|on-failure(:\d+)?)$/, {
+  message: 'must be "no", "on-failure" or "on-failure:N"',
+});
+
+const tunables = {
+  resources: resources.optional(),
+  pidsLimit: z.number().int().positive().optional(),
+  healthcheck: healthcheck.optional(),
+  startupTimeout: duration.optional(),
+  failFast: z.boolean().optional(),
+  restart: restart.optional(),
+  stopGracePeriod: duration.optional(),
+  proxy: proxy.optional(),
+  simulation: simulation.optional(),
+  capture: capture.optional(),
+  strictMetadata: z.boolean().optional(),
+};
+const TUNABLE_KEYS = Object.keys(tunables);
+
+const serveEntry = strictObj({
+  protocol: z.string().min(1),
+  port,
+  basePath: z.string().optional(),
+  targetBasePath: z.string().optional(),
+  supportedVersion: semverOrNone.optional(),
+  systemPaths: strArr.optional(),
+  extraFeatures: z.unknown().optional(),
+  pendingFeatures: z.unknown().optional(),
+  featuresVersion: z.string().optional(),
+  declaredBasePath: z.string().optional(),
+}).superRefine((s, ctx) => {
+  if (s.extraFeatures !== undefined && s.pendingFeatures !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['pendingFeatures'], message: 'extraFeatures and pendingFeatures cannot be used in the same serves entry' });
+  }
+  if (s.extraFeatures !== undefined && s.featuresVersion === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['featuresVersion'], message: 'featuresVersion is required when extraFeatures is set' });
+  }
+});
+
+const fileEntry = strictObj({
+  path: z.string(),
+  content: z.string(),
+  mode: z.union([z.string(), z.number()]).optional(),
+  uid: z.number().int().optional(),
+  gid: z.number().int().optional(),
+  from: z.unknown().optional(),
+}).superRefine((f, ctx) => {
+  if (f.from !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['from'], message: '"from" must be resolved by the CLI before validation; use "content"' });
+  }
+});
+
+const serviceSchema = strictObj({
+  id: z.string().regex(ID_RE, { message: 'id must match ^[a-z][a-z0-9-]{1,30}$' })
+    .refine((id) => !RESERVED_IDS.includes(id), { message: `id is reserved (${RESERVED_IDS.join(', ')})` }),
+  image: z.string().min(1).optional(),
+  virtual: z.boolean().optional(),
+  env: strMap.optional(),
+  command: strArr.optional(),
+  entrypoint: strArr.optional(),
+  workingDir: z.string().optional(),
+  files: z.array(fileEntry).optional(),
+  volumes: strArr.optional(),
+  privileged: z.boolean().optional(),
+  pidMode: z.string().optional(),
+  dockerSocket: z.boolean().optional(),
+  serves: z.array(serveEntry).optional(),
+  metadata: strictObj({
+    serverName: z.string(),
+    releaseVersion: z.string(),
+    protocols: z.unknown().optional(),
+    endpoint: z.string().optional(),
+  }).optional(),
+  metadataOverride: z.boolean().optional(),
+  dependsOn: z.array(strictObj({
+    service: z.string(),
+    condition: z.enum(['started', 'healthy']),
+  })).optional(),
+  expose: z.array(strictObj({ port, hostPort: port.optional() })).optional(),
+  consumes: strArr.optional(),
+  ui: strictObj({
+    group: z.string().optional(),
+    order: z.number().optional(),
+    size: z.enum(['s', 'm', 'l']).optional(),
+    pinnedOperations: strArr.optional(),
+    color: z.string().optional(),
+    icon: z.string().optional(),
+    hidden: z.boolean().optional(),
+  }).optional(),
+  ...tunables,
+});
+
+const topSchema = strictObj({
+  apiVersion: z.literal(API_VERSION, { message: `apiVersion must be "${API_VERSION}"` }),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  protocols: z.array(strictObj({ ref: z.string(), version: semverOrLatest })).optional(),
+  compat: z.array(strictObj({
+    serverName: z.string(),
+    releaseRange: z.string(),
+    protocol: z.string(),
+    protocolVersion: z.string(),
+  })).optional(),
+  extends: z.union([z.string(), strArr]).optional(),
+  conformance: strictObj({
+    fixtures: z.array(strictObj({
+      operation: z.string(),
+      protocol: z.string().optional(),
+      request: request.optional(),
+    })).optional(),
+    auth: strictObj({ protocol: z.string().optional(), headers: strMap.optional() }).optional(),
+    timeout: duration.optional(),
+  }).optional(),
+  run: strictObj({
+    audit: strictObj({ onViolation: z.enum(['stop', 'warn']).optional() }).optional(),
+    cleanupOnFailure: z.boolean().optional(),
+    keepContainers: z.boolean().optional(),
+    allowUnsafe: z.boolean().optional(),
+  }).optional(),
+  defaults: strictObj(tunables).optional(),
+  services: z.array(serviceSchema).optional(),
+});
+
+function deepFreeze(o) {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  }
+  return o;
+}
 
 /**
- * Built-in defaults merged under every parsed config.
+ * Built-in defaults merged under every parsed config (durations in ms, memory in bytes).
  * @type {Record<string, unknown>}
  */
-export const BUILTIN_DEFAULTS = Object.freeze({});
+export const BUILTIN_DEFAULTS = deepFreeze({
+  resources: { cpus: 2, memory: 2 * 1024 ** 3, memoryReservation: 256 * 1024 ** 2 },
+  pidsLimit: 1024,
+  healthcheck: { interval: 2000, timeout: 1000, retries: 3 },
+  startupTimeout: 120000,
+  failFast: true,
+  restart: 'no',
+  stopGracePeriod: 10000,
+  proxy: { decisionHeader: true, upstreamTimeout: 30000 },
+  simulation: {
+    changeSensitivity: 'any',
+    addedPolicy: 'simulate',
+    changedPolicy: 'simulate',
+    removedPolicy: 'reject',
+    unknownPolicy: 'bypass',
+    legacyPathPolicy: 'bypass',
+    pendingPolicy: 'simulate',
+    validateRequests: 'log',
+    rejectResponse: { rest: { status: 410 }, jsonrpc: { code: -32601 }, wsHandshake: { status: 404 } },
+    overrides: [],
+    stubs: [],
+  },
+  capture: { maxBodyBytes: 65536, redact: [], redactDefaults: true },
+  strictMetadata: false,
+  run: {
+    audit: { onViolation: 'stop' },
+    cleanupOnFailure: true,
+    keepContainers: false,
+    allowUnsafe: false,
+  },
+  conformance: { timeout: 10000 },
+});
+
+const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Deep merge: objects merge, arrays and scalars replace; undefined in b is skipped. Always clones. */
+function deepMerge(a, b) {
+  if (b === undefined) return clone(a);
+  if (isPlain(a) && isPlain(b)) {
+    const out = {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) out[k] = deepMerge(a[k], b[k]);
+    return out;
+  }
+  return clone(b);
+}
+
+function clone(v) {
+  if (Array.isArray(v)) return v.map(clone);
+  if (isPlain(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)]));
+  return v;
+}
+
+function fmtPath(path) {
+  let s = '';
+  for (const seg of path) {
+    if (typeof seg === 'number') s += `[${seg}]`;
+    else s += s ? `.${String(seg)}` : String(seg);
+  }
+  return s;
+}
+
+const arr = (v) => (Array.isArray(v) ? v : []);
+const obj = (v) => (isPlain(v) ? v : {});
+
+/** Cross-field checks, run defensively on the raw input so they report alongside structural errors. */
+function crossValidate(input, add) {
+  const root = obj(input);
+  const allowUnsafe = obj(root.run).allowUnsafe === true;
+  const services = arr(root.services);
+  const ids = new Map();
+  services.forEach((s, i) => {
+    const id = obj(s).id;
+    if (typeof id !== 'string') return;
+    if (ids.has(id)) add(`services[${i}].id`, `duplicate service id "${id}" (also services[${ids.get(id)}])`);
+    else ids.set(id, i);
+  });
+
+  const tcpOwners = new Map(); // port -> first service index
+  const graph = new Map();
+
+  services.forEach((raw, i) => {
+    const s = obj(raw);
+    const base = `services[${i}]`;
+    if (s.virtual !== true && (s.image === undefined || s.image === null || s.image === '')) {
+      add(`${base}.image`, 'image is required unless virtual: true');
+    }
+    if (!allowUnsafe) {
+      if (Array.isArray(s.volumes) && s.volumes.length) add(`${base}.volumes`, 'volumes require run.allowUnsafe: true');
+      if (s.privileged !== undefined && s.privileged !== false) add(`${base}.privileged`, 'privileged requires run.allowUnsafe: true');
+      if (s.pidMode !== undefined) add(`${base}.pidMode`, 'pidMode requires run.allowUnsafe: true');
+      if (s.dockerSocket !== undefined && s.dockerSocket !== false) add(`${base}.dockerSocket`, 'dockerSocket requires run.allowUnsafe: true');
+    }
+
+    arr(s.files).forEach((f, k) => {
+      if (obj(f).from !== undefined) {
+        add(`${base}.files[${k}].from`, '"from" must be resolved by the CLI before validation; use "content"');
+      }
+    });
+
+    const servedPorts = new Set();
+    arr(s.serves).forEach((sv, k) => {
+      const e = obj(sv);
+      if (Number.isInteger(e.port)) servedPorts.add(e.port);
+      if (e.protocol === 'tcp' && Number.isInteger(e.port)) {
+        if (tcpOwners.has(e.port) && tcpOwners.get(e.port) !== i) {
+          add(`${base}.serves[${k}].port`, `tcp port ${e.port} is served by more than one service`);
+        } else if (!tcpOwners.has(e.port)) tcpOwners.set(e.port, i);
+      }
+    });
+
+    arr(s.expose).forEach((ex, k) => {
+      const e = obj(ex);
+      if (e.hostPort !== undefined && !allowUnsafe) {
+        add(`${base}.expose[${k}].hostPort`, 'hostPort requires run.allowUnsafe: true');
+      }
+      if (Number.isInteger(e.port) && !servedPorts.has(e.port)) {
+        add(`${base}.expose[${k}].port`, `port ${e.port} is not declared in this service's serves`);
+      }
+    });
+
+    arr(s.consumes).forEach((c, k) => {
+      if (typeof c === 'string' && !ids.has(c)) add(`${base}.consumes[${k}]`, `unknown service "${c}"`);
+    });
+
+    const deps = [];
+    arr(s.dependsOn).forEach((d, k) => {
+      const name = obj(d).service;
+      if (typeof name !== 'string') return;
+      if (!ids.has(name)) add(`${base}.dependsOn[${k}].service`, `unknown service "${name}"`);
+      else deps.push({ name, k });
+    });
+    if (typeof s.id === 'string') graph.set(s.id, deps);
+  });
+
+  // Cycle detection (DFS with colors); report once per cycle at the edge that closes it.
+  const state = new Map();
+  const stack = [];
+  const visit = (id) => {
+    state.set(id, 1);
+    stack.push(id);
+    for (const { name, k } of graph.get(id) || []) {
+      if (state.get(name) === 1) {
+        const cyc = [...stack.slice(stack.indexOf(name)), name].join(' -> ');
+        add(`services[${ids.get(id)}].dependsOn[${k}].service`, `dependsOn cycle detected: ${cyc}`);
+      } else if (!state.has(name)) visit(name);
+    }
+    stack.pop();
+    state.set(id, 2);
+  };
+  for (const id of graph.keys()) if (!state.has(id)) visit(id);
+}
+
+function applyDefaults(data) {
+  const defaults = obj(data.defaults);
+  const config = {
+    ...data,
+    run: deepMerge(BUILTIN_DEFAULTS.run, data.run),
+    conformance: deepMerge(BUILTIN_DEFAULTS.conformance, data.conformance),
+    protocols: data.protocols ?? [],
+    compat: data.compat ?? [],
+  };
+  config.services = arr(data.services).map((svc) => {
+    const out = { ...svc };
+    for (const key of TUNABLE_KEYS) {
+      let dv = defaults[key];
+      const sv = svc[key];
+      if (key === 'healthcheck' && isPlain(dv) && isPlain(sv)) {
+        // A service's probe kind replaces the one inherited from defaults.
+        dv = { ...dv };
+        if (sv.http) delete dv.tcp;
+        if (sv.tcp) delete dv.http;
+      }
+      out[key] = deepMerge(deepMerge(BUILTIN_DEFAULTS[key], dv), sv);
+    }
+    out.virtual = svc.virtual === true;
+    out.env = svc.env ?? {};
+    out.files = svc.files ?? [];
+    out.serves = svc.serves ?? [];
+    out.dependsOn = svc.dependsOn ?? [];
+    out.expose = svc.expose ?? [];
+    out.consumes = svc.consumes ?? [];
+    out.metadataOverride = svc.metadataOverride === true;
+    return out;
+  });
+  return config;
+}
 
 /**
  * Validates and normalizes a raw simulation config object.
@@ -13,5 +449,40 @@ export const BUILTIN_DEFAULTS = Object.freeze({});
  *   ok is true when there are no errors; config is the normalized config (null when invalid).
  */
 export function parseConfig(input) {
-  throw new Error('not implemented: parseConfig');
+  const errors = [];
+  const seen = new Set();
+  const add = (path, message) => {
+    const key = `${path}\u0000${message}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    errors.push({ path, message });
+  };
+
+  if (!isPlain(input)) {
+    add('', 'config must be an object');
+    return { ok: false, config: null, errors };
+  }
+
+  const res = topSchema.safeParse(input);
+  if (!res.success) {
+    for (const issue of res.error.issues) {
+      if (issue.code === 'unrecognized_keys') {
+        for (const k of issue.keys) add(fmtPath([...issue.path, k]), `unknown field "${k}"`);
+      } else {
+        add(fmtPath(issue.path), issue.message);
+      }
+    }
+  }
+  crossValidate(input, add);
+
+  if (errors.length) return { ok: false, config: null, errors };
+
+  const config = applyDefaults(res.data);
+  config.services.forEach((s, i) => {
+    if (s.resources.memoryReservation > s.resources.memory) {
+      add(`services[${i}].resources.memoryReservation`, 'memoryReservation must not exceed memory');
+    }
+  });
+  if (errors.length) return { ok: false, config: null, errors };
+  return { ok: true, config, errors: [] };
 }
