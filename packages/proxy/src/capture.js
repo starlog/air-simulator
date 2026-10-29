@@ -1,11 +1,340 @@
-// Body capture and redaction for traffic events.
+// Traffic event capture: masking, truncation, trace ids, peers.
+import { uuidv7 } from '@airsim/shared/events';
+
+const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
+const DEFAULT_MAX_BODY = 65536;
+const VALIDATION_WAIT_MS = 2000;
+
+function maskValue(v) {
+  const s = String(v);
+  const m = /^([A-Za-z][\w-]*)\s+(\S.*)$/.exec(s);
+  const scheme = m ? m[1] : '';
+  const secret = m ? m[2] : s;
+  const tail = secret.length > 4 ? secret.slice(-4) : '';
+  return `${scheme ? `${scheme} ` : ''}****${tail}`;
+}
+
+function lowerHeaders(headers) {
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    if (v === undefined) continue;
+    out[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v);
+  }
+  return out;
+}
+
+function parsePath(expr) {
+  if (typeof expr !== 'string' || !expr.startsWith('$')) return null;
+  const tokens = [];
+  const re = /\.\.([\w-]+)|\.([\w-]+)|\[\*\]|\[(\d+)\]|\['([^']+)'\]/g;
+  let pos = 1;
+  let m;
+  while (pos < expr.length) {
+    re.lastIndex = pos;
+    m = re.exec(expr);
+    if (!m || m.index !== pos) return null;
+    if (m[1]) tokens.push({ t: 'deep', k: m[1] });
+    else if (m[2]) tokens.push({ t: 'key', k: m[2] });
+    else if (m[3] !== undefined) tokens.push({ t: 'idx', k: Number(m[3]) });
+    else if (m[4]) tokens.push({ t: 'key', k: m[4] });
+    else tokens.push({ t: 'all' });
+    pos = re.lastIndex;
+  }
+  return tokens;
+}
+
+function applyTokens(node, tokens, i) {
+  if (node === null || typeof node !== 'object' || i >= tokens.length) return;
+  const tok = tokens[i];
+  const last = i === tokens.length - 1;
+  if (tok.t === 'key') {
+    if (Array.isArray(node)) return;
+    if (!Object.prototype.hasOwnProperty.call(node, tok.k)) return;
+    if (last) node[tok.k] = '****';
+    else applyTokens(node[tok.k], tokens, i + 1);
+  } else if (tok.t === 'idx') {
+    if (!Array.isArray(node) || tok.k >= node.length) return;
+    if (last) node[tok.k] = '****';
+    else applyTokens(node[tok.k], tokens, i + 1);
+  } else if (tok.t === 'all') {
+    const keys = Array.isArray(node) ? node.keys() : Object.keys(node);
+    for (const k of keys) {
+      if (last) node[k] = '****';
+      else applyTokens(node[k], tokens, i + 1);
+    }
+  } else if (tok.t === 'deep') {
+    const walk = (n) => {
+      if (n === null || typeof n !== 'object') return;
+      if (!Array.isArray(n) && Object.prototype.hasOwnProperty.call(n, tok.k)) {
+        if (last) n[tok.k] = '****';
+        else applyTokens(n[tok.k], tokens, i + 1);
+      }
+      for (const c of Array.isArray(n) ? n : Object.values(n)) walk(c);
+    };
+    walk(node);
+  }
+}
+
+function isTextual(ct) {
+  const c = String(ct || '').toLowerCase();
+  return c.startsWith('text/') || c.includes('json') || c.includes('+json');
+}
+function isJson(ct) {
+  return String(ct || '').toLowerCase().includes('json');
+}
 
 /**
  * Body capture and redaction for traffic events.
- * @param {object} plan Compiled service plan (capture settings).
- * @param {object} [options]
- * @returns {object} { body(buffer, headers), headers(headers) }
+ * @param {object} plan Compiled service plan (capture settings, peers).
+ * @param {object} [options] { serviceId, runId }
  */
-export function createCapture(plan, options) {
-  throw new Error('not implemented: createCapture');
+export function createCapture(plan, options = {}) {
+  const cap = (plan && plan.capture) || {};
+  const maxBody = Number.isInteger(cap.maxBodyBytes) && cap.maxBodyBytes >= 0 ? cap.maxBodyBytes : DEFAULT_MAX_BODY;
+  const redactDefaults = cap.redactDefaults !== false;
+  const redactPaths = (Array.isArray(cap.redact) ? cap.redact : []).map(parsePath).filter(Boolean);
+  const { serviceId, runId } = options;
+
+  function maskHeaders(headers) {
+    const h = lowerHeaders(headers);
+    if (redactDefaults) {
+      for (const k of Object.keys(h)) if (SENSITIVE_HEADERS.has(k)) h[k] = maskValue(h[k]);
+    }
+    return h;
+  }
+
+  function peerOf(remoteAddress) {
+    let a = String(remoteAddress || '');
+    if (a.toLowerCase().startsWith('::ffff:')) a = a.slice(7);
+    if (!a) return 'unknown';
+    if (plan && plan.ctlGateway && a === plan.ctlGateway) return 'host';
+    const peers = (plan && plan.peers) || {};
+    if (Object.prototype.hasOwnProperty.call(peers, a)) return peers[a];
+    return 'unknown';
+  }
+
+  function traceId(headers) {
+    const h = lowerHeaders(headers);
+    return h['x-air-trace-id'] || uuidv7();
+  }
+
+  function bodyOf(buffers, size, headers) {
+    const buf = buffers.length ? Buffer.concat(buffers) : Buffer.alloc(0);
+    const ct = (headers && headers['content-type']) || '';
+    const truncated = size > buf.length;
+    if (buf.length === 0) return { body: size > 0 ? '' : null, bodySize: size, truncated, encoding: 'utf-8' };
+    if (!isTextual(ct)) {
+      return { body: buf.toString('base64'), bodySize: size, truncated, encoding: 'base64' };
+    }
+    let text = buf.toString('utf8');
+    if (!truncated && isJson(ct) && redactPaths.length) {
+      try {
+        const doc = JSON.parse(text);
+        for (const tokens of redactPaths) applyTokens(doc, tokens, 0);
+        text = JSON.stringify(doc);
+      } catch {
+        /* not valid JSON: keep text */
+      }
+    }
+    return { body: text, bodySize: size, truncated, encoding: 'utf-8' };
+  }
+
+  function newAccumulator() {
+    return { chunks: [], kept: 0, size: 0 };
+  }
+  function accumulate(acc, chunk) {
+    if (chunk === undefined || chunk === null) return;
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    acc.size += b.length;
+    const room = maxBody - acc.kept;
+    if (room > 0) {
+      const part = b.length > room ? b.subarray(0, room) : b;
+      acc.chunks.push(part);
+      acc.kept += part.length;
+    }
+  }
+
+  function startHttp(reqInfo = {}) {
+    const startedAt = reqInfo.ts ? new Date(reqInfo.ts).getTime() : Date.now();
+    const reqHeadersRaw = lowerHeaders(reqInfo.headers);
+    const event = {
+      _id: uuidv7(),
+      phase: 'complete',
+      runId,
+      serviceId,
+      ts: new Date(startedAt),
+      endTs: null,
+      kind: reqInfo.kind || 'http',
+      system: !!reqInfo.system,
+      direction: reqInfo.direction || 'ingress',
+      peer: reqInfo.peer || { from: 'unknown', to: serviceId },
+      traceId: traceId(reqInfo.headers),
+      spanId: uuidv7(),
+      protocolId: null,
+      protocolType: null,
+      operationKey: null,
+      routeKey: null,
+      classification: 'unknown',
+      decision: 'passthrough',
+      decidedBy: 'policy',
+      declared: false,
+      decisionReason: null,
+      planRevision: plan && plan.revision !== undefined ? plan.revision : (plan && plan.planRevision) ?? null,
+      request: {
+        method: reqInfo.method || null,
+        path: reqInfo.path || null,
+        query: reqInfo.query || '',
+        headers: maskHeaders(reqInfo.headers),
+        body: null,
+        bodySize: 0,
+        truncated: false,
+        encoding: 'utf-8',
+      },
+      response: { status: null, headers: {}, body: null, bodySize: 0, truncated: false, encoding: 'utf-8' },
+      timing: { totalMs: 0, upstreamMs: 0, simulatedDelayMs: 0 },
+    };
+    const parent = reqHeadersRaw['x-air-span-id'];
+    if (parent) event.parentSpanId = parent;
+
+    const reqAcc = newAccumulator();
+    const resAcc = newAccumulator();
+    let resHeadersRaw = {};
+    let validation;
+    let validationPromise = null;
+
+    const rec = {
+      event,
+      traceId: event.traceId,
+      spanId: event.spanId,
+      setDecision(match = {}) {
+        const op = match.operation || {};
+        const proto = match.protocol || {};
+        event.decision = match.decision || event.decision;
+        event.classification = match.classification || event.classification;
+        event.decidedBy = match.decidedBy || event.decidedBy;
+        event.decisionReason = match.reason ?? match.decisionReason ?? null;
+        event.declared = match.declared !== undefined ? !!match.declared : !!match.operation;
+        event.operationKey = match.operationKey ?? op.key ?? event.operationKey;
+        event.routeKey = match.routeKey ?? op.routeKey ?? op.key ?? event.routeKey;
+        event.protocolId = match.protocolId ?? proto.protocolId ?? proto.id ?? event.protocolId;
+        event.protocolType = match.protocolType ?? proto.type ?? proto.protocolType ?? event.protocolType;
+        if (match.system !== undefined) event.system = !!match.system;
+        if (match.rewritePath) {
+          event.rewrite = { from: event.request.path, to: match.rewritePath };
+        }
+        if (match.legacyPath) event.legacyPath = true;
+        if (match.kind) event.kind = match.kind;
+      },
+      setRequestBody(chunk) {
+        accumulate(reqAcc, chunk);
+      },
+      setResponse(status, headers) {
+        event.response.status = status;
+        resHeadersRaw = lowerHeaders(headers);
+        event.response.headers = maskHeaders(headers);
+      },
+      addResponseChunk(chunk) {
+        accumulate(resAcc, chunk);
+      },
+      setTiming(t) {
+        Object.assign(event.timing, t);
+      },
+      setRpcError(err) {
+        event.response.rpcError = err;
+      },
+      setError(code, message) {
+        event.error = { code, message };
+      },
+      setValidation(v) {
+        if (v && typeof v.then === 'function') validationPromise = v;
+        else validation = v;
+      },
+      async finish() {
+        if (validationPromise) {
+          let timer;
+          const timeout = new Promise((resolve) => {
+            timer = setTimeout(() => resolve('__timeout__'), VALIDATION_WAIT_MS);
+          });
+          try {
+            const r = await Promise.race([validationPromise, timeout]);
+            validation = r === '__timeout__' ? [{ skipped: true, reason: 'timeout' }] : r;
+          } catch (err) {
+            validation = [{ skipped: true, reason: 'error', message: String(err && err.message) }];
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+        if (validation !== undefined && validation !== null) {
+          event.validation = Array.isArray(validation) ? validation : [validation];
+        }
+        Object.assign(event.request, bodyOf(reqAcc.chunks, reqAcc.size, reqHeadersRaw));
+        Object.assign(event.response, bodyOf(resAcc.chunks, resAcc.size, resHeadersRaw));
+        const end = Date.now();
+        event.endTs = new Date(end);
+        if (!event.timing.totalMs) event.timing.totalMs = Math.max(0, end - startedAt);
+        return event;
+      },
+    };
+    return rec;
+  }
+
+  function tcpOpen(info = {}) {
+    const startedAt = Date.now();
+    const base = {
+      _id: uuidv7(),
+      phase: 'open',
+      runId,
+      serviceId,
+      ts: new Date(startedAt),
+      endTs: null,
+      kind: 'tcp',
+      system: false,
+      direction: info.direction || 'ingress',
+      peer: info.peer || { from: 'unknown', to: serviceId },
+      traceId: uuidv7(),
+      spanId: uuidv7(),
+      protocolId: info.protocolId ?? null,
+      protocolType: info.protocolType ?? 'tcp',
+      operationKey: info.operationKey ?? null,
+      routeKey: info.routeKey ?? null,
+      classification: info.classification || 'unchanged',
+      decision: info.decision || 'passthrough',
+      decidedBy: info.decidedBy || 'policy',
+      declared: !!info.declared,
+      decisionReason: info.reason ?? null,
+      planRevision: plan && plan.revision !== undefined ? plan.revision : (plan && plan.planRevision) ?? null,
+      request: { method: null, path: null, query: '', headers: {}, body: null, bodySize: 0, truncated: false, encoding: 'utf-8' },
+      response: { status: null, headers: {}, body: null, bodySize: 0, truncated: false, encoding: 'utf-8' },
+      tcp: { bytesIn: 0, bytesOut: 0, durationMs: 0, closeReason: null },
+      timing: { totalMs: 0, upstreamMs: 0, simulatedDelayMs: 0 },
+    };
+    return {
+      event: base,
+      /** Event to enqueue when the connection opens (phase 'open'). */
+      opened() {
+        return { ...base, tcp: { ...base.tcp } };
+      },
+      addBytes(bytesIn = 0, bytesOut = 0) {
+        base.tcp.bytesIn += bytesIn;
+        base.tcp.bytesOut += bytesOut;
+      },
+      setError(code, message) {
+        base.error = { code, message };
+      },
+      /** Final event (phase 'closed', same _id so the store can upsert). */
+      close(closeReason = 'end', totals = {}) {
+        const end = Date.now();
+        if (totals.bytesIn !== undefined) base.tcp.bytesIn = totals.bytesIn;
+        if (totals.bytesOut !== undefined) base.tcp.bytesOut = totals.bytesOut;
+        base.phase = 'closed';
+        base.endTs = new Date(end);
+        base.tcp.durationMs = Math.max(0, end - startedAt);
+        base.tcp.closeReason = closeReason;
+        base.timing.totalMs = base.tcp.durationMs;
+        return base;
+      },
+    };
+  }
+
+  return { startHttp, tcpOpen, peerOf, traceId, maskHeaders };
 }
