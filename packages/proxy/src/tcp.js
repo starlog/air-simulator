@@ -32,12 +32,19 @@ export async function startTcpRelay(deps) {
   const servers = [];
   const sockets = new Set();
   const listeners = [];
+  const pending = new Set();
 
-  function relay(client, { direction, host, port, from, to }) {
+  function relay(client, { direction, host, port, from, to, capture: capCfg }) {
     sockets.add(client);
     const capture = resolve(deps.capture);
     const rec = capture
-      ? capture.tcpOpen({ direction, peer: { from, to } })
+      ? capture.tcpOpen({
+        direction,
+        peer: { from, to },
+        payload: capCfg && capCfg.payload === true
+          ? { enabled: true, max: capCfg.maxBytesPerDirection }
+          : undefined,
+      })
       : null;
     if (rec) {
       const opened = rec.opened();
@@ -62,13 +69,19 @@ export async function startTcpRelay(deps) {
       if (rec) {
         if (reason === 'upstream-refused') rec.setError('upstream-refused', `cannot connect to ${host}:${port}`);
         const ev = rec.close(reason, { bytesIn, bytesOut });
-        deps.ingest?.enqueue?.(ev);
-        deps.metrics?.record?.(ev);
+        const emit = () => {
+          deps.ingest?.enqueue?.(ev);
+          deps.metrics?.record?.(ev);
+        };
+        if (rec.payloadEnabled) {
+          const p = rec.finishPayload().catch(() => {}).then(emit).finally(() => pending.delete(p));
+          pending.add(p);
+        } else emit();
       }
     };
 
-    client.on('data', (b) => { bytesIn += b.length; });
-    upstream.on('data', (b) => { bytesOut += b.length; });
+    client.on('data', (b) => { bytesIn += b.length; rec?.payloadAdd?.('in', b); });
+    upstream.on('data', (b) => { bytesOut += b.length; rec?.payloadAdd?.('out', b); });
     upstream.once('connect', () => { upstreamOk = true; });
 
     client.pipe(upstream);
@@ -115,7 +128,7 @@ export async function startTcpRelay(deps) {
         (sock) => {
           const cap = resolve(deps.capture);
           const from = cap ? cap.peerOf(sock.remoteAddress) : 'unknown';
-          relay(sock, { direction: 'ingress', host: targetHost, port: l.port, from, to: deps.cfg?.serviceId });
+          relay(sock, { direction: 'ingress', host: targetHost, port: l.port, from, to: deps.cfg?.serviceId, capture: l.capture });
         },
         { direction: 'ingress', mode: 'tcp' },
       );
@@ -134,6 +147,7 @@ export async function startTcpRelay(deps) {
           port: dest.port ?? l.port,
           from: deps.cfg?.serviceId,
           to: dest.serviceId,
+          capture: l.capture,
         }),
         { direction: 'egress', mode: 'tcp' },
       );
@@ -147,6 +161,7 @@ export async function startTcpRelay(deps) {
     listeners,
     async close() {
       for (const s of sockets) s.destroy();
+      await Promise.all([...pending]);
       await Promise.all(servers.map((s) => new Promise((r) => s.close(() => r()))));
     },
   };

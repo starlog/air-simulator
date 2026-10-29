@@ -17,6 +17,8 @@ export const DEFAULT_BODY_DIR = '/tmp/airsim-bodies';
  * (`[{ part, file, size, sha256, contentType }]`). The ingest client uploads them after the event is
  * enqueued (§X10); JSON.stringify ignores it, so it never reaches the event batch.
  */
+const DEFAULT_TCP_PAYLOAD = 65536;
+const TCP_PAYLOAD_LIMIT = 10 * 1024 * 1024;
 export const FULL_BODIES = Symbol.for('airsim.fullBodies');
 
 function maskValue(v) {
@@ -617,8 +619,56 @@ export function createCapture(plan, options = {}) {
       tcp: { bytesIn: 0, bytesOut: 0, durationMs: 0, closeReason: null },
       timing: { totalMs: 0, upstreamMs: 0, simulatedDelayMs: 0 },
     };
+    // §X11: raw payload capture per direction (first `max` bytes + chunk timestamps), spilled to files.
+    const pay = info.payload && info.payload.enabled
+      ? {
+          max: Number.isInteger(info.payload.max) && info.payload.max > 0
+            ? Math.min(info.payload.max, TCP_PAYLOAD_LIMIT)
+            : DEFAULT_TCP_PAYLOAD,
+          dirs: { in: null, out: null },
+          truncated: false,
+        }
+      : null;
     return {
       event: base,
+      /** True when payload capture is on for this connection. */
+      payloadEnabled: !!pay,
+      /** Records bytes of one direction ('in' = client to server, 'out' = server to client). */
+      payloadAdd(dir, buf) {
+        if (!pay || !buf || !buf.length || (dir !== 'in' && dir !== 'out')) return;
+        let d = pay.dirs[dir];
+        if (!d) {
+          d = pay.dirs[dir] = { spill: openSpill(base._id, dir === 'in' ? 'tcp-in' : 'tcp-out'), chunks: [], size: 0 };
+        }
+        const room = pay.max - d.size;
+        if (buf.length > room) pay.truncated = true;
+        if (room <= 0) return;
+        const part = buf.length > room ? buf.subarray(0, room) : buf;
+        d.chunks.push({ offset: d.size, length: part.length, ts: new Date().toISOString() });
+        d.size += part.length;
+        spillWrite(d.spill, part);
+      },
+      /** Closes the payload spill files; sets event.tcp.payload and the full-body upload descriptors. */
+      async finishPayload() {
+        if (!pay) return;
+        const uploads = [];
+        const out = { truncated: pay.truncated };
+        for (const dir of ['in', 'out']) {
+          const d = pay.dirs[dir];
+          if (!d) continue;
+          const r = await spillClose(d.spill);
+          if (!r || r.size === 0) {
+            if (!r) out[`${dir}Dropped`] = d.spill.failed || 'write-failed';
+            continue;
+          }
+          out[dir] = { pending: true, size: r.size };
+          uploads.push({ part: dir === 'in' ? 'tcp-in' : 'tcp-out', file: d.spill.file, size: r.size, sha256: r.sha256, chunks: d.chunks });
+        }
+        base.tcp.payload = out;
+        if (uploads.length) {
+          Object.defineProperty(base, FULL_BODIES, { value: uploads, enumerable: false, configurable: true, writable: true });
+        }
+      },
       /** Event to enqueue when the connection opens (phase 'open'). */
       opened() {
         return { ...base, tcp: { ...base.tcp } };
