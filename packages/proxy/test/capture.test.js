@@ -95,3 +95,41 @@ test('tcp open/closed phases', () => {
   assert.equal(closed.tcp.closeReason, 'end');
   assert.ok(closed.endTs);
 });
+
+test('JSONPath masking holds for truncated and malformed JSON bodies', async () => {
+  const redact = plan.capture.redact;
+  const body = JSON.stringify({
+    users: [{ token: 'Zt1-AAAA', n: 1 }, { token: 'Zt2-BBBB', n: 2 }],
+    a: { b: { secret: 'Zs3-CCCC' } },
+    password: 'Zp4-DDDDDDDDDDDDDDDDDDDDDD',
+    tail: 'x'.repeat(50),
+  });
+  const run = async (maxBodyBytes, text, ct = 'application/json') => {
+    const c = mk({ ...plan, capture: { maxBodyBytes, redact } });
+    const r = c.startHttp({ method: 'POST', path: '/x', headers: { 'content-type': ct } });
+    r.setRequestBody(Buffer.from(text));
+    return (await r.finish()).request;
+  };
+  // Cut at every byte: no secret (or a prefix of one longer than 2 chars) may survive.
+  for (let cut = 1; cut < body.length; cut++) {
+    const req = await run(cut, body);
+    assert.equal(req.truncated, true);
+    assert.equal(req.bodySize, body.length);
+    for (const secret of ['Zt1-AAAA', 'Zt2-BBBB', 'Zs3-CCCC', 'Zp4-DDDDDDDDDDDDDDDDDDDDDD']) {
+      for (let k = 3; k <= secret.length; k++) {
+        assert.equal(req.body.includes(secret.slice(0, k)), false, `cut ${cut} leaked ${secret.slice(0, k)}: ${req.body}`);
+      }
+    }
+  }
+  // A cut inside the password value keeps the readable prefix and masks the value.
+  const mid = body.indexOf('Zp4-') + 6;
+  const partial = await run(mid, body);
+  assert.equal(
+    partial.body,
+    '{"users":[{"token":"****","n":1},{"token":"****","n":2}],"a":{"b":{"secret":"****"}},"password":"****"',
+  );
+  // Not JSON at all: the body is dropped rather than stored unredacted.
+  const bad = await run(1000, '{"password": oops Zp5-EEEE}');
+  assert.equal(bad.body.includes('Zp5-EEEE'), false);
+  assert.match(bad.body, /omitted/);
+});

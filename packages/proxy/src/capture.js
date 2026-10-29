@@ -75,6 +75,101 @@ function applyTokens(node, tokens, i) {
   }
 }
 
+/** True when a concrete path (keys/indexes) is selected by parsed JSONPath tokens. */
+function pathMatches(tokens, i, path, j) {
+  if (i === tokens.length) return j === path.length;
+  const tok = tokens[i];
+  if (tok.t === 'deep') {
+    for (let m = j; m < path.length; m++) {
+      if (path[m] === tok.k && pathMatches(tokens, i + 1, path, m + 1)) return true;
+    }
+    return false;
+  }
+  if (j >= path.length) return false;
+  const seg = path[j];
+  if (tok.t === 'key' && seg !== tok.k) return false;
+  if (tok.t === 'idx' && seg !== tok.k) return false;
+  return pathMatches(tokens, i + 1, path, j + 1);
+}
+
+/**
+ * Redacts JSON text that may be cut off at any byte (a truncated capture). Values at a
+ * redacted path are replaced by "****" even when the value itself is incomplete.
+ * Throws when the text is not a JSON prefix, so the caller can drop the body instead.
+ */
+function redactJsonPrefix(text, paths) {
+  const n = text.length;
+  let i = 0;
+  let out = '';
+  const skipWs = (emit) => {
+    const s = i;
+    while (i < n && (text[i] === ' ' || text[i] === '\n' || text[i] === '\r' || text[i] === '\t')) i++;
+    if (emit) out += text.slice(s, i);
+  };
+  const readString = () => {
+    const s = i++;
+    while (i < n && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+    const done = i < n;
+    if (done) i++;
+    const raw = text.slice(s, Math.min(i, n));
+    return { raw, value: done ? JSON.parse(raw) : null, done };
+  };
+  const fail = () => { throw new Error('not a JSON prefix'); };
+  function value(path, emit) {
+    skipWs(emit);
+    if (i >= n) return;
+    const masked = emit && paths.some((t) => pathMatches(t, 0, path, 0));
+    if (masked) out += '"****"';
+    const e = emit && !masked;
+    const c = text[i];
+    if (c === '{' || c === '[') {
+      const isArr = c === '[';
+      const close = isArr ? ']' : '}';
+      if (e) out += c;
+      i++;
+      for (let idx = 0; ; idx++) {
+        skipWs(e);
+        if (i >= n) return;
+        if (text[i] === close) { if (e) out += close; i++; return; }
+        let seg = idx;
+        if (!isArr) {
+          if (text[i] !== '"') fail();
+          const k = readString();
+          if (e) out += k.raw;
+          if (!k.done) return;
+          seg = k.value;
+          skipWs(e);
+          if (i >= n) return;
+          if (text[i] !== ':') fail();
+          if (e) out += ':';
+          i++;
+        }
+        value([...path, seg], e);
+        skipWs(e);
+        if (i >= n) return;
+        if (text[i] === ',') { if (e) out += ','; i++; continue; }
+        if (text[i] === close) { if (e) out += close; i++; return; }
+        fail();
+      }
+    }
+    if (c === '"') {
+      const s = readString();
+      if (e) out += s.raw;
+      return;
+    }
+    const s = i;
+    while (i < n && /[-+.\w]/.test(text[i])) i++;
+    if (i === s) fail();
+    if (e) out += text.slice(s, i);
+  }
+  value([], true);
+  skipWs(true);
+  if (i < n) fail();
+  return out;
+}
+
+const BODY_OMITTED = '[body omitted: redaction could not be applied]';
+
 function isTextual(ct) {
   const c = String(ct || '').toLowerCase();
   return c.startsWith('text/') || c.includes('json') || c.includes('+json');
@@ -127,13 +222,28 @@ export function createCapture(plan, options = {}) {
       return { body: buf.toString('base64'), bodySize: size, truncated, encoding: 'base64' };
     }
     let text = buf.toString('utf8');
-    if (!truncated && isJson(ct) && redactPaths.length) {
-      try {
-        const doc = JSON.parse(text);
+    if (isJson(ct) && redactPaths.length) {
+      // Redaction must hold before anything leaves the process, including truncated or
+      // malformed bodies: mask the JSON prefix, or drop the body when that is impossible.
+      let doc;
+      let parsed = false;
+      if (!truncated) {
+        try {
+          doc = JSON.parse(text);
+          parsed = true;
+        } catch {
+          /* fall through to the prefix redactor */
+        }
+      }
+      if (parsed) {
         for (const tokens of redactPaths) applyTokens(doc, tokens, 0);
         text = JSON.stringify(doc);
-      } catch {
-        /* not valid JSON: keep text */
+      } else {
+        try {
+          text = redactJsonPrefix(text, redactPaths);
+        } catch {
+          text = BODY_OMITTED;
+        }
       }
     }
     return { body: text, bodySize: size, truncated, encoding: 'utf-8' };
