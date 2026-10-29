@@ -1,0 +1,245 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T14:44:20.777Z",
+    "runs": [
+      "r-20261029-live",
+      "r-20261028-wallet",
+      "r-20261027-store"
+    ]
+  },
+  "responses": {
+    "GET /api/sim/archives": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "runId": "r-20261027-store",
+            "file": "r-20261027-store.tar.zst",
+            "sizeBytes": 1313,
+            "createdAt": "2026-10-29T14:44:20.705Z",
+            "expiresAt": "2027-01-27T14:44:20.705Z",
+            "runName": "store soak",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": false
+          },
+          {
+            "runId": "r-20261028-wallet",
+            "file": "r-20261028-wallet.tar.zst",
+            "sizeBytes": 1330,
+            "createdAt": "2026-10-29T14:44:20.687Z",
+            "expiresAt": "2027-01-27T14:44:20.687Z",
+            "runName": "wallet regression",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": false
+          },
+          {
+            "runId": "r-20261029-live",
+            "file": "r-20261029-live.tar.zst",
+            "sizeBytes": 1328,
+            "createdAt": "2026-10-29T14:44:20.669Z",
+            "expiresAt": "2027-01-27T14:44:20.669Z",
+            "runName": "checkout smoke",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": false
+          }
+        ]
+      }
+    },
+    "GET /api/sim/archives?owner=me": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "runId": "r-20261027-store",
+            "file": "r-20261027-store.tar.zst",
+            "sizeBytes": 1313,
+            "createdAt": "2026-10-29T14:44:20.705Z",
+            "expiresAt": "2027-01-27T14:44:20.705Z",
+            "runName": "store soak",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": false
+          },
+          {
+            "runId": "r-20261028-wallet",
+            "file": "r-20261028-wallet.tar.zst",
+            "sizeBytes": 1330,
+            "createdAt": "2026-10-29T14:44:20.687Z",
+            "expiresAt": "2027-01-27T14:44:20.687Z",
+            "runName": "wallet regression",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": false
+          },
+          {
+            "runId": "r-20261029-live",
+            "file": "r-20261029-live.tar.zst",
+            "sizeBytes": 1328,
+            "createdAt": "2026-10-29T14:44:20.669Z",
+            "expiresAt": "2027-01-27T14:44:20.669Z",
+            "runName": "checkout smoke",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": false
+          }
+        ]
+      }
+    },
+    "POST /api/sim/archives/r-20261028-wallet/import": {
+      "status": 200,
+      "body": {
+        "runId": "r-20261028-wallet",
+        "events": 2,
+        "metrics": 0,
+        "reports": 0,
+        "bodies": 1
+      }
+    },
+    "POST /api/sim/archives/r-20261028-wallet/import#run-exists": {
+      "status": 409,
+      "body": {
+        "error": "run r-20261028-wallet already exists",
+        "code": "run-exists"
+      }
+    },
+    "GET /api/sim/archives?owner=all": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "runId": "r-20261027-store",
+            "file": "r-20261027-store.tar.zst",
+            "sizeBytes": 1313,
+            "createdAt": "2026-10-29T14:44:20.705Z",
+            "expiresAt": "2027-01-27T14:44:20.705Z",
+            "runName": "store soak",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": false
+          },
+          {
+            "runId": "r-20261028-wallet",
+            "file": "r-20261028-wallet.tar.zst",
+            "sizeBytes": 1330,
+            "createdAt": "2026-10-29T14:44:20.687Z",
+            "expiresAt": "2027-01-27T14:44:20.687Z",
+            "runName": "wallet regression",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": true
+          },
+          {
+            "runId": "r-20261029-live",
+            "file": "r-20261029-live.tar.zst",
+            "sizeBytes": 1328,
+            "createdAt": "2026-10-29T14:44:20.669Z",
+            "expiresAt": "2027-01-27T14:44:20.669Z",
+            "runName": "checkout smoke",
+            "owner": {
+              "kind": "user",
+              "id": "local",
+              "email": "local@localhost"
+            },
+            "imported": false
+          }
+        ]
+      }
+    },
+    "POST /api/sim/archives/r-nope/import": {
+      "status": 404,
+      "body": {
+        "error": "no archive for run r-nope",
+        "code": "archive-not-found"
+      }
+    },
+    "GET /api/sim/runs/r-20261028-wallet": {
+      "status": 200,
+      "body": {
+        "name": "wallet regression",
+        "status": "stopped",
+        "config": {
+          "apiVersion": "airsim/v1",
+          "name": "wallet regression"
+        },
+        "owner": {
+          "kind": "user",
+          "id": "local",
+          "email": "local@localhost"
+        },
+        "eventCount": 2,
+        "createdAt": "2026-10-29T14:44:20.675Z",
+        "updatedAt": "2026-10-29T14:44:20.675Z",
+        "statusHistory": [
+          {
+            "status": "stopped",
+            "at": "2026-10-29T14:44:20.675Z",
+            "reason": null
+          }
+        ],
+        "archived": true,
+        "importedAt": "2026-10-29T14:44:20.749Z",
+        "importedBy": {
+          "id": "local",
+          "email": "local@localhost",
+          "name": "local"
+        },
+        "runId": "r-20261028-wallet",
+        "services": [
+          {
+            "_id": "r-20261028-wallet:api",
+            "createdAt": "2026-10-29T14:44:20.675Z",
+            "image": "shop-api:1",
+            "runId": "r-20261028-wallet",
+            "serviceId": "api",
+            "status": "healthy",
+            "updatedAt": "2026-10-29T14:44:20.675Z",
+            "planRevision": 1,
+            "plan": {
+              "revision": 1,
+              "savedAt": "2026-10-29T14:44:20.676Z"
+            }
+          }
+        ],
+        "expose": [],
+        "expiresAt": null
+      }
+    },
+    "POST /api/sim/archives/r-20261027-store/import": {
+      "status": 200,
+      "body": {
+        "runId": "r-20261027-store",
+        "events": 2,
+        "metrics": 0,
+        "reports": 0,
+        "bodies": 1
+      }
+    }
+  }
+}
