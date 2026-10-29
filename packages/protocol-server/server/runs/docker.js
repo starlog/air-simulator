@@ -1,4 +1,6 @@
 // Thin Docker adapter over dockerode.
+import { Readable } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import Dockerode from 'dockerode';
 import { HttpError } from '../errors.js';
 
@@ -110,6 +112,86 @@ export function parseLoadOutput(output) {
   return { imageIds, refs, output };
 }
 
+/** Maps an engine / dockerode error to the HttpError the adapter throws ('docker-error', 502). */
+function toHttpError(err) {
+  if (err instanceof HttpError) return err;
+  return new HttpError(502, 'docker-error', err?.message || String(err), err?.statusCode ? { engineStatus: err.statusCode } : undefined);
+}
+
+/**
+ * Decodes a raw Docker event stream (JSON objects separated by newlines) into an object-mode Readable
+ * that emits one decoded event per 'data' (and is async-iterable). Blank or malformed lines are skipped.
+ * Destroying the returned stream destroys the source; a source error (or a close before its end)
+ * destroys the returned stream with mapError(err).
+ * @param {import('node:stream').Readable|import('node:events').EventEmitter} source
+ * @param {{ mapError?: (err: Error) => Error }} [options]
+ * @returns {import('node:stream').Readable}
+ */
+export function decodeEvents(source, { mapError = (e) => e } = {}) {
+  const decoder = new StringDecoder('utf8');
+  let buf = '';
+  let ended = false;
+  const parse = (line) => {
+    const t = line.trim();
+    if (!t) return undefined;
+    try {
+      return JSON.parse(t);
+    } catch {
+      return undefined;
+    }
+  };
+  const onData = (chunk) => {
+    buf += typeof chunk === 'string' ? chunk : decoder.write(chunk);
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const ev = parse(buf.slice(0, i));
+      buf = buf.slice(i + 1);
+      if (ev !== undefined && !out.push(ev)) source.pause?.();
+    }
+  };
+  const onEnd = () => {
+    if (ended) return;
+    ended = true;
+    const ev = parse(buf + decoder.end());
+    buf = '';
+    if (ev !== undefined) out.push(ev);
+    out.push(null);
+  };
+  const onError = (err) => {
+    if (!out.destroyed) out.destroy(mapError(err || new Error('docker event stream failed')));
+  };
+  const onClose = () => {
+    if (!ended && !out.destroyed) out.destroy(mapError(new Error('docker event stream closed')));
+  };
+  const detach = () => {
+    source.removeListener?.('data', onData);
+    source.removeListener?.('end', onEnd);
+    source.removeListener?.('error', onError);
+    source.removeListener?.('close', onClose);
+  };
+  const out = new Readable({
+    objectMode: true,
+    read() {
+      source.resume?.();
+    },
+    destroy(err, cb) {
+      detach();
+      source.on?.('error', () => {}); // late source errors after our teardown are irrelevant
+      try {
+        source.destroy?.();
+      } catch {
+        // ignore
+      }
+      cb(err);
+    },
+  });
+  source.on('data', onData);
+  source.on('end', onEnd);
+  source.on('error', onError);
+  source.on('close', onClose);
+  return out;
+}
+
 /**
  * Creates the Docker adapter.
  * @param {object} [options] { socketPath } plus any other dockerode options.
@@ -123,8 +205,7 @@ export function createDocker(options = {}) {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof HttpError) throw err;
-      throw new HttpError(502, 'docker-error', err?.message || String(err), err?.statusCode ? { engineStatus: err.statusCode } : undefined);
+      throw toHttpError(err);
     }
   }
 
@@ -303,6 +384,25 @@ export function createDocker(options = {}) {
     }),
 
     inspectContainer: (id) => call(() => docker.getContainer(id).inspect()),
+
+    /**
+     * Subscribes to engine events (GET /events, streaming).
+     * @param {{ filters?: object, since?: string|number, until?: string|number }} [options]
+     *   filters e.g. { type: ['container'], label: ['k=v'], event: ['die', 'start'] }; since/until: unix seconds
+     *   (or 'seconds.nanoseconds').
+     * @returns {Promise<import('node:stream').Readable>} object-mode stream (also an async iterator) of decoded
+     *   events ({ Type, Action, Actor: { ID, Attributes }, time, timeNano, ... }); stream errors are HttpError
+     *   'docker-error'. Destroy it to unsubscribe. The underlying socket does not keep the process alive.
+     */
+    events: ({ filters, since, until } = {}) => call(async () => {
+      const raw = await docker.getEvents({
+        ...(filters ? { filters } : {}),
+        ...(since != null ? { since: String(since) } : {}),
+        ...(until != null ? { until: String(until) } : {}),
+      });
+      (raw?.socket || raw?.connection)?.unref?.();
+      return decodeEvents(raw, { mapError: toHttpError });
+    }),
 
     logs: (id, { tail, since } = {}) => call(async () => {
       const buf = await docker.getContainer(id).logs({

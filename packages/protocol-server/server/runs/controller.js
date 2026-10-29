@@ -24,6 +24,10 @@ const TRANSITIONS = {
   failed: [],
 };
 const BAD_SERVICE = new Set(['unhealthy', 'exited', 'violation', 'restarting', 'proxy-failed']);
+/** Container event actions the controller reacts to (FR-8.17, AC-13). */
+export const WATCHED_EVENTS = ['die', 'start', 'restart', 'health_status', 'oom'];
+/** Restart policy of the air-proxy containers (see proxyBaseSpec). */
+const PROXY_RESTART = { name: 'on-failure', maximumRetryCount: 5 };
 const STOP = Symbol('stop-requested');
 
 const sleep = (ms) => new Promise((r) => {
@@ -93,11 +97,26 @@ function errorInfo(err) {
 }
 
 /**
+ * True when Docker will restart a container that just died (restart policy semantics of the engine:
+ * on-failure restarts a non-zero exit while restartCount < maximumRetryCount, 0 = unlimited).
+ * @param {{ name: string, maximumRetryCount: number }} policy
+ * @param {number|null} exitCode
+ * @param {number} restartCount restarts done so far.
+ */
+export function willRestart(policy, exitCode, restartCount = 0) {
+  if (policy?.name !== 'on-failure') return false;
+  if (exitCode === 0 || exitCode === null || exitCode === undefined || Number.isNaN(exitCode)) return false;
+  const max = Number(policy.maximumRetryCount) || 0;
+  return max === 0 || (Number(restartCount) || 0) < max;
+}
+
+/**
  * Creates the run controller.
  * @param {object} ctx { config, store, docker, catalog, ingest, hub, log, controllerOptions? }.
- *   controllerOptions: { healthPollMs, auditIntervalMs, proxyReadyTimeoutMs, flushTimeoutMs }.
+ *   controllerOptions: { healthPollMs, auditIntervalMs, proxyReadyTimeoutMs, flushTimeoutMs,
+ *   eventsRetryMs, eventsRetryMaxMs, dieVerifyMs }.
  * @returns {object} Controller API (prepare, createRun, getRun, listRuns, stopRun, restartService, deleteRun,
- *   reconcile, orphans, listOrphans, prune, audit, settled).
+ *   reconcile, orphans, listOrphans, prune, audit, settled, close).
  */
 export function createRunController(ctx) {
   const opts = {
@@ -105,11 +124,15 @@ export function createRunController(ctx) {
     auditIntervalMs: AUDIT_INTERVAL_MS,
     proxyReadyTimeoutMs: 30000,
     flushTimeoutMs: 10000,
+    eventsRetryMs: 500, // first resubscribe delay after the Docker event stream failed (doubles per failure)
+    eventsRetryMaxMs: 30000,
+    dieVerifyMs: 1000, // re-inspect a Target this long after a 'die' announced as 'restarting'
     ...(ctx.controllerOptions || {}),
   };
   const log = ctx.log || { info() {}, warn() {}, error() {}, debug() {} };
   const active = new Map(); // runId -> runtime
   const reservedPorts = new Set();
+  let controllerClosed = false;
 
   const store = () => ctx.store;
   const docker = () => ctx.docker;
@@ -151,7 +174,10 @@ export function createRunController(ctx) {
   async function setServiceStatus(rt, serviceId, status, reason, extra = {}) {
     const runId = typeof rt === 'string' ? rt : rt.runId;
     const s = typeof rt === 'string' ? null : rt.services.get(serviceId);
-    if (s) s.status = status;
+    if (s) {
+      s.status = status;
+      if (typeof extra.restartCount === 'number') s.restartCount = extra.restartCount;
+    }
     await store().services.upsert(runId, serviceId, { status, statusReason: reason ?? null, statusAt: new Date(), ...extra });
     publish(runId, 'service.status', { serviceId, status, reason: reason ?? null, ...extra });
   }
@@ -173,6 +199,8 @@ export function createRunController(ctx) {
       work: null,
       stopPromise: null,
       audit: null,
+      events: null, // Docker event subscription while running/degraded
+      eventChain: Promise.resolve(),
     };
     rt.abort = new Promise((resolve) => {
       rt.onAbort = resolve;
@@ -205,6 +233,11 @@ export function createRunController(ctx) {
       targetId: null,
       status: 'created',
       busy: false,
+      restartCount: 0, // Docker RestartCount of the current Target container (as last seen)
+      proxyRestartCount: 0,
+      proxyDown: false,
+      oom: false,
+      following: null, // container id whose health is being followed after a (re)start event
     };
   }
 
@@ -222,6 +255,7 @@ export function createRunController(ctx) {
       s.proxyId = rec?.docker?.proxyId ?? null;
       s.targetId = rec?.docker?.targetId ?? null;
       s.status = rec?.status ?? 'created';
+      s.restartCount = rec?.restartCount ?? 0;
       rt.services.set(svcCfg.id, s);
       if (s.proxyId) track(rt, s.proxyId, topo?.containers?.proxy, 'proxy', svcCfg.id);
       if (s.targetId) track(rt, s.targetId, topo?.containers?.target, 'target', svcCfg.id);
@@ -839,13 +873,15 @@ export function createRunController(ctx) {
   // ── Audit / monitoring ──────────────────────────────────────────────────────
 
   function startAudit(rt) {
-    if (rt.audit) return;
-    rt.audit = startAuditLoop(() => auditTick(rt), opts.auditIntervalMs, log);
+    if (controllerClosed) return;
+    if (!rt.audit) rt.audit = startAuditLoop(() => auditTick(rt), opts.auditIntervalMs, log);
+    subscribeEvents(rt);
   }
 
   function stopAudit(rt) {
     rt.audit?.stop();
     rt.audit = null;
+    unsubscribeEvents(rt);
   }
 
   async function recomputeRunStatus(rt) {
@@ -859,49 +895,315 @@ export function createRunController(ctx) {
     return want;
   }
 
+  /**
+   * Audits and health-checks one Target (the per-service body of auditTick; also run on Docker events).
+   * @returns {Promise<object|null>} the health probe ({ state, restarts, exitCode? }) or null when skipped,
+   *   the container is missing, a violation was found or the probe failed.
+   */
+  async function checkService(rt, s) {
+    if (s.virtual || !s.targetId || s.busy || s.status === 'violation') return null;
+    const onViolation = rt.config?.run?.audit?.onViolation || 'stop';
+    let inspect;
+    try {
+      inspect = await docker().inspectContainer(s.targetId);
+    } catch (err) {
+      if (s.status !== 'exited') await setServiceStatus(rt, s.serviceId, 'exited', `container-missing: ${err.message}`);
+      return null;
+    }
+    if (s.busy || s.status === 'violation') return null; // a manual restart began meanwhile
+    const violations = auditTarget(inspect, s.topo.networks.svc.name);
+    if (violations.length) {
+      await setServiceStatus(rt, s.serviceId, 'violation', violations.map((v) => v.code).join(','), { violations });
+      publish(rt.runId, 'alert', { kind: 'audit-violation', serviceId: s.serviceId, violations, action: onViolation });
+      // Degrade the run now; stopping the target below can take the whole stop grace period.
+      await recomputeRunStatus(rt);
+      if (onViolation === 'stop') {
+        try {
+          await docker().stop(s.targetId, graceSec(s.cfg.stopGracePeriod));
+        } catch (err) {
+          log.warn?.({ runId: rt.runId, serviceId: s.serviceId, err: err.message }, 'violating target stop failed');
+        }
+      }
+      return null;
+    }
+    let h;
+    try {
+      h = await probeHealth(rt, s, inspect);
+    } catch {
+      return null;
+    }
+    if (typeof h.restarts === 'number') s.restartCount = h.restarts;
+    const next = h.state === 'starting' ? null : h.state;
+    if (next && next !== s.status && !(s.status === 'starting' && next === 'unhealthy')) {
+      await setServiceStatus(rt, s.serviceId, next, null, {
+        restartCount: h.restarts ?? 0,
+        ...(h.exitCode !== undefined ? { exitCode: h.exitCode } : {}),
+      });
+    }
+    return h;
+  }
+
   async function auditTick(rt) {
     const run = await store().runs.get(rt.runId);
     if (!run || !['running', 'degraded'].includes(run.status) || rt.stopRequested) return;
-    const onViolation = rt.config?.run?.audit?.onViolation || 'stop';
     for (const s of rt.services.values()) {
-      if (s.virtual || !s.targetId || s.busy || s.status === 'violation') continue;
-      let inspect;
-      try {
-        inspect = await docker().inspectContainer(s.targetId);
-      } catch (err) {
-        if (s.status !== 'exited') await setServiceStatus(rt, s.serviceId, 'exited', `container-missing: ${err.message}`);
-        continue;
-      }
-      const violations = auditTarget(inspect, s.topo.networks.svc.name);
-      if (violations.length) {
-        await setServiceStatus(rt, s.serviceId, 'violation', violations.map((v) => v.code).join(','), { violations });
-        publish(rt.runId, 'alert', { kind: 'audit-violation', serviceId: s.serviceId, violations, action: onViolation });
-        // Degrade the run now; stopping the target below can take the whole stop grace period.
-        await recomputeRunStatus(rt);
-        if (onViolation === 'stop') {
-          try {
-            await docker().stop(s.targetId, graceSec(s.cfg.stopGracePeriod));
-          } catch (err) {
-            log.warn?.({ runId: rt.runId, serviceId: s.serviceId, err: err.message }, 'violating target stop failed');
-          }
-        }
-        continue;
-      }
-      let h;
-      try {
-        h = await probeHealth(rt, s, inspect);
-      } catch {
-        continue;
-      }
-      const next = h.state === 'starting' ? null : h.state;
-      if (next && next !== s.status && !(s.status === 'starting' && next === 'unhealthy')) {
-        await setServiceStatus(rt, s.serviceId, next, null, {
-          restartCount: h.restarts ?? 0,
-          ...(h.exitCode !== undefined ? { exitCode: h.exitCode } : {}),
-        });
-      }
+      if (rt.stopRequested) return;
+      await checkService(rt, s);
     }
     await recomputeRunStatus(rt);
+  }
+
+  // ── Docker events (FR-8.17, AC-13) ──────────────────────────────────────────
+
+  /** Subscribes once per run to the container events of its containers (label RUN_LABEL=<runId>). */
+  function subscribeEvents(rt) {
+    if (rt.events || controllerClosed || rt.stopRequested || rt.closed) return;
+    if (typeof docker()?.events !== 'function') return;
+    const sub = { stream: null, timer: null, stopped: false, delay: opts.eventsRetryMs, connects: 0 };
+    rt.events = sub;
+    const filters = { type: ['container'], label: [`${RUN_LABEL}=${rt.runId}`], event: WATCHED_EVENTS };
+
+    const retry = (err) => {
+      if (sub.stopped || sub.timer) return;
+      const delay = sub.delay;
+      sub.delay = Math.min(Math.max(1, delay * 2), opts.eventsRetryMaxMs);
+      log.warn?.({ runId: rt.runId, err: err?.message, retryInMs: delay }, 'docker event stream failed, resubscribing');
+      sub.timer = setTimeout(() => {
+        sub.timer = null;
+        connect();
+      }, delay);
+      sub.timer.unref?.();
+    };
+
+    const connect = async () => {
+      if (sub.stopped) return;
+      let stream;
+      try {
+        stream = await docker().events({ filters });
+      } catch (err) {
+        retry(err);
+        return;
+      }
+      if (sub.stopped) {
+        stream?.destroy?.();
+        return;
+      }
+      if (!stream || typeof stream.on !== 'function') {
+        retry(new Error('docker events returned no stream'));
+        return;
+      }
+      sub.stream = stream;
+      let done = false;
+      const fail = (err) => {
+        if (done) return;
+        done = true;
+        if (sub.stream === stream) sub.stream = null;
+        try {
+          stream.destroy?.();
+        } catch {
+          // ignore
+        }
+        if (!sub.stopped) retry(err);
+      };
+      stream.on('data', (ev) => {
+        sub.delay = opts.eventsRetryMs; // the stream works again: reset the backoff
+        enqueueEvent(rt, ev);
+      });
+      stream.on('error', (err) => fail(err));
+      stream.on('end', () => fail(new Error('docker event stream ended')));
+      stream.on('close', () => fail(new Error('docker event stream closed')));
+      // After a reconnect, catch up on changes missed while the stream was down.
+      if (sub.connects++ > 0) rt.audit?.tick();
+    };
+
+    connect();
+  }
+
+  function unsubscribeEvents(rt) {
+    const sub = rt.events;
+    if (!sub) return;
+    sub.stopped = true;
+    if (sub.timer) clearTimeout(sub.timer);
+    sub.timer = null;
+    const stream = sub.stream;
+    sub.stream = null;
+    try {
+      stream?.destroy?.();
+    } catch {
+      // ignore
+    }
+    rt.events = null;
+  }
+
+  function eventsLive(rt, sub) {
+    return !!sub && rt.events === sub && !sub.stopped && !rt.stopRequested && !rt.closed && !controllerClosed;
+  }
+
+  /** Handles events of one run one after the other (ordering of die -> start matters). */
+  function enqueueEvent(rt, ev) {
+    const sub = rt.events;
+    rt.eventChain = rt.eventChain
+      .then(() => (eventsLive(rt, sub) ? handleEvent(rt, ev) : undefined))
+      .catch((err) => log.warn?.({ runId: rt.runId, err: err?.message }, 'docker event handling failed'));
+    return rt.eventChain;
+  }
+
+  /** Resolves the service and the container role an event refers to (null for other runs / unknown ones). */
+  function eventTarget(rt, ev) {
+    const type = ev?.Type ?? ev?.type;
+    if (type && type !== 'container') return null;
+    const attrs = ev?.Actor?.Attributes || {};
+    const runLabel = attrs[RUN_LABEL];
+    if (runLabel && runLabel !== rt.runId) return null;
+    const id = ev?.Actor?.ID || ev?.id || null;
+    for (const s of rt.services.values()) {
+      if (id && s.targetId === id) return { s, role: 'target', id };
+      if (id && s.proxyId === id) return { s, role: 'proxy', id };
+    }
+    if (runLabel !== rt.runId) return null;
+    const s = rt.services.get(attrs[SERVICE_LABEL]);
+    const role = attrs[ROLE_LABEL];
+    if (!s || (role !== 'target' && role !== 'proxy')) return null;
+    // A container of this service that is no longer the current one (e.g. replaced by restartService).
+    const current = role === 'target' ? s.targetId : s.proxyId;
+    if (current && id && current !== id) return null;
+    if (!current) return null;
+    return { s, role, id };
+  }
+
+  function exitCodeOf(ev) {
+    const raw = ev?.Actor?.Attributes?.exitCode;
+    if (raw === undefined || raw === null || raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  async function handleEvent(rt, ev) {
+    const hit = eventTarget(rt, ev);
+    if (!hit) return;
+    const { s, role, id } = hit;
+    const action = String(ev.Action ?? ev.status ?? '');
+    const kind = action.split(':')[0].trim();
+    if (s.busy) return; // manual restart in progress (restartService owns the status)
+    if (role === 'proxy') {
+      await handleProxyEvent(rt, s, kind, ev);
+    } else {
+      if (s.status === 'violation') return;
+      if (kind === 'oom') {
+        s.oom = true;
+        return;
+      }
+      if (kind === 'die') await handleTargetDie(rt, s, id, ev);
+      else if (kind === 'start' || kind === 'restart') await handleTargetStart(rt, s, id);
+      else await checkService(rt, s); // health_status and anything else: re-check now
+    }
+    await recomputeRunStatus(rt);
+  }
+
+  async function handleTargetDie(rt, s, id, ev) {
+    const exitCode = exitCodeOf(ev);
+    const policy = restartPolicy(s.cfg.restart);
+    const oom = s.oom;
+    s.oom = false;
+    s.following = null;
+    const prev = s.restartCount ?? 0;
+    if (willRestart(policy, exitCode, prev)) {
+      // Docker restarts it after a short backoff: announce it now instead of waiting for inspect.
+      await setServiceStatus(rt, s.serviceId, 'restarting', 'crashed', {
+        exitCode,
+        restartCount: prev + 1,
+        ...(oom ? { oom: true } : {}),
+      });
+      // The engine may still decide otherwise (e.g. the container was stopped manually): verify soon.
+      const sub = rt.events;
+      const t = setTimeout(() => {
+        rt.eventChain = rt.eventChain
+          .then(async () => {
+            if (!eventsLive(rt, sub) || s.targetId !== id || s.busy || s.status !== 'restarting') return;
+            await checkService(rt, s);
+            await recomputeRunStatus(rt);
+          })
+          .catch((err) => log.warn?.({ runId: rt.runId, err: err?.message }, 'restart verification failed'));
+      }, opts.dieVerifyMs);
+      t.unref?.();
+      return;
+    }
+    await setServiceStatus(rt, s.serviceId, 'exited', exitCode === null ? 'exited' : `exited with code ${exitCode}`, {
+      exitCode,
+      restartCount: prev,
+      ...(oom ? { oom: true } : {}),
+    });
+  }
+
+  async function handleTargetStart(rt, s, id) {
+    const h = await checkService(rt, s);
+    if (!h) return;
+    if (h.state === 'starting') {
+      // Running but not healthy yet: keep the card 'restarting' (not 'exited') and follow its health.
+      if (s.status === 'exited') {
+        await setServiceStatus(rt, s.serviceId, 'restarting', 'started', { restartCount: h.restarts ?? s.restartCount ?? 0 });
+      }
+      followHealth(rt, s, id);
+    }
+  }
+
+  /** Polls a freshly (re)started Target until its health is known (proxy-side healthchecks emit no Docker event). */
+  function followHealth(rt, s, id) {
+    if (s.following === id) return;
+    s.following = id;
+    const sub = rt.events;
+    const deadline = Date.now() + (Number(s.cfg.startupTimeout) || 120000);
+    (async () => {
+      for (;;) {
+        await sleep(opts.healthPollMs);
+        if (s.following !== id || !eventsLive(rt, sub) || s.targetId !== id) return;
+        let done = false;
+        const step = async () => {
+          if (s.following !== id || !eventsLive(rt, sub) || s.targetId !== id || s.busy) {
+            done = true;
+            return;
+          }
+          const h = await checkService(rt, s);
+          if (!h || h.state !== 'starting') done = true;
+          else if (Date.now() >= deadline) {
+            await setServiceStatus(rt, s.serviceId, 'unhealthy', 'startup-timeout');
+            done = true;
+          }
+          await recomputeRunStatus(rt);
+        };
+        const p = rt.eventChain.then(step);
+        rt.eventChain = p.catch(() => {});
+        await p;
+        if (done) break;
+      }
+    })()
+      .catch((err) => log.warn?.({ runId: rt.runId, serviceId: s.serviceId, err: err?.message }, 'health follow-up failed'))
+      .finally(() => {
+        if (s.following === id) s.following = null;
+      });
+  }
+
+  async function handleProxyEvent(rt, s, kind, ev) {
+    if (kind === 'die') {
+      const exitCode = exitCodeOf(ev);
+      s.proxyDown = true;
+      if (willRestart(PROXY_RESTART, exitCode, s.proxyRestartCount)) {
+        s.proxyRestartCount += 1;
+        await setServiceStatus(rt, s.serviceId, 'restarting', 'proxy-crashed', { exitCode, proxyRestartCount: s.proxyRestartCount });
+      } else {
+        await setServiceStatus(rt, s.serviceId, 'proxy-failed', exitCode === null ? 'proxy exited' : `proxy exited with code ${exitCode}`, { exitCode });
+      }
+      return;
+    }
+    if ((kind === 'start' || kind === 'restart') && s.proxyDown) {
+      s.proxyDown = false;
+      if (s.virtual) {
+        await setServiceStatus(rt, s.serviceId, 'healthy', 'proxy-restarted');
+        return;
+      }
+      const h = await checkService(rt, s);
+      if (h?.state === 'starting' && s.targetId) followHealth(rt, s, s.targetId);
+    }
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────
@@ -1037,6 +1339,8 @@ export function createRunController(ctx) {
     const res = await listResources(`${RUN_LABEL}=${runId}`);
     if (res.containers.length || res.networks.length) await removeResources(res);
     await store().runs.delete(runId);
+    const rt = active.get(runId);
+    if (rt) stopAudit(rt);
     active.delete(runId);
     publish(runId, 'run.status', { runId, status: 'deleted' });
     return { runId, deleted: true };
@@ -1143,6 +1447,15 @@ export function createRunController(ctx) {
     return store().runs.get(runId);
   }
 
+  /**
+   * Stops the background work of the controller (audit loops, Docker event subscriptions).
+   * Runs keep running; a new controller adopts them through reconcile().
+   */
+  function close() {
+    controllerClosed = true;
+    for (const rt of active.values()) stopAudit(rt);
+  }
+
   return {
     prepare,
     createRun,
@@ -1157,5 +1470,6 @@ export function createRunController(ctx) {
     prune,
     audit,
     settled,
+    close,
   };
 }
