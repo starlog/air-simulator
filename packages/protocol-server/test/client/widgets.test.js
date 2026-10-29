@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assertNoErrors, clone, loadFixture, renderComponent } from './harness.js';
+import { statusClass } from '../../../shared/src/events.js';
 
 const ops = loadFixture('run-metrics-ops').body.series;
 const peers = loadFixture('run-metrics-peers').body.series;
@@ -30,7 +31,11 @@ const rpcRows = [
 const wsRows = [
   derive(base, { operationKey: '/trips/{tripId} › etaUpdated', statusClass: 'ok', count: 50 }),
   derive(base, { operationKey: '/trips/{tripId} › subscribe', statusClass: 'ok', count: 5, errors: 1 }),
-  derive(base, { operationKey: '/trips/{tripId}', statusClass: '1xx', count: 3, errors: 1 }),
+  // Closed ws-connection rows carry the statusClass the proxy metrics compute (shared statusClass).
+  derive(base, { operationKey: '/trips/{tripId}', statusClass: statusClass({ kind: 'ws-connection', ws: { closeCode: 1000 } }), count: 2, errors: 0 }),
+  derive(base, { operationKey: '/trips/{tripId}', statusClass: statusClass({ kind: 'ws-connection', ws: { closeCode: 1006 } }), count: 1, errors: 1 }),
+  // Message rows of other kinds must not be counted as connections.
+  derive(base, { operationKey: '/trips/{tripId}', statusClass: '2xx', count: 9 }),
 ];
 
 async function show(props) {

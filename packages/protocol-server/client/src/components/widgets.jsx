@@ -196,7 +196,10 @@ function Bar({ value, max, tone }) {
 // ---------------------------------------------------------------------------------------------
 // Widgets
 
-const CLASS_TONE = { '1xx': 'muted', '2xx': 'ok', '3xx': 'accent', '4xx': 'warn', '5xx': 'bad', 'rpc-error': 'bad', error: 'bad' };
+const CLASS_TONE = {
+  '1xx': 'muted', '2xx': 'ok', '3xx': 'accent', '4xx': 'warn', '5xx': 'bad', ok: 'ok', 'rpc-error': 'bad', 'proxy-error': 'bad',
+  'parse-error': 'warn', 'ws-normal': 'ok', 'ws-abnormal': 'bad', 'tcp-error': 'bad', error: 'bad',
+};
 
 function StatusCodes({ data }) {
   const l = useL();
@@ -348,6 +351,8 @@ function RpcErrors({ data }) {
 }
 
 const wsRows = (data) => rowsOf(data?.ops).filter((r) => isWsKey(keyOf(r)));
+// statusClass of closed ws-connection events (@airsim/shared/events statusClass): 1000/1001 normal, anything else abnormal.
+const WS_CLOSED = new Set(['ws-normal', 'ws-abnormal']);
 
 function WsConnections({ data }) {
   const l = useL();
@@ -355,7 +360,7 @@ function WsConnections({ data }) {
   const hasGauge = Number.isFinite(Number(gauge)) && gauge !== null && gauge !== undefined;
   // closed connections: ws-connection rows (channel address keys without a message part)
   const conn = aggregate(
-    rowsOf(data?.ops).filter((r) => keyOf(r).startsWith('/') && !isWsKey(keyOf(r)) && /^(1xx|ws|closed)/.test(str(r.group?.statusClass))),
+    rowsOf(data?.ops).filter((r) => keyOf(r).startsWith('/') && !isWsKey(keyOf(r)) && WS_CLOSED.has(str(r.group?.statusClass))),
     (r) => keyOf(r),
   ).sort(byCount);
   const closed = conn.reduce((s, a) => s + a.count, 0);
