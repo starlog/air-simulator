@@ -1,13 +1,7 @@
 // Plan Compiler: resolves configs into per-service, per-operation decisions.
 
-/**
- * Compiles a simulation plan.
- * @param {object} input { config, catalog, images metadata, overrides, ... }.
- * @returns {Promise<object>} Compiled plan { services, operations, decisions, warnings, errors, ... }.
- */
-export async function compilePlan(input) {
-  throw new Error('not implemented: compilePlan');
-}
+// compilePlan(input) -> Promise<Plan>. See ./plan.js for the input contract and docs/PRD.md §6.3.
+export { compilePlan } from './plan.js';
 
 // classifyOperations(S, T, options) -> { relation, operations, globalCauses, warnings }.
 // See ./classify.js for the full contract.
