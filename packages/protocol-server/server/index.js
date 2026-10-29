@@ -14,6 +14,11 @@ import { createQuery } from './query/index.js';
 import { createRunController } from './runs/controller.js';
 import { createConformance } from './conformance/index.js';
 import { startRetention } from './retention.js';
+import { createTeamStore } from './store/team.js';
+import { createAuth } from './auth/index.js';
+import { createBaselines } from './baselines/index.js';
+import { createImages } from './images/index.js';
+import { createLifecycle } from './runs/lifecycle.js';
 
 function listen(app, port, host) {
   return new Promise((resolve, reject) => {
@@ -66,6 +71,16 @@ export async function startServer(overrides = {}) {
       log.warn({ err: err.message }, 'store.ensureIndexes failed');
     }
   }
+  ctx.team = safely(log, 'team', () => createTeamStore(ctx.db));
+  if (ctx.team) {
+    try {
+      await ctx.team.ensureIndexes?.();
+    } catch (err) {
+      log.warn({ err: err.message }, 'team.ensureIndexes failed');
+    }
+  }
+  // Auth is mandatory: a failure here must not silently disable authentication.
+  ctx.auth = createAuth(ctx);
   ctx.catalog = safely(log, 'catalog', () => createCatalog(ctx.designerDb));
   ctx.hub = safely(log, 'hub', () => createHub());
   ctx.docker = safely(log, 'docker', () => createDocker({}));
@@ -73,6 +88,9 @@ export async function startServer(overrides = {}) {
   ctx.query = safely(log, 'query', () => createQuery(ctx));
   ctx.controller = safely(log, 'controller', () => createRunController(ctx));
   ctx.conformance = safely(log, 'conformance', () => createConformance(ctx));
+  ctx.baselines = safely(log, 'baselines', () => createBaselines(ctx));
+  ctx.images = safely(log, 'images', () => createImages(ctx));
+  ctx.lifecycle = safely(log, 'lifecycle', () => createLifecycle(ctx));
 
   // Wrap the ingest app so that paths outside /ingest/v1 also answer JSON 404.
   const ingestExpress = express();
@@ -105,6 +123,8 @@ export async function startServer(overrides = {}) {
   }
   // Hourly purge of events/metrics older than config.retentionDays.
   const retention = ctx.store ? safely(log, 'retention', () => startRetention(ctx)) : null;
+  // TTL / idle auto-stop and stopped-run retention.
+  safely(log, 'lifecycle.start', () => ctx.lifecycle?.start?.());
   log.info(`admin API listening on ${adminUrl}`);
   log.info(`ingest API listening on ${ingestUrl}`);
 
@@ -123,6 +143,11 @@ export async function startServer(overrides = {}) {
     if (closed) return;
     closed = true;
     retention?.stop();
+    try {
+      await ctx.lifecycle?.stop?.();
+    } catch (err) {
+      log.warn({ err: err.message }, 'lifecycle.stop failed');
+    }
     ctx.conformance?.close?.();
     await closeServer(adminServer);
     if (ingestListener) await closeServer(ingestListener);

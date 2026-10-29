@@ -15,6 +15,13 @@ import { createConformanceRouter } from './routes/conformance.js';
 import { createStreamRouter } from './routes/stream.js';
 import { createIngestRouter } from './routes/ingest.js';
 import { createAdminRouter } from './routes/admin.js';
+import { createAuthRouter } from './routes/auth.js';
+import { createMeRouter } from './routes/me.js';
+import { createAdminUsersRouter } from './routes/admin-users.js';
+import { createImagesRouter } from './routes/images.js';
+import { createBaselinesRouter } from './routes/baselines.js';
+import { createRunLifecycleRouter } from './routes/run-lifecycle.js';
+import { createAuth } from './auth/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CLIENT_DIST = path.resolve(here, '..', 'client', 'dist');
@@ -22,17 +29,34 @@ const DEFAULT_CLIENT_DIST = path.resolve(here, '..', 'client', 'dist');
 /**
  * Creates the admin app serving /api/sim and the built GUI.
  * @param {object} [ctx] Application context passed to every router. ctx.clientDist overrides the GUI directory.
+ *   ctx.auth (createAuth) is created when absent.
  * @returns {import('express').Express}
  */
 export function createAdminApp(ctx = {}) {
   const app = express();
   app.disable('x-powered-by');
+  // Only a reverse proxy on the loopback interface may set X-Forwarded-* (req.ip for audit).
+  app.set('trust proxy', 'loopback');
+  // Without an auth service (tests), create one: local mode yields the local admin,
+  // google mode still requires credentials (fail closed).
+  if (!ctx.auth) ctx.auth = createAuth(ctx);
   app.use(express.json({ limit: '10mb' }));
 
+  // Public endpoints.
   app.use('/api/sim/health', createHealthRouter(ctx));
+  app.use('/api/sim/auth', createAuthRouter(ctx));
+
+  // Everything else under /api/sim requires an identity (req.user).
+  app.use('/api/sim', ctx.auth.middleware);
+
+  app.use('/api/sim/me', createMeRouter(ctx));
+  app.use('/api/sim/admin', createAdminUsersRouter(ctx));
+  app.use('/api/sim/images', createImagesRouter(ctx));
+  app.use('/api/sim/baselines', createBaselinesRouter(ctx));
   app.use('/api/sim/catalog', createCatalogRouter(ctx));
   app.use('/api/sim/configs', createConfigsRouter(ctx));
   app.use('/api/sim/plans', createPlansRouter(ctx));
+  app.use('/api/sim/runs', createRunLifecycleRouter(ctx));
   app.use('/api/sim/runs', createEventsRouter(ctx));
   app.use('/api/sim/runs', createMetricsRouter(ctx));
   app.use('/api/sim/runs', createConformanceRouter(ctx));
