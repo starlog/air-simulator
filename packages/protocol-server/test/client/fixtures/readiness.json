@@ -1,0 +1,1707 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T14:30:10.378Z",
+    "baseline": "store-v2",
+    "multiBaseline": "store-and-wallet",
+    "storeProtocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+  },
+  "responses": {
+    "GET /api/sim/readiness?baseline=store-v2": {
+      "status": 200,
+      "body": {
+        "protocol": {
+          "id": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+          "name": "Online Store API",
+          "version": "2.0.0"
+        },
+        "baseline": "store-v2",
+        "operations": [
+          "GET /categories",
+          "GET /products",
+          "POST /products",
+          "GET /products/{productId}",
+          "PUT /products/{productId}",
+          "POST /customers",
+          "GET /customers/{customerId}",
+          "GET /orders",
+          "POST /orders",
+          "GET /orders/{orderId}",
+          "POST /orders/{orderId}/cancel",
+          "GET /products/{productId}/reviews",
+          "POST /products/{productId}/reviews",
+          "PATCH /customers/{customerId}",
+          "POST /products/{productId}/archive",
+          "POST /orders/{orderId}/payments",
+          "GET /orders/{orderId}/payments"
+        ],
+        "modules": [
+          "store-api",
+          "store-gw"
+        ],
+        "cells": [
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-api",
+            "state": "failed",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "reportId": "cf-23abe60f",
+              "at": "2026-10-29T14:30:10.232Z"
+            }
+          },
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-gw",
+            "state": "unverified",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-api",
+            "state": "unverified",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-gw",
+            "state": "unverified",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-api",
+            "state": "unverified",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-gw",
+            "state": "unverified",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/payments",
+            "serviceId": "store-api",
+            "state": "verified",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "reportId": "cf-23abe60f",
+              "at": "2026-10-29T14:30:10.232Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/payments",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}/payments",
+            "serviceId": "store-api",
+            "state": "verified",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "reportId": "cf-23abe60f",
+              "at": "2026-10-29T14:30:10.232Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}/payments",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          }
+        ],
+        "progress": {
+          "verified": 0,
+          "total": 17
+        },
+        "remaining": [
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /orders/{orderId}/payments",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /orders/{orderId}/payments",
+            "serviceId": "store-gw"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/readiness?baseline=store-v2&protocol=c48c5543-84b3-4f84-81d8-a5c3e57943e7&version=2.0.0": {
+      "status": 200,
+      "body": {
+        "protocol": {
+          "id": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+          "name": "Online Store API",
+          "version": "2.0.0"
+        },
+        "baseline": "store-v2",
+        "operations": [
+          "GET /categories",
+          "GET /products",
+          "POST /products",
+          "GET /products/{productId}",
+          "PUT /products/{productId}",
+          "POST /customers",
+          "GET /customers/{customerId}",
+          "GET /orders",
+          "POST /orders",
+          "GET /orders/{orderId}",
+          "POST /orders/{orderId}/cancel",
+          "GET /products/{productId}/reviews",
+          "POST /products/{productId}/reviews",
+          "PATCH /customers/{customerId}",
+          "POST /products/{productId}/archive",
+          "POST /orders/{orderId}/payments",
+          "GET /orders/{orderId}/payments"
+        ],
+        "modules": [
+          "store-api",
+          "store-gw"
+        ],
+        "cells": [
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-api",
+            "state": "failed",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "reportId": "cf-23abe60f",
+              "at": "2026-10-29T14:30:10.232Z"
+            }
+          },
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-gw",
+            "state": "unverified",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-api",
+            "state": "unverified",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-gw",
+            "state": "unverified",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-api",
+            "state": "unverified",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-gw",
+            "state": "unverified",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "at": "2026-10-29T14:30:10.261Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/payments",
+            "serviceId": "store-api",
+            "state": "verified",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "reportId": "cf-23abe60f",
+              "at": "2026-10-29T14:30:10.232Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/payments",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}/payments",
+            "serviceId": "store-api",
+            "state": "verified",
+            "serverName": "store-api",
+            "releaseVersion": "3.6.0-dev.2",
+            "imageId": "sha256:29ade2bbd7acc412e8e9c2438209830e34ba9f37495a6be14ef737267aa6eba4",
+            "evidence": {
+              "runId": "r-20261029-api",
+              "reportId": "cf-23abe60f",
+              "at": "2026-10-29T14:30:10.232Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}/payments",
+            "serviceId": "store-gw",
+            "state": "simulated",
+            "serverName": "store-gw",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:c11277d8215a2122a35af344cb2b0c3d8efa04de19e560cd02cf19a7049a8088",
+            "evidence": {
+              "runId": "r-20261029-gw",
+              "at": "2026-10-29T14:30:10.283Z"
+            }
+          }
+        ],
+        "progress": {
+          "verified": 0,
+          "total": 17
+        },
+        "remaining": [
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "POST /orders/{orderId}/payments",
+            "serviceId": "store-gw"
+          },
+          {
+            "operation": "GET /orders/{orderId}/payments",
+            "serviceId": "store-gw"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/readiness?baseline=store-v2&protocol=c48c5543-84b3-4f84-81d8-a5c3e57943e7&version=1.1.0": {
+      "status": 200,
+      "body": {
+        "protocol": {
+          "id": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+          "name": "Online Store API",
+          "version": "1.1.0"
+        },
+        "baseline": "store-v2",
+        "operations": [
+          "GET /categories",
+          "GET /products",
+          "POST /products",
+          "GET /products/{productId}",
+          "PUT /products/{productId}",
+          "DELETE /products/{productId}",
+          "POST /customers",
+          "GET /customers/{customerId}",
+          "GET /orders",
+          "POST /orders",
+          "GET /orders/{orderId}",
+          "POST /orders/{orderId}/cancel",
+          "GET /products/{productId}/reviews",
+          "POST /products/{productId}/reviews",
+          "PATCH /customers/{customerId}"
+        ],
+        "modules": [],
+        "cells": [],
+        "progress": {
+          "verified": 0,
+          "total": 15
+        },
+        "remaining": [
+          {
+            "operation": "GET /categories",
+            "serviceId": null
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": null
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": null
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": null
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": null
+          },
+          {
+            "operation": "DELETE /products/{productId}",
+            "serviceId": null
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": null
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": null
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": null
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": null
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": null
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": null
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": null
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": null
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": null
+          }
+        ]
+      }
+    },
+    "GET /api/sim/readiness?baseline=(none)": {
+      "status": 404,
+      "body": {
+        "error": "No readiness data for baseline \"(none)\"",
+        "code": "readiness-not-found"
+      }
+    },
+    "GET /api/sim/readiness?baseline=store-and-wallet": {
+      "status": 400,
+      "body": {
+        "error": "protocol is required: the baseline has several protocols",
+        "code": "protocol-required",
+        "candidates": [
+          {
+            "id": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+            "name": "Wallet Ledger RPC"
+          },
+          {
+            "id": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "name": "Online Store API"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/readiness?baseline=store-and-wallet&protocol=c48c5543-84b3-4f84-81d8-a5c3e57943e7": {
+      "status": 200,
+      "body": {
+        "protocol": {
+          "id": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+          "name": "Online Store API",
+          "version": "2.0.0"
+        },
+        "baseline": "store-and-wallet",
+        "operations": [
+          "GET /categories",
+          "GET /products",
+          "POST /products",
+          "GET /products/{productId}",
+          "PUT /products/{productId}",
+          "POST /customers",
+          "GET /customers/{customerId}",
+          "GET /orders",
+          "POST /orders",
+          "GET /orders/{orderId}",
+          "POST /orders/{orderId}/cancel",
+          "GET /products/{productId}/reviews",
+          "POST /products/{productId}/reviews",
+          "PATCH /customers/{customerId}",
+          "POST /products/{productId}/archive",
+          "POST /orders/{orderId}/payments",
+          "GET /orders/{orderId}/payments"
+        ],
+        "modules": [
+          "store-api"
+        ],
+        "cells": [
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-api",
+            "state": "unverified",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-api",
+            "state": "unverified",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-api",
+            "state": "unverified",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "POST /orders/{orderId}/payments",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          },
+          {
+            "operation": "GET /orders/{orderId}/payments",
+            "serviceId": "store-api",
+            "state": "simulated",
+            "serverName": "store-api",
+            "releaseVersion": "3.4.1",
+            "imageId": "sha256:bb178cd5673255e257ce0a3efb82719d30cd1a63416477fc3cdf6a77bb837441",
+            "evidence": {
+              "runId": "r-20261029-multi",
+              "at": "2026-10-29T14:30:10.306Z"
+            }
+          }
+        ],
+        "progress": {
+          "verified": 0,
+          "total": 17
+        },
+        "remaining": [
+          {
+            "operation": "GET /categories",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products/{productId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "PUT /products/{productId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /customers",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /customers/{customerId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /orders",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /orders",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /orders/{orderId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /orders/{orderId}/cancel",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /products/{productId}/reviews",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products/{productId}/reviews",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "PATCH /customers/{customerId}",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /products/{productId}/archive",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "POST /orders/{orderId}/payments",
+            "serviceId": "store-api"
+          },
+          {
+            "operation": "GET /orders/{orderId}/payments",
+            "serviceId": "store-api"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/catalog/protocols": {
+      "status": 200,
+      "body": [
+        {
+          "_id": "06d55784-4db3-4dbb-8b55-8c3f5e56de83",
+          "name": "Fleet Dispatch Realtime API",
+          "type": "websocket",
+          "version": "2.0.0",
+          "description": "Real-time WebSocket API of a ride-hailing / delivery dispatch platform. Drivers stream their location and receive job offers; riders follow their trip live; operations staff watch supply and demand per zone. Every connection authenticates first on /connection with a role-scoped token (driver, rider or ops).",
+          "revision": 1,
+          "updatedAt": "2026-10-29T14:30:10.185Z",
+          "itemCount": 5,
+          "github": null
+        },
+        {
+          "_id": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+          "name": "Online Store API",
+          "type": "rest",
+          "version": "2.0.0",
+          "description": "REST API of an online store: product catalog, reviews, customers, orders and payments. Catalog reads are public; everything else needs a JWT bearer token issued by the store's identity service. Amounts are exact decimal strings (Money) and lists use cursor pagination.",
+          "revision": 1,
+          "updatedAt": "2026-10-29T14:30:10.185Z",
+          "itemCount": 17,
+          "github": null
+        },
+        {
+          "_id": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+          "name": "Wallet Ledger RPC",
+          "type": "jsonrpc",
+          "version": "2.0.0",
+          "description": "JSON-RPC 2.0 API of a multi-currency wallet ledger: open accounts, move, reverse and hold money, and read double-entry statements. Amounts are exact decimal strings (Money), lists use cursor pagination, and every money-moving call needs an idempotencyKey. Calls are authenticated with a service token sent as the Authorization header of the HTTP transport.",
+          "revision": 1,
+          "updatedAt": "2026-10-29T14:30:10.185Z",
+          "itemCount": 14,
+          "github": null
+        }
+      ]
+    },
+    "GET /api/sim/catalog/protocols/c48c5543-84b3-4f84-81d8-a5c3e57943e7/versions": {
+      "status": 200,
+      "body": [
+        {
+          "version": "2.0.0",
+          "notes": "",
+          "createdAt": "2026-10-29T14:30:10.185Z",
+          "versionDocId": "7d1ea465-a7dc-421b-852b-521029f5e2e3",
+          "name": "Online Store API",
+          "type": "rest",
+          "description": "REST API of an online store: product catalog, reviews, customers, orders and payments. Catalog reads are public; everything else needs a JWT bearer token issued by the store's identity service. Amounts are exact decimal strings (Money) and lists use cursor pagination."
+        },
+        {
+          "version": "1.1.0",
+          "notes": "",
+          "createdAt": "2026-10-29T14:30:10.185Z",
+          "versionDocId": "9b364a37-658a-4521-b7bd-d562b3d48fce",
+          "name": "Online Store API",
+          "type": "rest",
+          "description": "REST API of an online store: product catalog, customers and orders. Catalog reads are public; everything else needs a JWT bearer token issued by the store's identity service."
+        },
+        {
+          "version": "1.0.0",
+          "notes": "",
+          "createdAt": "2026-10-29T14:30:10.185Z",
+          "versionDocId": "1ee1ca3b-e5f7-4cc6-9eb5-8438a3c343ee",
+          "name": "Online Store API",
+          "type": "rest",
+          "description": "REST API of an online store: product catalog, customers and orders. Catalog reads are public; everything else needs a JWT bearer token issued by the store's identity service."
+        }
+      ]
+    },
+    "GET /api/sim/catalog/protocols/182d9a1d-ae3c-4fc2-8874-c17a689e40dc/versions": {
+      "status": 200,
+      "body": [
+        {
+          "version": "2.0.0",
+          "notes": "",
+          "createdAt": "2026-10-29T14:30:10.185Z",
+          "versionDocId": "935edec5-4848-4ed5-a67d-96a7247e2c5f",
+          "name": "Wallet Ledger RPC",
+          "type": "jsonrpc",
+          "description": "JSON-RPC 2.0 API of a multi-currency wallet ledger: open accounts, move, reverse and hold money, and read double-entry statements. Amounts are exact decimal strings (Money), lists use cursor pagination, and every money-moving call needs an idempotencyKey. Calls are authenticated with a service token sent as the Authorization header of the HTTP transport."
+        },
+        {
+          "version": "1.1.0",
+          "notes": "",
+          "createdAt": "2026-10-29T14:30:10.185Z",
+          "versionDocId": "bbcaa667-9442-447e-9a5b-4e8aa68a18da",
+          "name": "Wallet Ledger RPC",
+          "type": "jsonrpc",
+          "description": "JSON-RPC 2.0 API of a multi-currency wallet ledger: open accounts, move money between them and read the double-entry ledger. Every transfer posts one debit and one credit entry. Calls are authenticated with a service token sent as the Authorization header of the HTTP transport."
+        },
+        {
+          "version": "1.0.0",
+          "notes": "",
+          "createdAt": "2026-10-29T14:30:10.185Z",
+          "versionDocId": "a14772be-1301-431d-8d7a-e6947b478ddf",
+          "name": "Wallet Ledger RPC",
+          "type": "jsonrpc",
+          "description": "JSON-RPC 2.0 API of a multi-currency wallet ledger: open accounts, move money between them and read the double-entry ledger. Every transfer posts one debit and one credit entry. Calls are authenticated with a service token sent as the Authorization header of the HTTP transport."
+        }
+      ]
+    }
+  }
+}
