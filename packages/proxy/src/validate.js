@@ -161,3 +161,99 @@ export function createValidator(models) {
 
   return { validateRequest, validateResponse, validate };
 }
+
+// ── JSON-RPC (FR-6.8) ────────────────────────────────────────────────────────
+
+const NO_MODELS = Object.freeze([]);
+/** Per model list: { ajv, schemas, methods: WeakMap(method spec -> compiled validators) }. */
+const rpcCaches = new WeakMap();
+
+function rpcCacheFor(models) {
+  const key = models && typeof models === 'object' ? models : NO_MODELS;
+  let c = rpcCaches.get(key);
+  if (!c) {
+    c = { ajv: makeAjv(false), schemas: buildSchemas(key), methods: new WeakMap() };
+    rpcCaches.set(key, c);
+  }
+  return c;
+}
+
+function compileRpcNode(c, node) {
+  if (!node || typeof node !== 'object') return null;
+  try {
+    const js = toJsonSchema(node, REF_BASE);
+    return c.ajv.compile({ ...js, components: { schemas: c.schemas } });
+  } catch {
+    return null;
+  }
+}
+
+/** Compiled validators of one Designer method spec (params by name and position, result). */
+function rpcMethodFns(method, models) {
+  const c = rpcCacheFor(models);
+  let fns = c.methods.get(method);
+  if (!fns) {
+    const defs = Array.isArray(method.params) ? method.params.filter((p) => p && typeof p.name === 'string') : [];
+    fns = {
+      defs,
+      params: defs.map((p) => compileRpcNode(c, p.schema)),
+      result: method.result && method.result.schema ? compileRpcNode(c, method.result.schema) : null,
+    };
+    c.methods.set(method, fns);
+  }
+  return fns;
+}
+
+const pointer = (seg) => String(seg).replace(/~/g, '~0').replace(/\//g, '~1');
+
+/**
+ * Validates JSON-RPC params (by name or by position) against a Designer method spec
+ * { name, params: [{ name, required, schema }] }.
+ * @param {object} method Designer method spec (T, or S for legacy calls).
+ * @param {*} params The request's `params` member (undefined when absent).
+ * @param {object} [ctx] { models } Designer models of the version the spec belongs to.
+ * @returns {Array<{ where: 'request', path: string, message: string }>}
+ */
+export function validateRpcParams(method, params, ctx = {}) {
+  if (!method || typeof method !== 'object') return [];
+  const { defs, params: fns } = rpcMethodFns(method, ctx.models);
+  const out = [];
+  const check = (def, i, value, seg) => {
+    const where = `/params/${pointer(seg)}`;
+    if (value === undefined) {
+      if (def.required) out.push({ where: 'request', path: where, message: `param "${def.name}" is required` });
+      return;
+    }
+    const fn = fns[i];
+    if (fn && !fn(value)) for (const e of errorsOf(fn.errors)) out.push({ where: 'request', path: where + e.path, message: e.message });
+  };
+  if (params === undefined || params === null) {
+    if (params === null) out.push({ where: 'request', path: '/params', message: 'params must be an object or an array' });
+    defs.forEach((def, i) => check(def, i, undefined, def.name));
+    return out;
+  }
+  if (Array.isArray(params)) {
+    defs.forEach((def, i) => check(def, i, params[i], i));
+    if (params.length > defs.length) {
+      out.push({ where: 'request', path: '/params', message: `expected at most ${defs.length} params, got ${params.length}` });
+    }
+    return out;
+  }
+  if (!isObj(params)) return [{ where: 'request', path: '/params', message: 'params must be an object or an array' }];
+  defs.forEach((def, i) => check(def, i, Object.prototype.hasOwnProperty.call(params, def.name) ? params[def.name] : undefined, def.name));
+  return out;
+}
+
+/**
+ * Validates a JSON-RPC `result` against a Designer method spec { result: { schema } }.
+ * @param {object} method Designer method spec.
+ * @param {*} result The response's `result` member.
+ * @param {object} [ctx] { models } Designer models of the version the spec belongs to.
+ * @returns {Array<{ where: 'response', path: string, message: string }>}
+ */
+export function validateRpcResult(method, result, ctx = {}) {
+  if (!method || typeof method !== 'object') return [];
+  const { result: fn } = rpcMethodFns(method, ctx.models);
+  if (!fn || fn(result)) return [];
+  return errorsOf(fn.errors).map((e) => ({ where: 'response', path: `/result${e.path}`, message: e.message }));
+}

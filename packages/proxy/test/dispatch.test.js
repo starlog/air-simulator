@@ -498,23 +498,34 @@ after(async () => {
   await new Promise((r) => target.close(r));
 });
 
-test('ingress: a JSON-RPC POST reaches the skeleton handler and is forwarded unchanged', async () => {
-  const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'account.get', params: { accountId: 'a1' } });
+test('ingress: a JSON-RPC POST reaches the JSON-RPC handler', async () => {
+  // Unknown method: unknownPolicy (bypass) forwards it unchanged on the S path.
+  const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'custom.ping', params: { accountId: 'a1' } });
   const n = seen.length;
   const r = await request(splitPort, 'POST', '/v2/rpc', { headers: { 'content-type': 'application/json' }, body: call });
   assert.equal(r.status, 200);
   assert.equal(r.headers['x-air-decision'], 'bypass');
   assert.ok(r.headers['x-air-trace-id']);
-  const got = seen.slice(n).find((s) => s.url === '/v2/rpc');
-  assert.ok(got, 'Target received the call on the T path');
+  const got = seen.slice(n).find((s) => s.url === '/rpc');
+  assert.ok(got, 'Target received the call on the S path');
   assert.equal(got.body, call);
   const e = await waitFor(() => ingest.events.find((x) => x.traceId === r.headers['x-air-trace-id']));
-  assert.equal(e.kind, 'http');
+  assert.equal(e.kind, 'jsonrpc');
   assert.equal(e.decision, 'bypass');
   assert.equal(e.decidedBy, 'policy');
-  assert.equal(e.decisionReason, 'jsonrpc-not-implemented');
+  assert.equal(e.decisionReason, 'unknown-operation');
   assert.equal(e.protocolType, 'jsonrpc');
   assert.equal(e.request.body, call);
+
+  // A changed method is simulated locally.
+  const m = seen.length;
+  const s = await request(splitPort, 'POST', '/v2/rpc', {
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'account.get', params: { accountId: 'a1' } }),
+  });
+  assert.equal(s.headers['x-air-decision'], 'simulate');
+  assert.equal(JSON.parse(s.body).id, 2);
+  assert.equal(seen.length, m);
 });
 
 test('ingress: REST traffic is unchanged next to JSON-RPC and WebSocket protocols', async () => {
@@ -554,7 +565,7 @@ test('ingress: WebSocket upgrades on a protocol listener reach the skeleton (raw
 });
 
 test('ingress: shared base path - the body decides and is forwarded intact', async () => {
-  const call = JSON.stringify({ jsonrpc: '2.0', id: 'x', method: 'account.list' });
+  const call = JSON.stringify({ jsonrpc: '2.0', id: 'x', method: 'custom.list' });
   const n = seen.length;
   const r = await request(sharedPort, 'POST', '/api', { headers: { 'content-type': 'application/json' }, body: call });
   assert.equal(r.status, 200);
@@ -563,7 +574,8 @@ test('ingress: shared base path - the body decides and is forwarded intact', asy
   assert.equal(got.body, call);
   assert.equal(got.headers['content-length'], String(Buffer.byteLength(call)));
   const e = await waitFor(() => ingest.events.find((x) => x.traceId === r.headers['x-air-trace-id']));
-  assert.equal(e.decisionReason, 'jsonrpc-not-implemented');
+  assert.equal(e.kind, 'jsonrpc');
+  assert.equal(e.decisionReason, 'unknown-operation');
   assert.equal(e.request.body, call);
 
   // A REST body on the same base path takes the REST path, with the pre-read body forwarded.
