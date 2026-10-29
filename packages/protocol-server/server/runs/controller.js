@@ -2,7 +2,20 @@
 import crypto from 'node:crypto';
 import { BUILTIN_DEFAULTS } from '@airsim/shared/config-schema';
 import { HttpError } from '../errors.js';
-import { prepareRun } from './prepare.js';
+import {
+  prepareRun,
+  isPassthrough,
+  resolveCompatRules,
+  resolvedByLabel,
+  buildDeclaration,
+  imageHasHealthcheck,
+  dnsStubNames,
+  pullDecision,
+} from './prepare.js';
+import { readImageMetadata, resolveSupportedVersion } from '../metadata/index.js';
+import { compilePlan } from '../compiler/index.js';
+import { imagePlatform } from '../images/index.js';
+import { runSwap } from './swap.js';
 import { auditTarget, startAuditLoop, AUDIT_INTERVAL_MS } from './audit.js';
 import { interfacesEnv } from './topology.js';
 import { ENC_PREFIX } from '../secrets/index.js';
@@ -122,6 +135,14 @@ function toTarFiles(files = []) {
   return files.map((f) => ({ path: f.path, content: f.content ?? '', mode: fileMode(f.mode), uid: f.uid, gid: f.gid }));
 }
 
+function ipToInt(ip) {
+  return String(ip).split('.').reduce((acc, part) => ((acc * 256) + (Number(part) || 0)), 0);
+}
+
+function intToIp(n) {
+  return [Math.floor(n / 16777216) % 256, Math.floor(n / 65536) % 256, Math.floor(n / 256) % 256, n % 256].join('.');
+}
+
 function graceSec(ms) {
   return Math.max(0, Math.ceil((Number(ms) || 10000) / 1000));
 }
@@ -153,8 +174,8 @@ export function willRestart(policy, exitCode, restartCount = 0) {
  * @param {object} ctx { config, store, docker, catalog, ingest, hub, log, controllerOptions? }.
  *   controllerOptions: { healthPollMs, auditIntervalMs, proxyReadyTimeoutMs, flushTimeoutMs,
  *   eventsRetryMs, eventsRetryMaxMs, dieVerifyMs }.
- * @returns {object} Controller API (prepare, createRun, getRun, listRuns, stopRun, restartService, deleteRun,
- *   reconcile, orphans, listOrphans, prune, audit, settled, close).
+ * @returns {object} Controller API (prepare, createRun, getRun, listRuns, stopRun, restartService, swapService,
+ *   deleteRun, reconcile, orphans, listOrphans, prune, audit, settled, close).
  */
 export function createRunController(ctx) {
   const opts = {
@@ -534,14 +555,19 @@ export function createRunController(ctx) {
     };
   }
 
-  async function createTarget(rt, s) {
+  /**
+   * Creates, fills (files) and starts the Target of a service from its pinned image id.
+   * @param {{ status?: string|null }} [o] service status to announce (null = keep the current one, e.g. 'swapping').
+   */
+  async function createTarget(rt, s, { status = 'starting' } = {}) {
     const id = await docker().createContainer(targetSpec(rt, s));
     track(rt, id, s.topo.containers.target, 'target', s.serviceId);
     s.targetId = id;
     if (s.cfg.files?.length) await docker().putFiles(id, toTarFiles(s.cfg.files));
     await docker().start(id);
     markImageUsed(s.imageId);
-    await setServiceStatus(rt, s.serviceId, 'starting', null, { 'docker.targetId': id });
+    if (status) await setServiceStatus(rt, s.serviceId, status, null, { 'docker.targetId': id });
+    else await store().services.upsert(rt.runId, s.serviceId, { 'docker.targetId': id });
     return id;
   }
 
@@ -581,33 +607,47 @@ export function createRunController(ctx) {
     return { state: 'healthy', restarts };
   }
 
-  async function waitHealthy(rt, s) {
-    if (s.virtual) return 'healthy';
+  /**
+   * Polls the Target health until it is known, without changing the service status.
+   * @returns {Promise<{ state: 'healthy'|'exited'|'unhealthy'|'aborted', restarts?: number, exitCode?: number|null,
+   *   error?: string, reason?: string }>}
+   */
+  async function targetHealth(rt, s) {
+    if (s.virtual) return { state: 'healthy', restarts: 0 };
     const deadline = Date.now() + (Number(s.cfg.startupTimeout) || 120000);
     for (;;) {
-      if (rt.stopRequested || rt.closed) return 'aborted';
+      if (rt.stopRequested || rt.closed) return { state: 'aborted' };
       let h;
       try {
         h = await probeHealth(rt, s);
       } catch (err) {
         h = { state: 'exited', error: err.message };
       }
-      if (rt.stopRequested || rt.closed) return 'aborted';
-      if (h.state === 'healthy') {
-        await setServiceStatus(rt, s.serviceId, 'healthy', null, { restartCount: h.restarts ?? 0 });
-        return 'healthy';
-      }
+      if (rt.stopRequested || rt.closed) return { state: 'aborted' };
+      if (h.state === 'healthy') return h;
       const policy = restartPolicy(s.cfg.restart);
       if (h.state === 'exited' && (policy.name === 'no' || (policy.maximumRetryCount > 0 && h.restarts >= policy.maximumRetryCount))) {
-        await setServiceStatus(rt, s.serviceId, 'exited', h.error || `exited with code ${h.exitCode}`, { exitCode: h.exitCode ?? null, restartCount: h.restarts ?? 0 });
-        return 'exited';
+        return h;
       }
-      if (Date.now() >= deadline) {
-        await setServiceStatus(rt, s.serviceId, 'unhealthy', 'startup-timeout');
-        return 'unhealthy';
-      }
+      if (Date.now() >= deadline) return { state: 'unhealthy', reason: 'startup-timeout', restarts: h.restarts };
       await sleep(opts.healthPollMs);
     }
+  }
+
+  async function waitHealthy(rt, s) {
+    if (s.virtual) return 'healthy';
+    const h = await targetHealth(rt, s);
+    if (h.state === 'aborted') return 'aborted';
+    if (h.state === 'healthy') {
+      await setServiceStatus(rt, s.serviceId, 'healthy', null, { restartCount: h.restarts ?? 0 });
+      return 'healthy';
+    }
+    if (h.state === 'exited') {
+      await setServiceStatus(rt, s.serviceId, 'exited', h.error || `exited with code ${h.exitCode}`, { exitCode: h.exitCode ?? null, restartCount: h.restarts ?? 0 });
+      return 'exited';
+    }
+    await setServiceStatus(rt, s.serviceId, 'unhealthy', 'startup-timeout');
+    return 'unhealthy';
   }
 
   function healthOf(rt, serviceId) {
@@ -1311,6 +1351,456 @@ export function createRunController(ctx) {
     }
   }
 
+  // ── Swap (§S5, §S6) ─────────────────────────────────────────────────────────
+  // Primitives used by runSwap() (swap.js), which owns the FR-1.12b order, the run.swaps history and SSE 'swap'.
+
+  async function swapAcquire(runId, serviceId) {
+    const run = await getRunDoc(runId);
+    if (run.archived) throw new HttpError(409, 'run-archived', `Run ${runId} is an imported archive (read-only)`);
+    if (!['running', 'degraded'].includes(run.status)) {
+      throw new HttpError(409, 'run-not-running', `Run ${runId} is ${run.status}`);
+    }
+    const rt = await runtimeFor(run);
+    if (rt.stopRequested || rt.closed) throw new HttpError(409, 'run-not-running', `Run ${runId} is stopping`);
+    const s = rt.services.get(serviceId);
+    if (!s) throw new HttpError(404, 'service-not-found', `Service ${serviceId} not found in run ${runId}`);
+    if (s.swapLock) throw new HttpError(409, 'service-busy', `Service ${serviceId} is already being swapped`);
+    if (s.busy) throw new HttpError(409, 'service-busy', `Service ${serviceId} is restarting`);
+    s.swapLock = true; // excludes restartService and other swaps from validation on
+    return { runId, serviceId, rt, s, prev: null };
+  }
+
+  function swapRelease(h) {
+    h.s.swapLock = false;
+    h.s.busy = false;
+  }
+
+  async function serverPlatform() {
+    if (ctx.config?.serverPlatform) return ctx.config.serverPlatform;
+    if (typeof ctx.images?.platform !== 'function') return null;
+    try {
+      return (await ctx.images.platform()) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** os/arch of a platform string ('linux/arm64/v8' -> 'linux/arm64', arch aliases normalized). */
+  function osArch(platform) {
+    const [os, arch] = String(platform ?? '').split('/');
+    return imagePlatform({ Os: os, Architecture: arch });
+  }
+
+  /** Validation of a swap (FR-1.12b ①): image, platform, metadata, plan compile. Changes nothing. */
+  async function swapValidate(h, to) {
+    const { rt, s, runId, serviceId } = h;
+    const { catalog } = ctx;
+    if (to.virtual && s.virtual) throw new HttpError(409, 'service-already-virtual', `Service ${serviceId} is already virtual`);
+    const record = await store().services.get(runId, serviceId);
+    const prevPlan = await store().plans.latest(runId, serviceId);
+    if (!prevPlan) throw new HttpError(409, 'plan-not-found', `Service ${serviceId} has no plan yet`);
+    const oldCfg = s.cfg || {};
+    let cfg;
+    if (to.virtual) {
+      const { image: _i, pullPolicy: _p, ...rest } = oldCfg;
+      cfg = { ...rest, virtual: true };
+    } else {
+      const { virtual: _v, ...rest } = oldCfg;
+      cfg = { ...rest, image: to.image };
+    }
+    const warnings = [];
+    const sWarn = (w) => warnings.push({ serviceId, ...w });
+
+    // Image (pulled like prepareRun when pullPolicy ifNotPresent allows it) and platform.
+    let inspect = null;
+    let pulled = false;
+    if (!to.virtual) {
+      inspect = await docker().imageInspect(to.image);
+      let pullError = null;
+      if (!inspect) {
+        const decision = pullDecision(to.image, cfg.pullPolicy, ctx.config);
+        if (decision.pull && typeof docker().pull === 'function') {
+          try {
+            await docker().pull(to.image, decision.auth ? { auth: decision.auth } : {});
+            inspect = await docker().imageInspect(to.image);
+            pulled = !!inspect;
+          } catch (err) {
+            pullError = err?.message || String(err);
+          }
+        }
+      }
+      if (!inspect) {
+        throw new HttpError(404, 'image-not-found', `Image ${to.image} not found on the server docker. Push it with \`airsim image push ${to.image}\`.`, {
+          image: to.image,
+          serviceId,
+          hint: [`airsim image push ${to.image}`],
+          ...(pullError ? { pullError } : {}),
+        });
+      }
+      const server = await serverPlatform();
+      const platform = imagePlatform(inspect);
+      if (server && osArch(server) !== osArch(platform)) {
+        throw new HttpError(422, 'platform-mismatch', `image platform ${platform} does not match the server platform ${server}`, {
+          image: to.image,
+          serviceId,
+          platform,
+          serverPlatform: server,
+        });
+      }
+    }
+
+    // Metadata (passthrough-only services do not need AIR metadata).
+    const designerServes = (cfg.serves || []).filter((sv) => !isPassthrough(sv));
+    let metadata = null;
+    if (!to.virtual) {
+      try {
+        metadata = readImageMetadata(inspect, {
+          metadataOverride: cfg.metadataOverride,
+          override: cfg.metadata ? { ...cfg.metadata, metaEndpoint: cfg.metadata.endpoint } : undefined,
+        });
+      } catch (err) {
+        if (designerServes.length) throw withServiceError(err, serviceId);
+        sWarn({ code: err.code || 'metadata-missing', message: err.message });
+      }
+    }
+
+    // S re-resolved for the new image; T stays the run's pinned target version.
+    const compat = await resolveCompatRules(ctx, rt.config, (w) => warnings.push(w));
+    const records = Array.isArray(record?.serves) ? record.serves : [];
+    const compilerServes = [];
+    const serveRecords = [];
+    for (const serve of cfg.serves || []) {
+      if (isPassthrough(serve)) {
+        serveRecords.push({ protocol: serve.protocol, type: String(serve.protocol).toLowerCase(), port: serve.port });
+        continue;
+      }
+      const pWarn = (w) => sWarn({ protocol: serve.protocol, ...w });
+      try {
+        const rec = records.find((r) => r.protocol === serve.protocol && r.port === serve.port) || records.find((r) => r.protocol === serve.protocol);
+        let ident;
+        if (rec?.protocolId) ident = { protocolId: rec.protocolId, name: rec.name, type: rec.type };
+        else if (typeof catalog.resolveProtocol === 'function') {
+          const p = await catalog.resolveProtocol(serve.protocol);
+          ident = { protocolId: p._id ?? p.protocolId, name: p.name, type: p.type };
+        } else {
+          const latest = await catalog.getVersion(serve.protocol, 'latest');
+          ident = { protocolId: latest.protocolId, name: latest.name, type: latest.type };
+        }
+        let resolved = null;
+        let S = null;
+        if (!to.virtual) {
+          const released = typeof catalog.releasedVersionStrings === 'function' ? await catalog.releasedVersionStrings(ident.protocolId) : [];
+          resolved = resolveSupportedVersion({ serve, metadata, compat, released });
+          for (const code of resolved.warnings || []) {
+            pWarn({
+              code,
+              message: code === 'floor-version' ? `${ident.name} ${resolved.floorOf} is not released; using floor version ${resolved.version}` : code,
+            });
+          }
+          if (resolved.version !== 'none') S = await catalog.getVersion(ident.protocolId, resolved.version);
+        }
+        let T;
+        let targetSpecified = rec ? rec.targetSpecified !== false : true;
+        if (rec?.targetVersion && targetSpecified) T = await catalog.getVersion(ident.protocolId, rec.targetVersion);
+        else if (S) {
+          T = S; // the run did not specify a target: T follows the new S (compiler warns target-not-specified)
+          targetSpecified = false;
+        } else if (rec?.targetVersion) {
+          T = await catalog.getVersion(ident.protocolId, rec.targetVersion);
+          targetSpecified = true;
+        } else {
+          T = await catalog.getVersion(ident.protocolId, 'latest');
+          targetSpecified = true;
+          pWarn({ code: 'target-latest', message: `"${ident.name}" has no pinned target; using the latest release ${T.version} as target` });
+        }
+        const declared = resolved ? await buildDeclaration(catalog, ident.protocolId, resolved.declared, pWarn) : undefined;
+        compilerServes.push({
+          protocolId: ident.protocolId,
+          name: ident.name,
+          type: ident.type,
+          port: serve.port,
+          supported: S,
+          target: T,
+          ...(serve.basePath !== undefined && { basePath: serve.basePath }),
+          ...(serve.targetBasePath !== undefined && { targetBasePath: serve.targetBasePath }),
+          targetSpecified,
+          ...(serve.scope !== undefined && { scope: serve.scope }),
+          ...(declared && { declared }),
+        });
+        serveRecords.push({
+          protocol: serve.protocol,
+          protocolId: ident.protocolId,
+          name: ident.name,
+          type: ident.type,
+          port: serve.port,
+          supportedVersion: to.virtual ? 'none' : resolved.version,
+          supportedResolvedBy: to.virtual ? 'none' : resolved.version === 'none' ? 'none' : resolvedByLabel(resolved, compat),
+          ...(resolved?.floorOf && { floorOf: resolved.floorOf }),
+          supportedVersionDocId: S?.versionDocId ?? null,
+          targetVersion: T.version,
+          targetVersionDocId: T.versionDocId ?? null,
+          targetSpecified,
+          ...(serve.basePath !== undefined && { basePath: serve.basePath }),
+          ...(serve.targetBasePath !== undefined && { targetBasePath: serve.targetBasePath }),
+          ...(declared && { declared: { kind: declared.kind, selectors: declared.selectors, featuresVersion: declared.featuresVersion, source: declared.source } }),
+        });
+      } catch (err) {
+        throw withServiceError(err, serviceId, { protocol: serve.protocol });
+      }
+    }
+
+    // Plan revision +1 on the run topology (the svc network of virtual -> real does not change the plan).
+    const topo = s.topo || {};
+    const services = rt.config?.services || [];
+    const revision = Math.max(prevPlan.revision ?? 1, record?.planRevision ?? 1) + 1;
+    let plan;
+    try {
+      plan = await compilePlan({
+        runId,
+        serviceId,
+        serviceIndex: Math.max(0, services.findIndex((c) => c.id === serviceId)),
+        revision,
+        ...(prevPlan.designerVersion ? { designerVersion: prevPlan.designerVersion } : {}),
+        simulation: cfg.simulation || {},
+        capture: cfg.capture || {},
+        proxy: cfg.proxy || {},
+        healthcheck: cfg.healthcheck,
+        ...(metadata?.metaEndpoint ? { metaEndpoint: metadata.metaEndpoint } : {}),
+        systemPaths: [...new Set((cfg.serves || []).flatMap((sv) => sv.systemPaths || []))],
+        topology: {
+          ingress: topo.ingress ?? prevPlan.ingress,
+          egress: topo.egress ?? prevPlan.egress,
+          peers: topo.peers ?? prevPlan.peers,
+          ctlGateway: topo.ctlGateway ?? prevPlan.ctlGateway,
+        },
+        serves: compilerServes,
+        tcpServes: cfg.serves || [],
+      });
+    } catch (err) {
+      throw withServiceError(err, serviceId);
+    }
+    // DNS stub names (§P5) depend on the run topology only: keep them.
+    if (prevPlan.system?.dnsStub) plan.system = { ...(plan.system || {}), dnsStub: prevPlan.system.dnsStub };
+    else if (dnsStubEnabled() && rt.topology) plan.system = { ...(plan.system || {}), dnsStub: { names: dnsStubNames(rt.topology, serviceId) } };
+    for (const w of plan.warnings || []) warnings.push({ serviceId, ...w });
+
+    const image = to.virtual
+      ? null
+      : {
+          ref: to.image,
+          id: inspect?.Id ?? null,
+          platform: inspect ? `${inspect.Os}/${inspect.Architecture}` : null,
+          labels: inspect?.Config?.Labels || {},
+          healthcheck: imageHasHealthcheck(inspect),
+          ...(pulled && { pulled: true }),
+        };
+
+    const { _id: _pid, savedAt: _sa, ...prevPlanDoc } = prevPlan;
+    h.prev = {
+      cfg: oldCfg,
+      virtual: !!s.virtual,
+      image: s.virtual ? null : record?.image ?? { ref: s.imageRef, id: s.imageId, healthcheck: s.imageHealthcheck },
+      metadata: record?.metadata ?? null,
+      serves: Array.isArray(record?.serves) ? record.serves : [],
+      planRevision: prevPlan.revision ?? record?.planRevision ?? 1,
+      plan: prevPlanDoc,
+    };
+    return { cfg, virtual: !!to.virtual, image, metadata, serves: serveRecords, plan, warnings };
+  }
+
+  function withServiceError(err, serviceId, extra = {}) {
+    if (err instanceof HttpError) {
+      return new HttpError(err.status, err.code, `service ${serviceId}: ${err.message}`, { ...(err.details || {}), serviceId, ...extra });
+    }
+    return new HttpError(422, 'plan-compile-failed', `service ${serviceId}: ${err?.message || err}`, { serviceId, ...extra });
+  }
+
+  async function swapSetStatus(h, status, reason, extra) {
+    if (status === 'swapping') h.s.busy = true; // Docker events / audit of this service pause until the swap ends
+    await setServiceStatus(h.rt, h.serviceId, status, reason ?? null, extra || {});
+  }
+
+  /** Control command to the service's proxy; best effort (the proxy also polls its plan). */
+  async function swapControl(h, command) {
+    if (typeof ctx.ingest?.control?.send !== 'function') return null;
+    try {
+      return await ctx.ingest.control.send(h.runId, h.serviceId, command);
+    } catch (err) {
+      log.warn?.({ runId: h.runId, serviceId: h.serviceId, command: command.type, err: err?.message }, 'swap control command failed');
+      return null;
+    }
+  }
+
+  /** Stops and removes the current Target of the service (its name is reused by the next one). */
+  async function swapRemoveTarget(h) {
+    const { rt, s } = h;
+    if (!s.targetId) return;
+    const id = s.targetId;
+    s.following = null;
+    await docker().stop(id, graceSec(s.cfg?.stopGracePeriod)).catch((err) => {
+      log.warn?.({ runId: rt.runId, serviceId: s.serviceId, err: err?.message }, 'target stop failed');
+    });
+    await docker().remove(id, { force: true });
+    rt.resources.containers.delete(id);
+    s.targetId = null;
+    await store().services.upsert(rt.runId, s.serviceId, { 'docker.targetId': null });
+  }
+
+  /** virtual -> real: creates the service network in the run subnet and connects the proxy to it (FR-1.12b). */
+  async function swapEnsureServiceNetwork(h) {
+    const { rt, s, runId, serviceId } = h;
+    if (s.topo?.networks?.svc) return;
+    const topology = rt.topology;
+    if (!topology?.subnet) throw new HttpError(409, 'topology-missing', `Run ${runId} has no topology`);
+    const base = ipToInt(topology.subnet.split('/')[0]);
+    const used = new Set((topology.networks || []).map((n) => Math.floor((ipToInt(String(n.subnet).split('/')[0]) - base) / 64)));
+    let index = -1;
+    for (let i = 2; i < 64; i += 1) {
+      if (!used.has(i)) {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) throw new HttpError(422, 'topology-invalid', `no free service subnet left in ${topology.subnet}`);
+    const start = base + index * 64;
+    const net = {
+      kind: 'svc',
+      serviceId,
+      name: `airsim_${runId}_svc_${serviceId}`,
+      subnet: `${intToIp(start)}/26`,
+      gateway: intToIp(start + 1),
+      proxyIp: intToIp(start + 2),
+      targetIp: intToIp(start + 3),
+    };
+    await docker().createNetwork({
+      name: net.name,
+      subnet: net.subnet,
+      gateway: net.gateway,
+      internal: true,
+      labels: { [RUN_LABEL]: runId, [NETWORK_LABEL]: 'svc', [SERVICE_LABEL]: serviceId },
+    });
+    rt.resources.networks.add(net.name);
+    const aliases = (topology.services || []).filter((t) => t.serviceId !== serviceId).map((t) => t.serviceId);
+    if (s.proxyId) await docker().connectNetwork(s.proxyId, net.name, { ip: net.proxyIp, aliases });
+    rt.topology = {
+      ...topology,
+      networks: [...(topology.networks || []), net],
+      services: (topology.services || []).map((t) => (t.serviceId === serviceId
+        ? { ...t, networks: { ...t.networks, svc: { name: net.name, proxyIp: net.proxyIp, targetIp: net.targetIp } }, proxyAliasesOnSvc: aliases }
+        : t)),
+    };
+    s.topo = rt.topology.services.find((t) => t.serviceId === serviceId);
+    await store().runs.update(runId, { topology: rt.topology, [`network.services.${serviceId}`]: net.subnet });
+    await store().services.upsert(runId, serviceId, { 'docker.targetIp': net.targetIp });
+  }
+
+  /** Saves `plan` as the next revision, pushes plan.updated to the proxy and publishes it. */
+  async function swapApplyPlan(h, plan) {
+    const { runId, serviceId } = h;
+    const latest = await store().plans.latest(runId, serviceId);
+    const revision = Math.max(plan.revision ?? 0, (latest?.revision ?? 0) + 1);
+    const { _id, savedAt, ...rest } = plan;
+    await store().plans.save({ ...rest, runId, serviceId, revision, compiledAt: new Date().toISOString() });
+    await store().services.upsert(runId, serviceId, { planRevision: revision });
+    await swapControl(h, { type: 'plan.updated', revision });
+    publish(runId, 'plan.updated', { serviceId, revision });
+    return revision;
+  }
+
+  /** Switches the runtime, topology entry, run config and service record to `state` (new or previous). */
+  async function swapApplyService(h, state) {
+    const { rt, s, runId, serviceId } = h;
+    const virtual = !!state.virtual;
+    s.cfg = state.cfg;
+    s.virtual = virtual;
+    s.imageId = virtual ? null : state.image?.id ?? null;
+    s.imageRef = virtual ? null : state.image?.ref ?? state.cfg?.image ?? null;
+    s.imageHealthcheck = !virtual && !!state.image?.healthcheck;
+    s.restartCount = 0;
+    s.oom = false;
+    const containers = {
+      ...(s.topo?.containers || {}),
+      target: virtual ? null : s.topo?.containers?.target || `airsim_${runId}_${serviceId}`,
+    };
+    if (rt.topology?.services) {
+      rt.topology = {
+        ...rt.topology,
+        services: rt.topology.services.map((t) => (t.serviceId === serviceId ? { ...t, virtual, containers } : t)),
+      };
+      s.topo = rt.topology.services.find((t) => t.serviceId === serviceId);
+    } else if (s.topo) {
+      s.topo = { ...s.topo, virtual, containers };
+    }
+    rt.config = { ...rt.config, services: (rt.config?.services || []).map((c) => (c.id === serviceId ? state.cfg : c)) };
+    await store().runs.update(runId, { config: rt.config, ...(rt.topology ? { topology: rt.topology } : {}) });
+    await store().services.upsert(runId, serviceId, {
+      virtual,
+      image: virtual ? null : state.image ?? null,
+      metadata: virtual ? null : state.metadata ?? null,
+      serves: state.serves ?? [],
+      containers,
+      restartCount: 0,
+      metadataMismatch: null,
+      'proxy.health': null, // health of the previous Target
+    });
+  }
+
+  async function swapStartTarget(h) {
+    const { rt, s } = h;
+    if (s.virtual) return null;
+    rt.healthWaits.delete(s.serviceId);
+    return createTarget(rt, s, { status: null });
+  }
+
+  async function swapFinished(h) {
+    h.rt.healthWaits.delete(h.serviceId);
+    await recomputeRunStatus(h.rt);
+  }
+
+  const swapOps = {
+    get store() {
+      return store();
+    },
+    publish,
+    log,
+    acquire: swapAcquire,
+    release: swapRelease,
+    validate: swapValidate,
+    snapshot: (h) => h.prev,
+    setStatus: swapSetStatus,
+    control: swapControl,
+    removeTarget: swapRemoveTarget,
+    ensureServiceNetwork: swapEnsureServiceNetwork,
+    applyPlan: swapApplyPlan,
+    applyService: swapApplyService,
+    startTarget: swapStartTarget,
+    targetHealth: (h) => targetHealth(h.rt, h.s),
+    aborted: (h) => !!(h.rt.stopRequested || h.rt.closed),
+    finished: swapFinished,
+  };
+
+  /**
+   * Swaps the Target of one service at run time (§S6, FR-1.12b): `{ image }` (another image) or `{ virtual: true }`.
+   * Resolves once validation passed and the swap started; `done` resolves with the final run.swaps record.
+   * @param {string} runId
+   * @param {string} serviceId
+   * @param {{ image: string } | { virtual: true }} to
+   * @param {{ actor?: object, swapId?: string }} [o]
+   * @returns {Promise<{ swapId: string, done: Promise<object> }>}
+   * @throws {HttpError} 400 bad-request, 404 run/service/image-not-found, 409 run-not-running / service-busy /
+   *   run-archived, 422 platform-mismatch / metadata-* / plan compile errors (nothing changed).
+   */
+  async function swapService(runId, serviceId, to, { actor, swapId } = {}) {
+    const res = await runSwap(swapOps, { runId, serviceId, to, actor, swapId });
+    const rt = active.get(runId);
+    if (rt) {
+      if (!rt.swapWork) rt.swapWork = new Set();
+      rt.swapWork.add(res.done);
+      res.done.finally(() => rt.swapWork.delete(res.done));
+    }
+    return res;
+  }
+
   // ── Public API ──────────────────────────────────────────────────────────────
 
   async function prepare(config, { dryRun = false, runId } = {}) {
@@ -1384,6 +1874,8 @@ export function createRunController(ctx) {
         await setRunStatus(runId, 'stopping', reason ?? 'stop requested');
         stopAudit(rt);
         if (rt.work) await rt.work.catch(() => {});
+        // Swaps in progress notice stopRequested and end without a rollback (§S6).
+        if (rt.swapWork?.size) await Promise.allSettled([...rt.swapWork]);
         const cur = await store().runs.get(runId);
         if (!cur || cur.status !== 'stopping') return { runId, status: cur?.status, cleanup: cur?.cleanup ?? null };
         const keep = rt.config?.run?.keepContainers === true;
@@ -1415,6 +1907,7 @@ export function createRunController(ctx) {
     const s = rt.services.get(serviceId);
     if (!s) throw new HttpError(404, 'service-not-found', `Service ${serviceId} not found in run ${runId}`);
     if (s.virtual) throw new HttpError(409, 'service-virtual', `Service ${serviceId} is virtual (no target to restart)`);
+    if (s.swapLock) throw new HttpError(409, 'service-busy', `Service ${serviceId} is being swapped`);
     if (s.busy) throw new HttpError(409, 'service-busy', `Service ${serviceId} is already restarting`);
     s.busy = true;
     try {
@@ -1571,6 +2064,7 @@ export function createRunController(ctx) {
     listRuns,
     stopRun,
     restartService,
+    swapService,
     deleteRun,
     reconcile,
     orphans,
