@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { t, getLanguage, setLanguage } from './i18n.js';
+import { t, setLanguage, useLang } from './i18n.js';
+import { getJSON } from './api.js';
 import RunsPage from './pages/RunsPage.jsx';
 import RunDashboardPage from './pages/RunDashboardPage.jsx';
 import ServicePage from './pages/ServicePage.jsx';
@@ -35,15 +36,34 @@ function useHashRoute() {
   return route;
 }
 
+function useHealth() {
+  const [state, setState] = useState('unknown');
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      try {
+        const h = await getJSON('/health');
+        if (alive) setState(h && h.ok === false ? 'down' : 'ok');
+      } catch {
+        if (alive) setState('down');
+      }
+    };
+    poll();
+    const id = setInterval(poll, 10000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+  return state;
+}
+
 export default function App() {
   const route = useHashRoute();
-  const [lang, setLang] = useState(getLanguage());
+  const lang = useLang();
+  const health = useHealth();
 
-  const toggleLanguage = () => {
-    const next = lang === 'ko' ? 'en' : 'ko';
-    setLanguage(next);
-    setLang(next);
-  };
+  const toggleLanguage = () => setLanguage(lang === 'ko' ? 'en' : 'ko');
 
   let page;
   switch (route.name) {
@@ -73,6 +93,10 @@ export default function App() {
         <nav>
           <a href="#/runs">{t('nav.runs')}</a>
         </nav>
+        <span className={`health health-${health}`} title={t(`health.${health}`)}>
+          <span className="dot" />
+          {t(`health.${health}`)}
+        </span>
         <button type="button" className="lang-toggle" onClick={toggleLanguage}>
           {lang === 'ko' ? 'English' : '한국어'}
         </button>

@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 // Minimal i18n: Korean (default) and English. The language is persisted in localStorage.
 
 const STORAGE_KEY = 'airsim.lang';
@@ -5,8 +7,19 @@ const LANGUAGES = ['ko', 'en'];
 
 const MESSAGES = {
   ko: {
-    'app.title': 'AIR 시뮬레이터',
+    'app.title': 'AIR Simulator',
     'nav.runs': '실행 목록',
+    'health.ok': '정상',
+    'health.down': '연결 안 됨',
+    'health.unknown': '확인 중',
+    'common.copy': '복사',
+    'common.copied': '복사됨',
+    'common.close': '닫기',
+    'common.empty': '데이터가 없습니다.',
+    'common.error': '오류가 발생했습니다.',
+    'common.retry': '다시 시도',
+    'common.expand': '펼치기',
+    'common.collapse': '접기',
     'common.loading': '불러오는 중…',
     'common.notFound': '페이지를 찾을 수 없습니다.',
     'common.notImplemented': '준비 중입니다.',
@@ -19,6 +32,17 @@ const MESSAGES = {
   en: {
     'app.title': 'AIR Simulator',
     'nav.runs': 'Runs',
+    'health.ok': 'Healthy',
+    'health.down': 'Disconnected',
+    'health.unknown': 'Checking',
+    'common.copy': 'Copy',
+    'common.copied': 'Copied',
+    'common.close': 'Close',
+    'common.empty': 'No data.',
+    'common.error': 'Something went wrong.',
+    'common.retry': 'Retry',
+    'common.expand': 'Expand',
+    'common.collapse': 'Collapse',
     'common.loading': 'Loading…',
     'common.notFound': 'Page not found.',
     'common.notImplemented': 'Coming soon.',
@@ -59,6 +83,28 @@ export function setLanguage(lang) {
     // storage unavailable (private mode, sandbox) — keep in memory only
   }
   if (globalThis.document?.documentElement) globalThis.document.documentElement.lang = lang;
+  listeners.forEach((fn) => fn());
+}
+
+const listeners = new Set();
+function subscribe(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/**
+ * Merges page dictionaries ({ ko: {...}, en: {...} }) into the global messages.
+ * @param {{ ko?: Record<string,string>, en?: Record<string,string> }} messages
+ */
+export function addMessages(messages) {
+  for (const lang of LANGUAGES) {
+    if (messages?.[lang]) Object.assign(MESSAGES[lang], messages[lang]);
+  }
+}
+
+/** React hook: re-renders on language change; returns the current language. */
+export function useLang() {
+  return useSyncExternalStore(subscribe, getLanguage, getLanguage);
 }
 
 /**

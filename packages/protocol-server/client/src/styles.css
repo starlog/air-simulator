@@ -1,6 +1,10 @@
 :root {
   --bg: #ffffff;
-  --bg-elevated: #f6f7f9;
+  --surface: #f6f7f9;
+  --bg-elevated: var(--surface);
+  --muted: #5c6370;
+  --line: #dde1e6;
+  --bad: #cf222e;
   --fg: #1d2129;
   --fg-muted: #5c6370;
   --border: #dde1e6;
@@ -21,9 +25,12 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --bg: #0f1115;
-    --bg-elevated: #181b21;
+    --surface: #181b21;
+    --muted: #9aa1ab;
+    --line: #2c313a;
+    --bad: #f85149;
     --fg: #e6e8eb;
     --fg-muted: #9aa1ab;
     --border: #2c313a;
@@ -38,6 +45,27 @@
     --decision-adapt: #d29922;
     --decision-passthrough: #8b949e;
   }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0f1115;
+  --surface: #181b21;
+  --muted: #9aa1ab;
+  --line: #2c313a;
+  --bad: #f85149;
+  --fg: #e6e8eb;
+  --fg-muted: #9aa1ab;
+  --border: #2c313a;
+  --accent: #4c8dff;
+  --accent-fg: #0f1115;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --error: #f85149;
+  --decision-bypass: #3fb950;
+  --decision-simulate: #a371f7;
+  --decision-reject: #f85149;
+  --decision-adapt: #d29922;
+  --decision-passthrough: #8b949e;
 }
 
 * {
@@ -117,3 +145,96 @@ pre {
 .empty {
   color: var(--fg-muted);
 }
+
+/* Aliases for older variable names */
+:root, :root[data-theme='dark'] { --fg-muted: var(--muted); --border: var(--line); --error: var(--bad); }
+
+.health { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.health .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.health-ok .dot { background: var(--ok); }
+.health-down .dot { background: var(--bad); }
+
+.app-header { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .app-main { padding: 12px; }
+  .app-header { padding: 8px 12px; gap: 8px; }
+}
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table.table { width: 100%; border-collapse: collapse; }
+.table th, .table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+.table tbody tr:hover { background: var(--surface); }
+.table tr.selected { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted); }
+
+/* Pills and status colors */
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  line-height: 18px; white-space: nowrap; color: var(--pill-c, var(--muted));
+  background: color-mix(in srgb, var(--pill-c, var(--muted)) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pill-c, var(--muted)) 35%, transparent); }
+.pill-bypass, .pill-running, .pill-healthy, .pill-passed, .pill-ok, .pill-unchanged { --pill-c: var(--ok); }
+.pill-simulate { --pill-c: var(--decision-simulate); }
+.pill-reject, .pill-failed, .pill-error, .pill-unhealthy, .pill-removed { --pill-c: var(--bad); }
+.pill-passthrough, .pill-stopped, .pill-exited, .pill-cosmetic, .pill-unknown { --pill-c: var(--decision-passthrough); }
+.pill-starting, .pill-stopping, .pill-pending, .pill-changed, .pill-degraded { --pill-c: var(--warn); }
+.pill-added { --pill-c: var(--accent); }
+
+/* Buttons and inputs */
+.btn, button.btn { background: var(--surface); color: var(--fg); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 4px 12px; cursor: pointer; font: inherit; }
+.btn:hover { border-color: var(--accent); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn-danger { color: var(--bad); border-color: var(--bad); }
+.btn-sm { padding: 1px 8px; font-size: 12px; }
+.input, input.input, select.input, textarea.input { background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; font: inherit; min-width: 0; }
+.input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); border-color: var(--accent); }
+
+/* Toolbar */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+.toolbar .spacer { flex: 1; }
+
+/* Key-value */
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; word-break: break-word; }
+
+/* Banners and empty state */
+.error-banner { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; margin: 8px 0;
+  border: 1px solid var(--bad); border-radius: var(--radius); color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.error-banner .grow { flex: 1; }
+.error-banner ul { margin: 4px 0 0; padding-left: 18px; }
+.empty-state { text-align: center; color: var(--muted); padding: 32px 16px; }
+.empty-state .title { color: var(--fg); font-weight: 600; }
+
+/* Drawer */
+.drawer-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 50; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 100vw); background: var(--bg);
+  border-left: 1px solid var(--line); z-index: 51; display: flex; flex-direction: column;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25); }
+.drawer-head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.drawer-head h2 { flex: 1; margin: 0; font-size: 16px; }
+.drawer-body { flex: 1; overflow: auto; padding: 16px; }
+
+/* Tabs */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; overflow-x: auto; }
+.tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted);
+  padding: 6px 14px; cursor: pointer; font: inherit; white-space: nowrap; }
+.tab:hover { color: var(--fg); }
+.tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+
+/* JSON view */
+.json-view { font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+.json-view .jv-children { margin-left: 16px; border-left: 1px dotted var(--line); padding-left: 8px; }
+.json-view .jv-toggle { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 4px 0 0; font: inherit; }
+.json-view .jv-key { color: var(--accent); }
+.json-view .jv-string { color: var(--ok); word-break: break-all; }
+.json-view .jv-number { color: var(--decision-simulate); }
+.json-view .jv-bool { color: var(--warn); }
+.json-view .jv-null { color: var(--muted); }
+.json-view .jv-meta { color: var(--muted); }

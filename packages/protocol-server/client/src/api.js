@@ -9,6 +9,7 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
     this.code = body && body.code;
+    this.errors = body && body.errors;
     this.body = body;
   }
 }
@@ -84,4 +85,56 @@ export function openEventStream(path, handlers = {}, query) {
     });
   }
   return () => source.close();
+}
+
+// Spec-named helpers.
+export const getJSON = (path, query, options) => request('GET', path, { ...options, query });
+export const postJSON = (path, body, options) => request('POST', path, { ...options, body });
+export const del = (path, options) => request('DELETE', path, options);
+
+/**
+ * Opens the run event stream with auto-reconnect (exponential backoff, max 15 s).
+ * Handlers: { snapshot, event, status, open, error, ...any named SSE event }.
+ * @param {string} runId
+ * @param {Record<string, Function>} [handlers]
+ * @returns {() => void} close function
+ */
+export function openStream(runId, handlers = {}) {
+  let source = null;
+  let closed = false;
+  let retry = 1000;
+  let timer = null;
+  const connect = () => {
+    if (closed) return;
+    source = new EventSource(buildUrl(`/runs/${encodeURIComponent(runId)}/stream`));
+    source.onopen = () => {
+      retry = 1000;
+      handlers.open?.();
+    };
+    for (const [name, handler] of Object.entries(handlers)) {
+      if (name === 'open' || name === 'error') continue;
+      source.addEventListener(name, (ev) => {
+        let data = ev.data;
+        try {
+          data = JSON.parse(ev.data);
+        } catch {
+          // keep raw
+        }
+        handler(data, ev);
+      });
+    }
+    source.onerror = (ev) => {
+      handlers.error?.(null, ev);
+      source.close();
+      if (closed) return;
+      timer = setTimeout(connect, retry);
+      retry = Math.min(retry * 2, 15000);
+    };
+  };
+  connect();
+  return () => {
+    closed = true;
+    clearTimeout(timer);
+    source?.close();
+  };
 }
