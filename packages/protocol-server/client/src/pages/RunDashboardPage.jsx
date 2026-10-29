@@ -459,7 +459,8 @@ export default function RunDashboardPage({ runId, me }) {
   const [warnKind, setWarnKind] = useState(null);
   const [now, setNow] = useState(() => Date.now());
   const [extending, setExtending] = useState(false);
-  const [topoOpen, setTopoOpen] = useState(true);
+  // null = not toggled yet: open by default, collapsed in compact mode (many services, mostly a long column).
+  const [topoOpen, setTopoOpen] = useState(null);
   const width = useViewportWidth();
   const cols = columnsFor(width);
   const timers = useRef({});
@@ -598,6 +599,7 @@ export default function RunDashboardPage({ runId, me }) {
   const groups = useMemo(() => arr(layout?.groups).filter((g) => g && typeof g === 'object'), [layout]);
   const statusOf = useCallback((card) => overrides[str(card?.serviceId)] || str(card?.header?.status), [overrides]);
   // The topology shows the live statuses too.
+  const topoShown = topoOpen ?? layout?.mode !== 'compact';
   const topoLayout = useMemo(() => {
     if (!layout?.topology) return layout;
     const nodes = arr(layout.topology.nodes).map((n) => (overrides[str(n?.serviceId)] ? { ...n, status: overrides[n.serviceId] } : n));
@@ -748,9 +750,9 @@ export default function RunDashboardPage({ runId, me }) {
       )}
 
       {layout && (
-        <details className="dash-topology" open={topoOpen} onToggle={(e) => setTopoOpen(e.currentTarget.open)}>
+        <details className="dash-topology" open={topoShown} onToggle={(e) => { if (e.currentTarget.open !== topoShown) setTopoOpen(e.currentTarget.open); }}>
           <summary>{t('dash.topology')}</summary>
-          {topoOpen && <Topology runId={runId} layout={topoLayout} peers={peers} />}
+          {topoShown && <Topology runId={runId} layout={topoLayout} peers={peers} />}
         </details>
       )}
 

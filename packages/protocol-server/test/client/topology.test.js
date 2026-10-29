@@ -30,7 +30,9 @@ test('Topology: nodes, clusters, observed and dashed expected edges, navigation'
     for (const g of layout.groups) {
       const c = r.queryAll('.topo-cluster').find((x) => x.getAttribute('data-group') === g.id);
       assert.ok(c, `cluster ${g.id}`);
-      assert.ok(r.textOf(c).includes(g.title));
+      // Built-in groups (infra, clients) are translated; others keep their title.
+      const KO = { infra: '인프라', clients: '클라이언트' };
+      assert.ok(r.textOf(c).includes(KO[g.id] && g.title === g.id ? KO[g.id] : g.title), `cluster title ${g.id}`);
     }
     const observed = edgeEl(r, 'store-web', 'store-api');
     assert.ok(observed, 'observed edge store-web -> store-api');

@@ -17,6 +17,8 @@ const L = {
     legendObserved: '관측된 호출',
     legendExpected: '예상되었으나 관측되지 않음',
     rps: 'RPS',
+    infra: '인프라',
+    clients: '클라이언트',
   },
   en: {
     empty: 'No services to display.',
@@ -28,6 +30,8 @@ const L = {
     legendObserved: 'Observed calls',
     legendExpected: 'Expected but not observed',
     rps: 'RPS',
+    infra: 'Infrastructure',
+    clients: 'Clients',
   },
 };
 
@@ -61,6 +65,11 @@ function edgeOf(group) {
  * Aggregates ingress peer rows into observed edges between known nodes.
  * @returns {Map<string, { from: string, to: string, count: number, errors: number, rps: number, errorRate: number }>}
  */
+/** Built-in layout groups ('infra', 'clients' - FR-8.11) are translated like the dashboard does. */
+function clusterTitle(title, id, T) {
+  return (id === 'infra' || id === 'clients') && title === id ? T[id] : title;
+}
+
 export function observedEdges(peers, nodeIds) {
   const rows = Array.isArray(peers) ? peers : Array.isArray(peers?.series) ? peers.series : [];
   const stamps = new Set();
@@ -189,7 +198,7 @@ export function Topology({ runId, layout, peers }) {
           <g key={c.name} className="topo-cluster" data-group={c.name}>
             <rect x={c.x - c.width / 2} y={c.y - c.height / 2} width={c.width} height={c.height} rx="8" />
             <text x={c.x - c.width / 2 + 10} y={c.y - c.height / 2 + 16} className="topo-cluster-title">
-              {titles.get(c.name) || c.name}
+              {clusterTitle(titles.get(c.name) || c.name, c.name, T)}
             </text>
           </g>
         ))}

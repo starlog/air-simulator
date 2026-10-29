@@ -292,6 +292,9 @@ test('dashboard: 17 services -> compact list (one row per service), restart only
       assert.ok(r.query('[data-testid="dash-compact"]'));
       assert.ok(!r.query('[data-testid="dash-compact"]').classList.contains('narrow'), 'one-line rows at 1920px');
       assert.equal(r.queryAll('.dash-card').length, 0, 'no cards in compact mode');
+      // The topology panel starts collapsed in compact mode (17 nodes would fill a whole screen).
+      assert.equal(r.query('details.dash-topology').open, false, 'topology collapsed in compact mode');
+      assert.equal(r.queryAll('.topo-node').length, 0);
       assert.ok(r.query('.dash-chead'), 'column header');
       const row = r.queryAll('.dash-crow[data-service]').find((x) => x.getAttribute('data-service') === 'svc-00');
       const text = r.textOf(row);

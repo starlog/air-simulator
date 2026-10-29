@@ -201,6 +201,23 @@ test('buildLayout: ordering by ui.order, dependsOn depth, serviceId; hidden and 
   assert.equal('color' in cardOf(layout, 'px'), false);
 });
 
+test('buildLayout: egress tab only for services that consume or depend on others (every proxy has egress listeners)', () => {
+  const config = {
+    name: 'egress',
+    services: [
+      { id: 'db', image: 'db:1', serves: [{ protocol: 'tcp', port: 5432 }] },
+      { id: 'api', image: 'api:1', serves: [{ protocol: 'http', port: 8080 }], dependsOn: [{ service: 'db', condition: 'healthy' }] },
+      { id: 'web', image: 'web:1', serves: [{ protocol: 'http', port: 3000 }], consumes: ['api'] },
+    ],
+  };
+  const egress = [{ port: 8080, mode: 'http', destinations: [{ serviceId: 'api', simIp: '10.0.0.2', port: 8080 }] }];
+  const plans = ['db', 'api', 'web'].map((serviceId) => ({ runId: 'r-eg', serviceId, revision: 1, ingress: [], egress, peers: {}, protocols: [] }));
+  const layout = buildLayout({ run: { _id: 'r-eg', config }, services: [], plans });
+  assert.deepEqual(cardOf(layout, 'db').tabs.map((t) => t.key), ['tcp']);
+  assert.deepEqual(cardOf(layout, 'api').tabs.map((t) => t.key), ['http', 'egress']);
+  assert.deepEqual(cardOf(layout, 'web').tabs.map((t) => t.key), ['http', 'egress']);
+});
+
 test('buildLayout: sizes follow the operation count', () => {
   const make = (n) => ({ protocols: [{ protocolId: 'p', name: 'P', type: 'rest', supported: ref('1.0.0'), target: ref('1.0.0'), operations: ops(n) }] });
   const ids = { s10: 10, m11: 11, m40: 40, l41: 41 };

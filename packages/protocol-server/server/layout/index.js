@@ -142,9 +142,10 @@ function versionOf(ref) {
   return typeof ref.version === 'string' ? ref.version : null;
 }
 
-function hasEgress(cfg, plan) {
-  if (arr(cfg?.consumes).length) return true;
-  return arr(plan?.egress).some((e) => arr(e?.destinations).length > 0);
+// Every proxy opens egress listeners towards all other services of the run, so plan.egress says nothing about
+// what a service calls; show the egress tab only for services declared to call others (consumes / dependsOn).
+function hasEgress(cfg) {
+  return arr(cfg?.consumes).length > 0 || arr(cfg?.dependsOn).length > 0;
 }
 
 /**
@@ -260,7 +261,7 @@ function buildCard(e) {
   }
   const pinned = arr(cfg?.ui?.pinnedOperations).filter((x) => typeof x === 'string');
   if (pinned.length && tabs.length) tabs[0].widgets.unshift({ type: 'pinnedOperations', params: { operations: pinned } });
-  if (hasEgress(cfg, plan) && !keys.has('egress')) {
+  if (hasEgress(cfg) && !keys.has('egress')) {
     tabs.push({ key: 'egress', title: 'Egress', widgets: WIDGETS_BY_TYPE.egress.map((type) => ({ type })) });
   }
 
