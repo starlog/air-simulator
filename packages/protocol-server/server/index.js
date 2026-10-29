@@ -13,6 +13,7 @@ import { createIngest } from './ingest/index.js';
 import { createQuery } from './query/index.js';
 import { createRunController } from './runs/controller.js';
 import { createConformance } from './conformance/index.js';
+import { startRetention } from './retention.js';
 
 function listen(app, port, host) {
   return new Promise((resolve, reject) => {
@@ -102,6 +103,8 @@ export async function startServer(overrides = {}) {
   } catch (err) {
     log.warn({ err: err.message }, 'controller.reconcile failed');
   }
+  // Hourly purge of events/metrics older than config.retentionDays.
+  const retention = ctx.store ? safely(log, 'retention', () => startRetention(ctx)) : null;
   log.info(`admin API listening on ${adminUrl}`);
   log.info(`ingest API listening on ${ingestUrl}`);
 
@@ -119,6 +122,8 @@ export async function startServer(overrides = {}) {
   async function close() {
     if (closed) return;
     closed = true;
+    retention?.stop();
+    ctx.conformance?.close?.();
     await closeServer(adminServer);
     if (ingestListener) await closeServer(ingestListener);
     await dbs.close();

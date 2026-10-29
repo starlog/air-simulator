@@ -34,6 +34,8 @@ export const messages = {
     'conformance.reason.unsafe-skipped': '안전하지 않은 operation이라 건너뜀',
     'conformance.reason.no-fixture': '경로 파라미터 fixture 없음',
     'conformance.reason.non-2xx-defined': '정의된 2xx가 아닌 응답',
+    'conformance.reason.error': '요청 오류 (연결 실패 등)',
+    'conformance.reason.not-implemented': '구현되지 않음',
   },
   en: {
     'conformance.summary': 'Summary',
@@ -64,6 +66,8 @@ export const messages = {
     'conformance.reason.unsafe-skipped': 'Skipped: operation is not safe',
     'conformance.reason.no-fixture': 'No fixture for path parameters',
     'conformance.reason.non-2xx-defined': 'Defined response is not 2xx',
+    'conformance.reason.error': 'Request error (e.g. connection failed)',
+    'conformance.reason.not-implemented': 'Not implemented',
   },
 };
 addMessages(messages);
@@ -139,7 +143,7 @@ function Row({ result, runId, virtualRow, measure }) {
             <a
               key={id}
               className="conf-link"
-              href={`#/runs/${encodeURIComponent(runId)}/logs?traceId=${encodeURIComponent(id)}`}
+              href={`#/runs/${encodeURIComponent(runId)}/logs?trace=${encodeURIComponent(id)}`}
             >
               {t('conformance.logs')} · {id.slice(0, 8)}
             </a>
@@ -218,7 +222,7 @@ export default function ConformancePage({ runId, reportId }) {
                 [t('conformance.actor'), report.actor],
                 [t('conformance.server'), target.serverName ?? report.serverName],
                 [t('conformance.release'), target.releaseVersion ?? report.releaseVersion],
-                [t('conformance.image'), target.imageId ?? report.imageId],
+                [t('conformance.image'), target.image?.id ?? target.image?.ref ?? null],
                 [t('conformance.plan'), report.planRevision],
                 [t('conformance.started'), fmtTime(report.startedAt)],
                 [t('conformance.finished'), report.finishedAt ? fmtTime(report.finishedAt) : t('conformance.running')],

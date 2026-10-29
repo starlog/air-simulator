@@ -15,6 +15,7 @@ const OPTIONS = {
   out: { type: 'string', short: 'o' },
   follow: { type: 'boolean', short: 'f' },
   service: { type: 'string' },
+  run: { type: 'string' },
   select: { type: 'string' },
   'include-unsafe': { type: 'boolean' },
   all: { type: 'boolean' },

@@ -116,3 +116,9 @@ test('golden example configs load and pass the config schema', async () => {
     assert.deepEqual(parsed.errors ?? [], [], `${name}: ${JSON.stringify(parsed.errors)}`);
   }
 });
+
+test('prune accepts --run <id>', () => {
+  const a = parseArgs(['prune', '--run', 'r-1']);
+  assert.deepEqual(a.errors ?? [], []);
+  assert.equal(a.options.run, 'r-1');
+});
