@@ -13,7 +13,7 @@ import { startIngress } from './ingress.js';
 import { startEgress } from './egress.js';
 import { startTcpRelay } from './tcp.js';
 import { createProber } from './probe.js';
-import { runConformance } from './driver.js';
+import { runConformance, runScenario } from './driver.js';
 import { injectMessage } from './ws.js';
 import { startDnsStub } from './dns.js';
 
@@ -129,7 +129,8 @@ function listenersOf(plan, ips) {
  * Control command handlers keyed by command type (dispatched by connectControl).
  * @param {object} ctx { cfg, ips, state (live { plan, validator, capture, prober }), planClient, ingest, metrics,
  *   shutdown(code) }
- * @returns {object} { 'plan.updated', 'swap.begin', 'swap.end', flush, 'probe.meta', 'conform.run', 'ws.inject', shutdown }
+ * @returns {object} { 'plan.updated', 'swap.begin', 'swap.end', flush, 'probe.meta', 'conform.run', 'scenario.run',
+ *   'ws.inject', shutdown }
  */
 export function createControlHandlers(ctx) {
   const { cfg, ips, state, planClient, ingest, metrics, shutdown } = ctx;
@@ -154,6 +155,19 @@ export function createControlHandlers(ctx) {
     'conform.run': async (cmd) => {
       const job = cmd.job ? { reportId: cmd.reportId, ...cmd.job } : cmd;
       return runConformance(job, {
+        cfg,
+        ips,
+        plan: state.plan,
+        validator: state.validator,
+        capture: state.capture,
+        ingest,
+        metrics,
+      });
+    },
+    // §S16: scenario steps run in order; the ack result is { results: [one per step], vars }.
+    'scenario.run': async (cmd) => {
+      const job = cmd.job ? { reportId: cmd.reportId, ...cmd.job } : cmd;
+      return runScenario(job, {
         cfg,
         ips,
         plan: state.plan,

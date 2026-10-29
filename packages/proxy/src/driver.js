@@ -1,4 +1,4 @@
-// Conformance driver: executes a conformance job against the target module.
+// Conformance and scenario driver: executes conformance jobs and scenario jobs (§S16) against target modules.
 import { uuidv7 } from '@airsim/shared/events';
 import { WebSocket } from 'ws';
 import { sampleValue, wrapEnvelope, DEFAULT_WIRE } from 'protocol-designer/wire';
@@ -421,4 +421,332 @@ export async function runConformance(job, deps = {}) {
     }
   }
   return { results };
+}
+
+// ── Scenarios (docs/m3-contracts.md §S16) ────────────────────────────────────
+
+const TEMPLATE_RE = /\{\{\s*([A-Za-z_$][\w$.-]*)\s*\}\}/g;
+const WHOLE_TEMPLATE_RE = /^\{\{\s*([A-Za-z_$][\w$.-]*)\s*\}\}$/;
+
+/** Parses a JSON path ('$', '$.a.b', '$.items[0].id', "$['a b']") into segments, or null when invalid. */
+function parseJsonPath(path) {
+  const s = String(path ?? '').trim();
+  if (!s.startsWith('$')) return null;
+  const segs = [];
+  let i = 1;
+  while (i < s.length) {
+    if (s[i] === '.') {
+      const m = /^[^.[\]]+/.exec(s.slice(i + 1));
+      if (!m) return null;
+      segs.push(m[0]);
+      i += 1 + m[0].length;
+    } else if (s[i] === '[') {
+      const rest = s.slice(i);
+      const num = /^\[\s*(-?\d+)\s*\]/.exec(rest);
+      const quoted = /^\[\s*(['"])((?:\\.|(?!\1).)*)\1\s*\]/.exec(rest);
+      if (num) {
+        segs.push(Number(num[1]));
+        i += num[0].length;
+      } else if (quoted) {
+        segs.push(quoted[2].replace(/\\(.)/g, '$1'));
+        i += quoted[0].length;
+      } else {
+        return null;
+      }
+    } else {
+      return null;
+    }
+  }
+  return segs;
+}
+
+/** Value at a JSON path: { found: true, value } | { found: false }. */
+export function valueAtJsonPath(doc, path) {
+  const segs = parseJsonPath(path);
+  if (!segs) return { found: false };
+  let cur = doc;
+  for (const seg of segs) {
+    if (cur === null || cur === undefined || typeof cur !== 'object') return { found: false };
+    if (typeof seg === 'number') {
+      if (!Array.isArray(cur)) return { found: false };
+      const idx = seg < 0 ? cur.length + seg : seg;
+      if (idx < 0 || idx >= cur.length) return { found: false };
+      cur = cur[idx];
+    } else {
+      if (!Object.prototype.hasOwnProperty.call(cur, seg)) return { found: false };
+      cur = cur[seg];
+    }
+  }
+  return { found: true, value: cur };
+}
+
+/** Thrown while expanding templates when a `{{var}}` has no value yet. */
+class UnresolvedVariable extends Error {
+  constructor(name) {
+    super(`variable ${name} is not defined`);
+    this.variable = name;
+  }
+}
+
+function lookupVar(vars, name) {
+  if (Object.prototype.hasOwnProperty.call(vars, name)) return vars[name];
+  // Dotted access into a captured object: {{order.id}}.
+  const parts = name.split('.');
+  if (parts.length > 1 && Object.prototype.hasOwnProperty.call(vars, parts[0])) {
+    const r = valueAtJsonPath(vars[parts[0]], `$.${parts.slice(1).join('.')}`);
+    if (r.found) return r.value;
+  }
+  throw new UnresolvedVariable(name);
+}
+
+const textOf = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+/**
+ * Expands `{{var}}` templates in a string. `raw` keeps the variable's type when the whole string is one template
+ * (JSON bodies); `encode` URL-encodes substituted values (paths).
+ */
+function expandString(s, vars, { raw = false, encode = false } = {}) {
+  if (raw) {
+    const whole = WHOLE_TEMPLATE_RE.exec(s);
+    if (whole) return structuredClone(lookupVar(vars, whole[1]));
+  }
+  return s.replace(TEMPLATE_RE, (m, name) => {
+    const t = textOf(lookupVar(vars, name));
+    return encode ? encodeURIComponent(t) : t;
+  });
+}
+
+/** Expands templates in every string (keys untouched) of a JSON-like value. */
+function expandDeep(value, vars, raw) {
+  if (typeof value === 'string') return expandString(value, vars, { raw });
+  if (Array.isArray(value)) return value.map((v) => expandDeep(v, vars, raw));
+  if (isObj(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expandDeep(v, vars, raw)]));
+  return value;
+}
+
+/** Sets a header replacing any existing header of the same (case-insensitive) name. */
+function setHeader(headers, name, value) {
+  for (const k of Object.keys(headers)) if (k.toLowerCase() === String(name).toLowerCase()) delete headers[k];
+  headers[name] = value;
+}
+
+/** Path of a step: request.path (relative to the base path, templates expanded) or the T path filled from vars. */
+function scenarioPath(step, vars) {
+  const base = step.basePath || '';
+  const req = step.request || {};
+  if (typeof req.path === 'string' && req.path !== '') {
+    const p = expandString(req.path, vars, { encode: true });
+    if (/\{[^}]+\}/.test(p)) return { error: 'unresolved-path' };
+    if (base && (p === base || p.startsWith(`${base}/`))) return { path: p };
+    return { path: `${base}${p.startsWith('/') ? '' : '/'}${p}` };
+  }
+  let missing = false;
+  const p = String(step.path || '/').replace(/\{([^}]+)\}/g, (m, name) => {
+    try {
+      return encodeURIComponent(textOf(lookupVar(vars, name)));
+    } catch {
+      missing = true;
+      return m;
+    }
+  });
+  if (missing) return { error: 'unresolved-path' };
+  return { path: `${base}${p}` };
+}
+
+/** Builds the HTTP request of a REST scenario step (templates expanded with `vars`). */
+function buildScenarioRequest(step, job, vars, traceId) {
+  const req = step.request || {};
+  const target = step.target || {};
+  const models = step.models || [];
+  const resolved = scenarioPath(step, vars);
+  if (resolved.error) return resolved;
+  const query = new URLSearchParams();
+  const fq = isObj(req.query) ? expandDeep(req.query, vars, false) : {};
+  const fh = isObj(req.headers) ? expandDeep(req.headers, vars, false) : {};
+  const headers = {};
+  for (const [k, v] of Object.entries((step.auth && step.auth.headers) || (job.auth && job.auth.headers) || {})) setHeader(headers, k, String(v));
+  const hasHeader = (name) => Object.keys(fh).some((k) => k.toLowerCase() === String(name).toLowerCase());
+  for (const p of target.parameters || []) {
+    // Required parameters the step does not set get a T sample (like conformance).
+    if (!p.required) continue;
+    if (p.in === 'query' && fq[p.name] === undefined) {
+      const v = sampleValue(p.schema, models);
+      if (v !== undefined && v !== null) query.append(p.name, textOf(v));
+    } else if (p.in === 'header' && !hasHeader(p.name) && !Object.keys(headers).some((k) => k.toLowerCase() === p.name.toLowerCase())) {
+      const v = sampleValue(p.schema, models);
+      if (v !== undefined && v !== null) setHeader(headers, p.name, textOf(v));
+    }
+  }
+  for (const [k, v] of Object.entries(fq)) {
+    if (v === undefined || v === null) continue;
+    for (const item of Array.isArray(v) ? v : [v]) query.append(k, textOf(item));
+  }
+  for (const [k, v] of Object.entries(fh)) if (v !== undefined && v !== null) setHeader(headers, k, textOf(v));
+  setHeader(headers, 'x-air-trace-id', traceId);
+  let body;
+  const bodyOverride = req.body === undefined ? undefined : expandDeep(req.body, vars, true);
+  const rb = target.requestBody;
+  if (rb && rb.schema) {
+    const sample = sampleValue(rb.schema, models);
+    body = JSON.stringify(bodyOverride === undefined ? sample : deepMerge(sample, bodyOverride));
+    if (!hasHeader('content-type')) setHeader(headers, 'Content-Type', rb.contentType || 'application/json');
+  } else if (bodyOverride !== undefined) {
+    body = typeof bodyOverride === 'string' ? bodyOverride : JSON.stringify(bodyOverride);
+    if (!hasHeader('content-type')) setHeader(headers, 'Content-Type', 'application/json');
+  }
+  const qs = query.toString();
+  return { path: qs ? `${resolved.path}?${qs}` : resolved.path, headers, body };
+}
+
+const jsonEqual = (a, b) => {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && jsonEqual(a[k], b[k]));
+};
+
+/** Status expectation: a number/string ('201', '2xx') or a list of them; default 2xx. */
+function statusMatches(expected, status) {
+  if (expected === undefined || expected === null) return status >= 200 && status < 300;
+  const list = Array.isArray(expected) ? expected : [expected];
+  return list.some((e) => {
+    const s = String(e).toLowerCase();
+    if (/^[1-5]xx$/.test(s)) return Math.floor(status / 100) === Number(s[0]);
+    return Number(s) === status;
+  });
+}
+
+/** Runs one REST step; returns { result, captured }. */
+async function runScenarioStep(step, job, vars, validators) {
+  const traceId = uuidv7();
+  const base = {
+    step: step.index,
+    operation: step.call,
+    ...(step.service != null && { service: step.service }),
+    ...(step.protocolId != null && { protocolId: step.protocolId }),
+  };
+  const done = (r) => ({ ...base, ...r, traceId });
+  let req;
+  try {
+    req = buildScenarioRequest(step, job, vars, traceId);
+  } catch (err) {
+    if (err instanceof UnresolvedVariable) return done({ status: 'failed', reason: 'unresolved-variable', violations: [{ where: 'request', path: '', message: err.message }] });
+    throw err;
+  }
+  if (req.error) return done({ status: 'failed', reason: req.error });
+  const dest = step.destination || job.destination || {};
+  const host = dest.simIp ?? dest.host;
+  const timeoutMs = step.timeoutMs || job.timeoutMs || 10000;
+  let res;
+  let buf;
+  try {
+    res = await fetch(`http://${host}:${dest.port}${req.path}`, {
+      method: String(step.method || 'GET').toUpperCase(),
+      headers: req.headers,
+      body: req.body,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch (err) {
+    const timedOut = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    return done({ status: 'failed', reason: timedOut ? 'timeout' : 'error' });
+  }
+  const status = res.status;
+  const expect = step.expect || {};
+  const responseStatus = { httpStatus: status };
+  if (!statusMatches(expect.status, status)) {
+    return done({ status: 'failed', reason: status === 401 || status === 403 ? 'auth' : 'status-mismatch', ...responseStatus, violations: [{ where: 'response', path: '', message: `status ${status} does not match ${JSON.stringify(expect.status ?? '2xx')}` }] });
+  }
+  if (expect.schema === true) {
+    const models = step.models || [];
+    if (!validators.has(models)) validators.set(models, createValidator(models));
+    const violations = validators
+      .get(models)
+      .validateResponse({ key: step.call, target: step.target }, status, res.headers.get('content-type'), buf, {})
+      .filter((v) => !v.skipped);
+    if (violations.length) return done({ status: 'failed', reason: 'schema-violation', ...responseStatus, violations });
+  }
+  let doc;
+  let parsed = false;
+  const text = buf.toString('utf8');
+  if (text.trim()) {
+    try {
+      doc = JSON.parse(text);
+      parsed = true;
+    } catch {
+      parsed = false;
+    }
+  }
+  const needsBody = (isObj(expect.jsonPath) && Object.keys(expect.jsonPath).length > 0) || (isObj(step.capture) && Object.keys(step.capture).length > 0);
+  if (needsBody && !parsed) {
+    return done({ status: 'failed', reason: 'body-not-json', ...responseStatus, violations: [{ where: 'response', path: '', message: 'response body is not valid JSON' }] });
+  }
+  if (isObj(expect.jsonPath)) {
+    const violations = [];
+    for (const [path, expected] of Object.entries(expect.jsonPath)) {
+      const r = valueAtJsonPath(doc, path);
+      let want;
+      try {
+        want = expandDeep(expected, vars, true);
+      } catch (err) {
+        if (err instanceof UnresolvedVariable) return done({ status: 'failed', reason: 'unresolved-variable', ...responseStatus, violations: [{ where: 'expect', path, message: err.message }] });
+        throw err;
+      }
+      if (!r.found) violations.push({ where: 'response', path, message: `${path} is missing`, expected: want });
+      else if (!jsonEqual(r.value, want)) violations.push({ where: 'response', path, message: `${path} is ${JSON.stringify(r.value)}, expected ${JSON.stringify(want)}`, expected: want, actual: r.value });
+    }
+    if (violations.length) return done({ status: 'failed', reason: 'expectation-failed', ...responseStatus, violations });
+  }
+  const captured = {};
+  if (isObj(step.capture)) {
+    const missing = [];
+    for (const [name, path] of Object.entries(step.capture)) {
+      const r = valueAtJsonPath(doc, path);
+      if (r.found) captured[name] = r.value;
+      else missing.push({ where: 'response', path: String(path), message: `capture ${name}: ${path} is missing` });
+    }
+    if (missing.length) return done({ status: 'failed', reason: 'capture-missing', ...responseStatus, captured, violations: missing });
+  }
+  return done({ status: 'passed', ...responseStatus, ...(Object.keys(captured).length && { captured }) });
+}
+
+/**
+ * Scenario driver (§S16): executes the steps of a scenario job in order against the services' proxies.
+ * Step requests expand `{{var}}` templates from earlier captures (and the optional `job.vars`); a step's
+ * `capture: { var: '$.json.path' }` stores response values; `expect: { status?, schema?: true, jsonPath? }` is
+ * checked (default status expectation: 2xx). After a failed step the remaining steps are skipped.
+ * Job: `{ reportId?, runId, name, timeoutMs, vars?, steps: [{ index, call, service, protocolId, method, path,
+ * basePath, target, models, destination: { simIp, port }, request?, capture?, expect?, auth? }] }`.
+ * @param {object} job Scenario job built by the server (server/scenarios/index.js).
+ * @param {object} [deps] Driver dependencies (unused; kept for symmetry with runConformance).
+ * @returns {Promise<{ results: object[], vars: object }>} One result per step:
+ *   `{ step, operation, service, protocolId?, status: 'passed'|'failed'|'skipped', reason?, captured?, httpStatus?,
+ *   violations?, traceId }`.
+ */
+export async function runScenario(job, deps = {}) {
+  const vars = isObj(job.vars) ? structuredClone(job.vars) : {};
+  const validators = new Map();
+  const results = [];
+  let failed = false;
+  const steps = job.steps || [];
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = { index: i, ...steps[i] };
+    if (failed) {
+      results.push({ step: step.index, operation: step.call, ...(step.service != null && { service: step.service }), ...(step.protocolId != null && { protocolId: step.protocolId }), status: 'skipped', reason: 'previous-step-failed' });
+      continue;
+    }
+    let r;
+    try {
+      r = await runScenarioStep(step, job, vars, validators);
+    } catch (err) {
+      r = { step: step.index, operation: step.call, ...(step.service != null && { service: step.service }), status: 'failed', reason: 'error', violations: [{ where: 'driver', path: '', message: String(err?.message || err) }] };
+    }
+    if (r.status === 'passed' && r.captured) Object.assign(vars, r.captured);
+    if (r.status !== 'passed') failed = true;
+    results.push(r);
+  }
+  return { results, vars };
 }
