@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { addMessages, t, useLang } from '../i18n.js';
-import { getJSON, postJSON, openStream } from '../api.js';
+import { apiPut, getJSON, postJSON, openStream } from '../api.js';
 import { ErrorBanner, EmptyState, Pill } from '../components/ui.jsx';
 import { Topology } from '../components/Topology.jsx';
 import { Widget } from '../components/widgets.jsx';
@@ -59,6 +59,39 @@ export const messages = {
     'dash.col.p95': 'p95',
     'dash.col.links': '바로가기',
     'dash.noTabs': '표시할 위젯이 없습니다.',
+    'dash.swap': '교체',
+    'dash.swap.title': 'Target 교체 ({service})',
+    'dash.swap.image': '새 이미지',
+    'dash.swap.start': '교체 시작',
+    'dash.swap.toVirtual': '가상으로 전환',
+    'dash.swap.status.running': '교체 중',
+    'dash.swap.status.done': '교체 완료',
+    'dash.swap.status.failed': '교체 실패',
+    'dash.swap.status.rolled-back': '교체 롤백됨',
+    'dash.swaps': '교체 이력',
+    'dash.swaps.col.time': '시작',
+    'dash.swaps.col.service': '서비스',
+    'dash.swaps.col.change': '변경',
+    'dash.swaps.col.status': '결과',
+    'dash.swaps.col.actor': '실행자',
+    'dash.swaps.col.error': '오류',
+    'dash.cancel': '취소',
+    'dash.tUpdate': 'T 갱신 가능',
+    'dash.tUpdate.approve': '승인',
+    'dash.tUpdate.draft': '작업본 {version}',
+    'dash.tUpdate.approved': '{service}: 새 T 적용 완료 (플랜 rev {revision})',
+    'dash.layout.edit': '레이아웃 편집',
+    'dash.layout.title': '레이아웃 편집',
+    'dash.layout.size': '크기',
+    'dash.layout.size.s': '작게',
+    'dash.layout.size.m': '보통',
+    'dash.layout.size.l': '한 줄 전체',
+    'dash.layout.hidden': '숨김',
+    'dash.layout.up': '{service} 위로',
+    'dash.layout.down': '{service} 아래로',
+    'dash.layout.reuse': '이 구성 이름({name})에 재사용',
+    'dash.layout.save': '저장',
+    'dash.layout.saved': '레이아웃을 저장했습니다.',
   },
   en: {
     'dash.rps': 'Total RPS',
@@ -107,6 +140,39 @@ export const messages = {
     'dash.col.p95': 'p95',
     'dash.col.links': 'Links',
     'dash.noTabs': 'No widgets to show.',
+    'dash.swap': 'Swap',
+    'dash.swap.title': 'Swap Target ({service})',
+    'dash.swap.image': 'New image',
+    'dash.swap.start': 'Start swap',
+    'dash.swap.toVirtual': 'Make virtual',
+    'dash.swap.status.running': 'Swapping',
+    'dash.swap.status.done': 'Swapped',
+    'dash.swap.status.failed': 'Swap failed',
+    'dash.swap.status.rolled-back': 'Swap rolled back',
+    'dash.swaps': 'Swap history',
+    'dash.swaps.col.time': 'Started',
+    'dash.swaps.col.service': 'Service',
+    'dash.swaps.col.change': 'Change',
+    'dash.swaps.col.status': 'Result',
+    'dash.swaps.col.actor': 'By',
+    'dash.swaps.col.error': 'Error',
+    'dash.cancel': 'Cancel',
+    'dash.tUpdate': 'T update available',
+    'dash.tUpdate.approve': 'Approve',
+    'dash.tUpdate.draft': 'working copy {version}',
+    'dash.tUpdate.approved': '{service}: new T applied (plan rev {revision})',
+    'dash.layout.edit': 'Edit layout',
+    'dash.layout.title': 'Edit layout',
+    'dash.layout.size': 'Size',
+    'dash.layout.size.s': 'Small',
+    'dash.layout.size.m': 'Medium',
+    'dash.layout.size.l': 'Full row',
+    'dash.layout.hidden': 'Hidden',
+    'dash.layout.up': 'Move {service} up',
+    'dash.layout.down': 'Move {service} down',
+    'dash.layout.reuse': 'Reuse for this config name ({name})',
+    'dash.layout.save': 'Save',
+    'dash.layout.saved': 'Layout saved.',
   },
 };
 addMessages(messages);
@@ -257,6 +323,278 @@ function VersionList({ versions }) {
   ));
 }
 
+const SWAP_STATUSES = new Set(['running', 'done', 'failed', 'rolled-back']);
+const SIZES = ['s', 'm', 'l'];
+
+/** Message text of a server error object ({ code, message }) or an ApiError. */
+const errText = (e) => {
+  if (!e || typeof e !== 'object') return str(e);
+  const msg = str(e.message) || str(e.error);
+  const code = str(e.code);
+  return code && msg && !msg.includes(code) ? `${msg} (${code})` : msg || code;
+};
+
+/** Target update entries of a service document: targetUpdates[] (one per protocol) or targetUpdate. */
+export function storedTargetUpdates(svc) {
+  const list = Array.isArray(svc?.targetUpdates) ? svc.targetUpdates : svc?.targetUpdate ? [svc.targetUpdate] : [];
+  return list.filter((u) => u && typeof u === 'object' && str(u.protocolId) && str(u.available));
+}
+
+/** Merges stored and live (SSE alert) target updates of a service, one entry per protocol (the live one wins). */
+export function mergeTargetUpdates(stored, live) {
+  const by = new Map();
+  for (const u of arr(stored)) by.set(str(u.protocolId), u);
+  for (const u of arr(live)) if (u && str(u.protocolId) && str(u.available)) by.set(str(u.protocolId), u);
+  return [...by.values()];
+}
+
+/** Request body of the approve action: POST .../plan/recompile { targetVersions: { protocolId: available } }. */
+export function approveBody(updates) {
+  const targetVersions = {};
+  for (const u of arr(updates)) targetVersions[str(u.protocolId)] = str(u.available);
+  return { targetVersions };
+}
+
+/**
+ * PUT layout/overrides body from the editor state.
+ * @param {{ ids: string[], sizes: Record<string,string>, hidden: Record<string,boolean>, touched: string[],
+ *   moved: boolean, reuse: boolean }} draft
+ * @param {Record<string, object>} existing run.layoutOverrides.cards (kept unless edited)
+ */
+export function overridesBody(draft, existing = {}) {
+  const cards = {};
+  const touched = new Set(arr(draft?.touched));
+  arr(draft?.ids).forEach((id, i) => {
+    const prev = existing && typeof existing[id] === 'object' && existing[id] ? existing[id] : {};
+    const c = {};
+    if (SIZES.includes(prev.size)) c.size = prev.size;
+    if (typeof prev.order === 'number' && Number.isFinite(prev.order)) c.order = prev.order;
+    if (touched.has(id) && SIZES.includes(draft.sizes?.[id])) c.size = draft.sizes[id];
+    if (draft.moved) c.order = i + 1;
+    const hidden = draft.hidden?.[id] === true;
+    if (hidden || prev.hidden === true) c.hidden = hidden;
+    if (Object.keys(c).length) cards[id] = c;
+  });
+  return { cards, reuseForName: draft?.reuse === true };
+}
+
+function swapLabel(status) {
+  return SWAP_STATUSES.has(status) ? t(`dash.swap.status.${status}`) : status;
+}
+
+/** Image tag of a swap side ('virtual' for a virtual service). */
+function swapSide(side) {
+  if (side?.virtual === true) return t('dash.virtual');
+  return tagOf(str(side?.image)) || '—';
+}
+
+function SwapForm({ serviceId, virtual, onSwap, onClose }) {
+  const [image, setImage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const submit = async (to) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await onSwap(serviceId, to);
+      onClose();
+    } catch (e) {
+      setErr(e);
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="dash-swap-form"
+      data-testid="swap-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (image.trim()) submit({ image: image.trim() });
+      }}
+    >
+      <div className="dash-swap-title">{t('dash.swap.title', { service: serviceId })}</div>
+      <div className="dash-swap-row">
+        <input
+          className="dash-input mono"
+          name="image"
+          aria-label={t('dash.swap.image')}
+          placeholder="registry/repo:tag"
+          value={image}
+          disabled={busy}
+          onChange={(e) => setImage(e.target.value)}
+        />
+        <button type="submit" className="btn btn-sm btn-primary" disabled={busy || !image.trim()}>{t('dash.swap.start')}</button>
+        {!virtual && (
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => submit({ virtual: true })}>{t('dash.swap.toVirtual')}</button>
+        )}
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={onClose}>{t('dash.cancel')}</button>
+      </div>
+      {err && <div className="dash-swap-error" role="alert">{errText(err)}</div>}
+    </form>
+  );
+}
+
+/** 'T 갱신 가능' badge with the versions and the approve button (FR-1.x §S7). */
+function TargetUpdate({ updates, protoName, canApprove, busy, onApprove }) {
+  if (!updates.length) return null;
+  const versionText = (u) => {
+    const avail = str(u.available);
+    const draft = avail === 'current' && u.draft && typeof u.draft === 'object' ? t('dash.tUpdate.draft', { version: str(u.draft.version) }) : avail;
+    return `${protoName(str(u.protocolId))} ${str(u.current) || '—'} → ${draft}`;
+  };
+  return (
+    <div className="dash-tupdate" data-testid="target-update">
+      <span className="badge badge-tupdate">{t('dash.tUpdate')}</span>
+      <span className="dash-tupdate-versions">
+        {updates.map((u) => <span key={str(u.protocolId)} className="mono">{versionText(u)}</span>)}
+      </span>
+      {canApprove && (
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={onApprove}>{t('dash.tUpdate.approve')}</button>
+      )}
+    </div>
+  );
+}
+
+const SWAP_ROW_H = 34;
+const SWAP_ROW_H_NARROW = 62;
+const SWAP_VISIBLE_ROWS = 8;
+
+/** Swap history of the run (run.swaps), newest first, virtualized. */
+function SwapTimeline({ swaps, narrow }) {
+  const rows = useMemo(
+    () => [...swaps].filter((s) => s && typeof s === 'object').sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? ''))),
+    [swaps],
+  );
+  const scrollRef = useRef(null);
+  const rowH = narrow ? SWAP_ROW_H_NARROW : SWAP_ROW_H;
+  const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scrollRef.current, estimateSize: () => rowH, overscan: 8 });
+  useEffect(() => {
+    virt.measure();
+  }, [rowH, virt]);
+  if (!rows.length) return null;
+  const height = Math.min(rows.length, SWAP_VISIBLE_ROWS) * rowH;
+  return (
+    <section className={`dash-swaps${narrow ? ' narrow' : ''}`} data-testid="swap-timeline">
+      <h2>{t('dash.swaps')} <span className="muted">{rows.length}</span></h2>
+      {!narrow && (
+        <div className="dash-srow dash-shead" role="row">
+          <span>{t('dash.swaps.col.time')}</span>
+          <span>{t('dash.swaps.col.service')}</span>
+          <span>{t('dash.swaps.col.change')}</span>
+          <span>{t('dash.swaps.col.status')}</span>
+          <span>{t('dash.swaps.col.actor')}</span>
+          <span>{t('dash.swaps.col.error')}</span>
+        </div>
+      )}
+      <div className="dash-swaps-scroll" ref={scrollRef} style={{ height: `${height}px` }}>
+        <div style={{ height: virt.getTotalSize(), position: 'relative', width: '100%' }}>
+          {virt.getVirtualItems().map((v) => {
+            const s = rows[v.index];
+            const status = str(s.status);
+            const rev = Number.isFinite(s.from?.planRevision) && Number.isFinite(s.to?.planRevision) ? ` (rev ${s.from.planRevision} → ${s.to.planRevision})` : '';
+            const change = `${swapSide(s.from)} → ${swapSide(s.to)}`;
+            const changeTitle = `${str(s.from?.image) || t('dash.virtual')} → ${str(s.to?.image) || t('dash.virtual')}${rev}`;
+            const actor = str(s.actor?.email) || str(s.actor?.name) || str(s.actor?.id);
+            const error = s.error && typeof s.error === 'object' ? errText(s.error) : str(s.error);
+            return (
+              <div
+                key={str(s.swapId) || v.index}
+                className="dash-srow"
+                role="row"
+                data-swap={str(s.swapId)}
+                data-status={status}
+                style={{ position: 'absolute', top: 0, left: 0, right: 0, height: v.size, transform: `translateY(${v.start}px)` }}
+              >
+                <span className="s-time" title={str(s.startedAt)}>{fmtTime(s.startedAt)}</span>
+                <span className="s-service" title={str(s.serviceId)}><b>{str(s.serviceId)}</b></span>
+                <span className="s-change mono" title={changeTitle}>{change}</span>
+                <span className="s-status"><Pill value={status || 'unknown'}>{swapLabel(status) || '—'}</Pill></span>
+                <span className="s-actor muted" title={actor}>{actor || '—'}</span>
+                <span className={`s-error${error ? ' bad' : ''}`} title={error}>{error || '—'}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Layout editing mode (§S13): card size, order, hidden, 'reuse for this config name'. */
+function LayoutEditor({ draft, setDraft, configName, saving, error, onSave, onCancel }) {
+  const move = (i, d) => setDraft((prev) => {
+    const j = i + d;
+    if (j < 0 || j >= prev.ids.length) return prev;
+    const ids = [...prev.ids];
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    return { ...prev, ids, moved: true };
+  });
+  return (
+    <section className="dash-layout-editor" data-testid="layout-editor">
+      <div className="dash-le-head">
+        <h2>{t('dash.layout.title')}</h2>
+        <span className="spacer" />
+        {configName && (
+          <label className="dash-le-reuse">
+            <input
+              type="checkbox"
+              name="reuseForName"
+              checked={draft.reuse}
+              disabled={saving}
+              onChange={(e) => {
+                const reuse = e.target.checked;
+                setDraft((prev) => ({ ...prev, reuse }));
+              }}
+            />
+            <span>{t('dash.layout.reuse', { name: configName })}</span>
+          </label>
+        )}
+        <button type="button" className="btn btn-sm btn-primary" disabled={saving} onClick={onSave}>{t('dash.layout.save')}</button>
+        <button type="button" className="btn btn-sm" disabled={saving} onClick={onCancel}>{t('dash.cancel')}</button>
+      </div>
+      {error && <div className="dash-swap-error" role="alert">{errText(error)}</div>}
+      <ol className="dash-le-list">
+        {draft.ids.map((id, i) => (
+          <li key={id} className={`dash-le-row${draft.hidden[id] ? ' is-hidden' : ''}`} data-service={id}>
+            <span className="dash-le-name" title={id}>{id}</span>
+            <label className="dash-le-size">
+              <span className="muted">{t('dash.layout.size')}</span>
+              <select
+                name={`size-${id}`}
+                value={draft.sizes[id] || 's'}
+                disabled={saving}
+                onChange={(e) => {
+                  const size = e.target.value;
+                  setDraft((prev) => ({ ...prev, sizes: { ...prev.sizes, [id]: size }, touched: [...new Set([...prev.touched, id])] }));
+                }}
+              >
+                {SIZES.map((s) => <option key={s} value={s}>{t(`dash.layout.size.${s}`)}</option>)}
+              </select>
+            </label>
+            <span className="dash-le-move">
+              <button type="button" className="btn btn-sm" aria-label={t('dash.layout.up', { service: id })} title={t('dash.layout.up', { service: id })} disabled={saving || i === 0} onClick={() => move(i, -1)}>↑</button>
+              <button type="button" className="btn btn-sm" aria-label={t('dash.layout.down', { service: id })} title={t('dash.layout.down', { service: id })} disabled={saving || i === draft.ids.length - 1} onClick={() => move(i, 1)}>↓</button>
+            </span>
+            <label className="dash-le-hidden">
+              <input
+                type="checkbox"
+                name={`hidden-${id}`}
+                checked={draft.hidden[id] === true}
+                disabled={saving}
+                onChange={(e) => {
+                  const hidden = e.target.checked;
+                  setDraft((prev) => ({ ...prev, hidden: { ...prev.hidden, [id]: hidden } }));
+                }}
+              />
+              <span>{t('dash.layout.hidden')}</span>
+            </label>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 function ServiceLinks({ runId, serviceId, canControl, busy, onRestart }) {
   return (
     <>
@@ -269,8 +607,14 @@ function ServiceLinks({ runId, serviceId, canControl, busy, onRestart }) {
   );
 }
 
-function ServiceCard({ runId, card, status, span, full, svc, counters, data, onRestart, busy, canControl }) {
+function ServiceCard({
+  runId, card, status, span, full, svc, counters, data, onRestart, busy, canControl,
+  actionsEnabled, swap, updates, protoName, onSwap, onApprove, approving,
+}) {
   const header = card.header || {};
+  const [swapOpen, setSwapOpen] = useState(false);
+  const swapStatus = str(swap?.status);
+  const swapError = swap?.error ? errText(swap.error) : '';
   const image = str(header.image);
   const tabs = arr(card.tabs);
   const [active, setActive] = useState(() => str(tabs[0]?.key));
@@ -291,9 +635,20 @@ function ServiceCard({ runId, card, status, span, full, svc, counters, data, onR
         <Pill value={status || 'unknown'}>{status || 'unknown'}</Pill>
         {card.virtual === true && <span className="badge badge-virtual">{t('dash.virtual')}</span>}
         <GapBadge gap={header.gap} />
+        {swapStatus && (
+          <span className={`badge dash-swap-badge swap-${swapStatus}`} data-swap-status={swapStatus} title={str(swap?.swapId)}>{swapLabel(swapStatus)}</span>
+        )}
       </header>
       {image && <div className="row mono muted dash-image" title={image}>{tagOf(image)}</div>}
       <VersionList versions={header.versions} />
+      <TargetUpdate
+        updates={updates || []}
+        protoName={protoName}
+        canApprove={actionsEnabled}
+        busy={approving}
+        onApprove={() => onApprove(str(card.serviceId))}
+      />
+      {swapError && swapStatus !== 'running' && <div className="dash-swap-error" role="alert">{swapError}</div>}
       <div className="dash-counters">
         <span>{t('dash.calls')} <b>{counters?.count ?? 0}</b></span>
         <span>{t('dash.errors')} <b>{counters?.errors ?? 0}</b></span>
@@ -333,8 +688,14 @@ function ServiceCard({ runId, card, status, span, full, svc, counters, data, onR
       ) : (
         <div className="muted dash-notabs">{t('dash.noTabs')}</div>
       )}
+      {swapOpen && actionsEnabled && (
+        <SwapForm serviceId={str(card.serviceId)} virtual={card.virtual === true} onSwap={onSwap} onClose={() => setSwapOpen(false)} />
+      )}
       <div className="actions">
         <ServiceLinks runId={runId} serviceId={str(card.serviceId)} canControl={canControl} busy={busy} onRestart={onRestart} />
+        {actionsEnabled && !swapOpen && (
+          <button type="button" className="btn btn-sm" disabled={busy || swapStatus === 'running'} onClick={() => setSwapOpen(true)}>{t('dash.swap')}</button>
+        )}
       </div>
     </article>
   );
@@ -345,7 +706,7 @@ const COMPACT_ROW_H_NARROW = 66;
 const COMPACT_GROUP_H = 34;
 
 /** Dense list of every service (layout.mode 'compact'), virtualized. */
-function CompactList({ runId, groups, statusOf, perService, canControl, busy, onRestart, narrow }) {
+function CompactList({ runId, groups, statusOf, perService, canControl, busy, onRestart, narrow, updatesOf }) {
   const items = useMemo(() => {
     const out = [];
     for (const g of groups) {
@@ -408,6 +769,7 @@ function CompactList({ runId, groups, statusOf, perService, canControl, busy, on
                 <span className="c-name" title={sid}>
                   <b>{sid}</b>
                   {card.virtual === true && <span className="badge badge-virtual">{t('dash.virtual')}</span>}
+                  {updatesOf?.(sid)?.length > 0 && <span className="badge badge-tupdate">{t('dash.tUpdate')}</span>}
                 </span>
                 <span className="c-status"><Pill value={status || 'unknown'}>{status || 'unknown'}</Pill></span>
                 <span className="c-image mono muted" title={image}>{tagOf(image) || '—'}</span>
@@ -461,6 +823,15 @@ export default function RunDashboardPage({ runId, me }) {
   const [extending, setExtending] = useState(false);
   // null = not toggled yet: open by default, collapsed in compact mode (many services, mostly a long column).
   const [topoOpen, setTopoOpen] = useState(null);
+  // M3: live swap progress per service (POST swap / SSE 'swap'), Designer target updates received over SSE
+  // (alert target-update; the run document is authoritative once reloaded), approve and layout editing state.
+  const [swapLive, setSwapLive] = useState({});
+  const [liveUpdates, setLiveUpdates] = useState({});
+  const [approving, setApproving] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [editDraft, setEditDraft] = useState(null);
+  const [savingLayout, setSavingLayout] = useState(false);
+  const [layoutError, setLayoutError] = useState(null);
   const width = useViewportWidth();
   const cols = columnsFor(width);
   const timers = useRef({});
@@ -471,7 +842,19 @@ export default function RunDashboardPage({ runId, me }) {
 
   const loadRun = useCallback(async () => {
     try {
+      const started = Date.now();
       setRun(await getJSON(`/runs/${enc(runId)}`));
+      // Target updates received before this request are part of the run document now.
+      setLiveUpdates((prev) => {
+        let changed = false;
+        const next = {};
+        for (const [sid, list] of Object.entries(prev)) {
+          const keep = list.filter((u) => u.receivedAt >= started);
+          if (keep.length !== list.length) changed = true;
+          if (keep.length) next[sid] = keep;
+        }
+        return changed ? next : prev;
+      });
       setError(null);
     } catch (e) {
       setError(e);
@@ -571,11 +954,38 @@ export default function RunDashboardPage({ runId, me }) {
         later('r', loadRun, 300);
       },
       'layout.updated': () => later('l', loadLayout, 150),
-      'plan.updated': () => later('c', loadCoverage, 500),
+      'plan.updated': () => {
+        later('c', loadCoverage, 500);
+        // A recompile (approve) or swap changes the service's T / plan revision.
+        later('r', loadRun, 300);
+      },
+      // Live Target swap progress (§S6): { serviceId, swapId, status, error? }.
+      swap: (data) => {
+        const sid = str(data?.serviceId);
+        const status = str(data?.status);
+        if (!sid || !status) return;
+        setSwapLive((prev) => ({ ...prev, [sid]: { swapId: str(data.swapId), status, error: data.error && typeof data.error === 'object' ? data.error : null } }));
+        later('r', loadRun, 300);
+      },
       alert: (data) => {
         if (data?.kind === 'ttl-warning' || data?.kind === 'idle-warning') {
           setWarnKind(data.kind);
           if (data.expiresAt) setRun((r) => (r ? { ...r, expiresAt: data.expiresAt } : r));
+        }
+        if (data?.kind === 'target-update') {
+          // Designer watcher (§S7): { serviceId, protocolId, current, available, draft? }.
+          const sid = str(data.serviceId);
+          const pid = str(data.protocolId);
+          if (sid && pid && str(data.available)) {
+            const entry = {
+              protocolId: pid,
+              current: str(data.current),
+              available: str(data.available),
+              ...(data.draft && typeof data.draft === 'object' ? { draft: { version: str(data.draft.version), revision: data.draft.revision } } : {}),
+              receivedAt: Date.now(),
+            };
+            setLiveUpdates((prev) => ({ ...prev, [sid]: [...arr(prev[sid]).filter((u) => u.protocolId !== pid), entry] }));
+          }
         }
         later('r', loadRun, 300);
       },
@@ -607,6 +1017,24 @@ export default function RunDashboardPage({ runId, me }) {
   }, [layout, overrides]);
 
   const services = arr(run?.services);
+  const updatesOf = useCallback(
+    (sid) => mergeTargetUpdates(storedTargetUpdates(svcById.get(sid)), liveUpdates[sid]),
+    [svcById, liveUpdates],
+  );
+  /** Protocol name of a protocolId from the service serve records (falls back to the id). */
+  const protoName = useCallback((pid) => {
+    for (const s of services) {
+      const rec = arr(s?.serves).find((r) => str(r?.protocolId) === pid);
+      if (rec) return str(rec.name) || str(rec.protocol) || pid;
+    }
+    return pid;
+  }, [services]);
+  /** Live swap of a service: SSE / POST state, else an in-progress run.swaps entry (page opened mid-swap). */
+  const swapOf = (sid) => {
+    if (swapLive[sid]) return swapLive[sid];
+    const running = arr(run?.swaps).filter((x) => str(x?.serviceId) === sid && x?.status === 'running').pop();
+    return running ? { swapId: str(running.swapId), status: 'running', error: null } : null;
+  };
   const dropped = services.reduce((n, s) => n + (Number(s?.proxy?.dropped) || 0), 0);
   const queued = services.reduce((n, s) => n + (Number(s?.proxy?.queue) || 0), 0);
   // Audit = network-isolation audit (services stopped in 'violation'); schema-validation
@@ -625,6 +1053,71 @@ export default function RunDashboardPage({ runId, me }) {
       setBusy(null);
     }
   };
+  const swap = async (sid, to) => {
+    const res = await postJSON(`/runs/${enc(runId)}/services/${enc(sid)}/swap`, to);
+    const swapId = str(res?.swapId);
+    // SSE frames of this swap may already have arrived (they win).
+    setSwapLive((prev) => (prev[sid]?.swapId === swapId ? prev : { ...prev, [sid]: { swapId, status: 'running', error: null } }));
+    later('r', loadRun, 100);
+  };
+  const approve = async (sid) => {
+    const updates = updatesOf(sid);
+    if (!updates.length) return;
+    setApproving(sid);
+    setNotice('');
+    try {
+      const res = await postJSON(`/runs/${enc(runId)}/services/${enc(sid)}/plan/recompile`, approveBody(updates));
+      setLiveUpdates((prev) => {
+        if (!prev[sid]) return prev;
+        const next = { ...prev };
+        delete next[sid];
+        return next;
+      });
+      setNotice(t('dash.tUpdate.approved', { service: sid, revision: str(res?.revision) }));
+      setError(null);
+      await loadRun();
+      loadLayout();
+      loadCoverage();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setApproving(null);
+    }
+  };
+  const startEdit = () => {
+    const visible = groups.flatMap((g) => arr(g.cards)).map((c) => str(c?.serviceId)).filter(Boolean);
+    const cfgIds = arr(run?.config?.services).map((c) => str(c?.id)).filter(Boolean);
+    const docIds = services.map((s) => str(s?.serviceId)).filter((id) => id && id !== 'driver');
+    const all = [...new Set([...visible, ...(cfgIds.length ? cfgIds : docIds)])];
+    const existing = run?.layoutOverrides?.cards && typeof run.layoutOverrides.cards === 'object' ? run.layoutOverrides.cards : {};
+    const sizeOf = new Map(groups.flatMap((g) => arr(g.cards)).map((c) => [str(c?.serviceId), str(c?.size)]));
+    const sizes = {};
+    const hidden = {};
+    for (const id of all) {
+      sizes[id] = SIZES.includes(sizeOf.get(id)) ? sizeOf.get(id) : SIZES.includes(existing[id]?.size) ? existing[id].size : 's';
+      hidden[id] = !visible.includes(id);
+    }
+    setLayoutError(null);
+    setEditDraft({ ids: all, sizes, hidden, touched: [], moved: false, reuse: run?.layoutOverrides?.reuseForName === true });
+  };
+  const saveLayout = async () => {
+    if (!editDraft) return;
+    setSavingLayout(true);
+    setLayoutError(null);
+    try {
+      const existing = run?.layoutOverrides?.cards && typeof run.layoutOverrides.cards === 'object' ? run.layoutOverrides.cards : {};
+      const res = await apiPut(`/runs/${enc(runId)}/layout/overrides`, overridesBody(editDraft, existing));
+      if (res?.layout && typeof res.layout === 'object') setLayout(res.layout);
+      if (res?.layoutOverrides) setRun((r) => (r ? { ...r, layoutOverrides: res.layoutOverrides } : r));
+      setEditDraft(null);
+      setNotice(t('dash.layout.saved'));
+    } catch (e) {
+      setLayoutError(e);
+    } finally {
+      setSavingLayout(false);
+    }
+  };
+
   const stop = async () => {
     if (!window.confirm(t('dash.stopConfirm'))) return;
     try {
@@ -706,6 +1199,9 @@ export default function RunDashboardPage({ runId, me }) {
         {!finished && <span className={`badge${live ? '' : ' badge-warn'}`}>{live ? t('dash.live') : t('dash.offline')}</span>}
         <span className="spacer" />
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs`}>{t('dash.logs')}</a>
+        {run && layout && canControl && !editDraft && (
+          <button type="button" className="btn btn-sm" onClick={startEdit}>{t('dash.layout.edit')}</button>
+        )}
         {run && canControl && ['running', 'starting', 'degraded'].includes(run.status) && (
           <button type="button" className="btn btn-sm btn-danger" onClick={stop}>{t('dash.stop')}</button>
         )}
@@ -721,6 +1217,8 @@ export default function RunDashboardPage({ runId, me }) {
           <button type="button" className="btn btn-sm btn-primary" disabled={extending} onClick={extend}>{t('dash.extend')}</button>
         </div>
       )}
+
+      {notice && <div className="dash-notice" role="status">{notice}</div>}
 
       <div className="dash-kpis">{kpiOrder.map((type) => kpiRenderers[type]())}</div>
 
@@ -749,6 +1247,20 @@ export default function RunDashboardPage({ runId, me }) {
         </div>
       )}
 
+      <SwapTimeline swaps={arr(run?.swaps)} narrow={width < 1100} />
+
+      {editDraft && (
+        <LayoutEditor
+          draft={editDraft}
+          setDraft={setEditDraft}
+          configName={str(run?.config?.name) || str(run?.name)}
+          saving={savingLayout}
+          error={layoutError}
+          onSave={saveLayout}
+          onCancel={() => { setEditDraft(null); setLayoutError(null); }}
+        />
+      )}
+
       {layout && (
         <details className="dash-topology" open={topoShown} onToggle={(e) => { if (e.currentTarget.open !== topoShown) setTopoOpen(e.currentTarget.open); }}>
           <summary>{t('dash.topology')}</summary>
@@ -769,6 +1281,7 @@ export default function RunDashboardPage({ runId, me }) {
           busy={busy}
           onRestart={restart}
           narrow={width < 1100}
+          updatesOf={updatesOf}
         />
       )}
 
@@ -793,6 +1306,13 @@ export default function RunDashboardPage({ runId, me }) {
                   onRestart={restart}
                   busy={busy === sid}
                   canControl={canControl}
+                  actionsEnabled={canControl && active}
+                  swap={swapOf(sid)}
+                  updates={updatesOf(sid)}
+                  protoName={protoName}
+                  onSwap={swap}
+                  onApprove={approve}
+                  approving={approving === sid}
                 />
               );
             })}

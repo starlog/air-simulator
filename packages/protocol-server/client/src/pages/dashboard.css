@@ -101,3 +101,52 @@
 @media (max-width: 640px) {
   .dash-kpi .value { font-size: 17px; }
 }
+
+/* M3: live Target swap (§S6), Designer target update (§S7), swap history, layout editing (§S13). */
+.pill-swapping, .pill-rolled-back { --pill-c: var(--warn); }
+.pill-done { --pill-c: var(--ok); }
+.dash-swap-badge { white-space: nowrap; }
+.dash-swap-badge.swap-running, .dash-swap-badge.swap-rolled-back { color: var(--warn); border-color: var(--warn); }
+.dash-swap-badge.swap-done { color: var(--ok); border-color: var(--ok); }
+.dash-swap-badge.swap-failed { color: var(--bad); border-color: var(--bad); }
+.dash-swap-error { color: var(--bad); font-size: 12px; overflow-wrap: anywhere; }
+.dash-swap-form { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 6px; min-width: 0; }
+.dash-swap-title { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.dash-swap-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.dash-swap-row .dash-input { min-width: 0; flex: 1 1 180px; }
+.dash-tupdate { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 12px; min-width: 0; }
+.dash-tupdate-versions { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.dash-tupdate-versions > span { overflow-wrap: anywhere; }
+.badge-tupdate { color: var(--accent); border-color: var(--accent); white-space: nowrap; }
+.dash-notice { background: var(--surface); border: 1px solid var(--ok); color: var(--ok); border-radius: var(--radius); padding: 6px 12px; margin: 4px 0 8px; font-size: 13px; overflow-wrap: anywhere; }
+
+/* Swap history (virtualized rows; two-line rows below 1100px). */
+.dash-swaps { margin: 4px 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: 12px; min-width: 0; }
+.dash-swaps > h2 { font-size: 14px; margin: 0; padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.dash-swaps-scroll { overflow-y: auto; overflow-x: hidden; }
+.dash-srow { display: grid; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); box-sizing: border-box; min-width: 0;
+  grid-template-columns: minmax(70px, 0.6fr) minmax(90px, 1fr) minmax(140px, 1.6fr) minmax(90px, 0.8fr) minmax(100px, 1fr) minmax(120px, 2fr); }
+.dash-srow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-srow .s-error.bad { color: var(--bad); }
+.dash-shead { color: var(--muted); font-weight: 600; background: var(--surface); height: 28px; }
+.dash-swaps.narrow .dash-srow { padding: 4px 10px; gap: 2px 8px; grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'time service status' 'change change change' 'actor error error'; }
+.dash-swaps.narrow .s-time { grid-area: time; }
+.dash-swaps.narrow .s-service { grid-area: service; }
+.dash-swaps.narrow .s-status { grid-area: status; }
+.dash-swaps.narrow .s-change { grid-area: change; }
+.dash-swaps.narrow .s-actor { grid-area: actor; }
+.dash-swaps.narrow .s-error { grid-area: error; }
+
+/* Layout editing mode */
+.dash-layout-editor { background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); padding: 8px 12px; margin: 4px 0 12px; min-width: 0; }
+.dash-le-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.dash-le-head h2 { font-size: 14px; margin: 0; }
+.dash-le-reuse { display: flex; gap: 6px; align-items: center; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.dash-le-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dash-le-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 4px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; min-width: 0; }
+.dash-le-row.is-hidden .dash-le-name { color: var(--muted); text-decoration: line-through; }
+.dash-le-name { font-weight: 600; flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-le-size, .dash-le-hidden { display: flex; gap: 6px; align-items: center; }
+.dash-le-size select { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 6px; font: inherit; }
+.dash-le-move { display: flex; gap: 4px; }
