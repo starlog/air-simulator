@@ -68,6 +68,49 @@ function demuxLogs(buf) {
 }
 
 /**
+ * Splits 'registry:5000/repo/name:tag' into { repo, tag } (tag defaults to 'latest').
+ * @param {string} ref
+ * @returns {{ repo: string, tag: string }}
+ */
+export function splitRef(ref) {
+  const s = String(ref);
+  const slash = s.lastIndexOf('/');
+  const colon = s.lastIndexOf(':');
+  if (colon > slash) return { repo: s.slice(0, colon), tag: s.slice(colon + 1) };
+  return { repo: s, tag: 'latest' };
+}
+
+/**
+ * Parses the JSON-lines output of POST /images/load.
+ * @param {string} output
+ * @returns {{ imageIds: string[], refs: string[], output: string }}
+ */
+export function parseLoadOutput(output) {
+  const imageIds = [];
+  const refs = [];
+  const texts = [];
+  for (const line of String(output).split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      texts.push(line);
+      continue;
+    }
+    if (msg?.error || msg?.errorDetail) {
+      throw new HttpError(400, 'image-load-failed', `docker load failed: ${msg.errorDetail?.message || msg.error}`);
+    }
+    if (typeof msg?.stream === 'string') texts.push(msg.stream);
+  }
+  for (const t of texts) {
+    for (const m of t.matchAll(/Loaded image ID:\s*(sha256:[a-f0-9]{64})/g)) imageIds.push(m[1]);
+    for (const m of t.matchAll(/Loaded image:\s*(\S+)/g)) refs.push(m[1]);
+  }
+  return { imageIds, refs, output };
+}
+
+/**
  * Creates the Docker adapter.
  * @param {object} [options] { socketPath } plus any other dockerode options.
  * @returns {object} Docker API.
@@ -102,6 +145,48 @@ export function createDocker(options = {}) {
         return await docker.getImage(ref).inspect();
       } catch (err) {
         if (err?.statusCode === 404) return null;
+        throw err;
+      }
+    }),
+
+    /**
+     * Loads an image archive (`docker save` tar, plain or gzip) via the Engine API.
+     * @param {import('node:stream').Readable} stream Archive bytes.
+     * @returns {Promise<{ imageIds: string[], refs: string[], output: string }>} Ids/refs reported by the engine.
+     */
+    loadImage: (stream) => call(async () => {
+      const res = await docker.loadImage(stream, { quiet: true });
+      const parts = [];
+      if (Buffer.isBuffer(res) || typeof res === 'string') parts.push(Buffer.from(res));
+      else if (res && typeof res[Symbol.asyncIterator] === 'function') {
+        for await (const chunk of res) parts.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      const output = Buffer.concat(parts).toString('utf8');
+      return parseLoadOutput(output);
+    }),
+
+    /**
+     * Tags an image: imageId (or any ref) -> ref ('repo:tag', tag defaults to latest).
+     * @param {string} imageId
+     * @param {string} ref
+     */
+    tagImage: (imageId, ref) => call(async () => {
+      const { repo, tag } = splitRef(ref);
+      await docker.getImage(imageId).tag({ repo, tag });
+    }),
+
+    /**
+     * Removes a ref (untags; deletes the image when it was its last ref). Missing refs are ignored.
+     * Engine conflicts (e.g. a container uses the image) surface as docker-error with engineStatus 409.
+     * @param {string} ref
+     * @returns {Promise<boolean>} false when the ref did not exist.
+     */
+    removeImage: (ref) => call(async () => {
+      try {
+        await docker.getImage(ref).remove({ noprune: false });
+        return true;
+      } catch (err) {
+        if (err?.statusCode === 404) return false;
         throw err;
       }
     }),
