@@ -1,23 +1,88 @@
 #!/usr/bin/env node
-// airsim CLI entry point. Command dispatch is wired by another task; for now it prints usage.
+// airsim CLI entry point: parses arguments and dispatches to src/commands/<command>.js.
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { parseArgs } from '../src/args.js';
+import { createApi, ApiError } from '../src/api.js';
+import { loadConfigFile } from '../src/load-config.js';
 
-const USAGE = `Usage: airsim <command> [options]
+export const COMMANDS = ['validate', 'plan', 'up', 'down', 'status', 'logs', 'prune', 'restart', 'conform', 'export'];
 
-Commands:
-  validate <config>     Validate a simulation config
-  plan <config>         Compile and show the plan
-  up <config>           Start a Run
-  down [runId]          Stop a Run
-  status [runId]        Show Run status
-  logs [runId]          Show traffic logs
-  restart <service>     Restart a service of a Run
-  conform [runId]       Run conformance tests
-  export [runId]        Export events / reports
-  prune                 Remove stopped Runs and orphaned resources
+export const USAGE = `사용법: airsim <명령> [옵션]
 
-Options:
-  --server <url>        Protocol Server URL (default http://localhost:4300)
-  -h, --help            Show this help
+명령:
+  validate <config>     시뮬레이션 설정 검증
+  plan <config>         계획 컴파일 및 미리보기
+  up <config>           Run 시작 (--detach 로 백그라운드 실행)
+  down [runId]          Run 중지
+  status [runId]        Run 상태 조회
+  logs [runId]          트래픽 로그 조회 (--follow, --service, --filter k=v)
+  prune                 중지된 Run 및 고아 리소스 정리
+  restart <service>     Run의 서비스 재시작
+  conform [runId]       적합성 테스트 실행
+  export [runId]        이벤트/리포트 내보내기 (-o <파일>)
+
+공통 옵션:
+  --set k=v             설정 변수 (반복 가능)
+  --image svc=ref       서비스 이미지 덮어쓰기 (반복 가능)
+  --virtual svc         서비스를 가상(simulate)으로 실행 (반복 가능)
+  --only a,b            지정한 서비스만 실행
+  --declare svc:+sel    호환성 선언 추가/제거 (svc:-sel)
+  --server <url>        Protocol Server URL (기본 http://localhost:4300)
+  --json                JSON 출력
+  -h, --help            도움말
+
+종료 코드: 0 성공, 2 설정 오류, 3 준비 실패, 4 시작 실패, 5 서버 연결 불가
 `;
 
-process.stdout.write(USAGE);
+/** Maps an ApiError code to a CLI exit code. */
+export function exitCodeFor(err) {
+  const code = err?.code || '';
+  if (code === 'server-unreachable') return 5;
+  if (code === 'config-invalid') return 2;
+  if (code === 'images-missing' || code.startsWith('metadata-') || code.startsWith('supported-version-')) return 3;
+  if (code.startsWith('start-') || code.includes('start-failed') || code === 'health-timeout' || code === 'port-conflict') return 4;
+  return 1;
+}
+
+export async function main(argv, io = {}) {
+  const out = io.out || process.stdout;
+  const err = io.err || process.stderr;
+  const args = parseArgs(argv);
+  if (args.errors.length) {
+    err.write(`오류: ${args.errors.join('; ')}\n\n${USAGE}`);
+    return 2;
+  }
+  if (args.options.help || !args.command) {
+    (args.options.help ? out : err).write(USAGE);
+    return args.options.help ? 0 : 2;
+  }
+  if (!COMMANDS.includes(args.command)) {
+    err.write(`알 수 없는 명령: ${args.command}\n\n${USAGE}`);
+    return 2;
+  }
+  const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'commands', `${args.command}.js`);
+  if (!existsSync(file)) {
+    err.write(`명령이 구현되지 않았습니다: ${args.command}\n`);
+    return 1;
+  }
+  const api = io.api || createApi({ server: args.options.server });
+  const ctx = { api, out, err, stdout: out, stderr: err, cwd: process.cwd(), env: process.env, loadConfigFile };
+  try {
+    const mod = await import(pathToFileURL(file).href);
+    const code = await mod.run(args, ctx);
+    return typeof code === 'number' ? code : 0;
+  } catch (e) {
+    if (e instanceof ApiError) {
+      err.write(`오류 [${e.code}]: ${e.message}\n`);
+      return exitCodeFor(e);
+    }
+    err.write(`오류: ${e?.message || e}\n`);
+    return 1;
+  }
+}
+
+if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
+  main(process.argv.slice(2)).then((c) => { process.exitCode = c; });
+}
