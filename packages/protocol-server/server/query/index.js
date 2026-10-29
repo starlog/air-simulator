@@ -36,6 +36,13 @@ function str(v) {
   return v === undefined || v === null || v === '' ? null : String(v);
 }
 
+/** Exact kind, or a comma list of kinds ("jsonrpc,jsonrpc-batch") -> { $in }. */
+function kindFilter(spec) {
+  const list = [...new Set(String(spec).split(',').map((s) => s.trim()).filter(Boolean))];
+  if (!list.length) return null;
+  return list.length === 1 ? list[0] : { $in: list };
+}
+
 function statusFilter(spec) {
   const s = String(spec).trim();
   let m = /^([1-5])xx$/i.exec(s);
@@ -154,11 +161,18 @@ export function createQuery(ctx) {
     if (str(p.service)) f.serviceId = String(p.service);
     if (str(p.direction)) f.direction = String(p.direction);
     if (str(p.decision)) f.decision = String(p.decision);
-    if (str(p.kind)) f.kind = String(p.kind);
+    if (str(p.kind)) {
+      const kind = kindFilter(p.kind);
+      if (kind !== null) f.kind = kind;
+    }
     if (str(p.status)) f['response.status'] = statusFilter(p.status);
     if (str(p.op)) f.operationKey = String(p.op);
     if (str(p.trace)) f.traceId = String(p.trace);
     if (str(p.phase)) f.phase = String(p.phase);
+    // JSON-RPC batch elements (batchId = the 'jsonrpc-batch' event _id) and WebSocket connection
+    // events/messages (connectionId = the 'ws-connection' event _id): exact match.
+    if (str(p.batchId)) f.batchId = String(p.batchId);
+    if (str(p.connectionId)) f.connectionId = String(p.connectionId);
     if (String(p.violations) === 'true') f.validation = { $elemMatch: { skipped: { $ne: true } } };
     if (String(p.system) !== 'true') f.system = { $ne: true };
     if (str(p.peer)) and.push({ $or: [{ 'peer.from': String(p.peer) }, { 'peer.to': String(p.peer) }] });

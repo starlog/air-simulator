@@ -97,6 +97,48 @@ export const messages = {
     'logs.val.none': '검증 위반이 없습니다.',
     'logs.val.skipped': '건너뜀',
     'logs.detail.loading': '이벤트를 불러오는 중…',
+    'logs.filter.kind.rpcAll': 'JSON-RPC 전체 (호출 + 배치)',
+    'logs.filter.kind.wsAll': 'WebSocket 전체 (연결 + 메시지)',
+    'logs.filter.batchId': '배치',
+    'logs.filter.connectionId': 'WS 연결',
+    'logs.filter.clearOne': '{name} 필터 해제',
+    'logs.tab.batch': '배치 요소',
+    'logs.tab.timeline': '메시지 타임라인',
+    'logs.tab.frameIn': '받은 프레임',
+    'logs.tab.frameOut': '전달된 프레임',
+    'logs.batch.title': '배치 요소 {n}개',
+    'logs.batch.root': 'JSON-RPC 배치',
+    'logs.batch.notification': '알림 (응답 없음)',
+    'logs.batch.open': '이벤트 열기',
+    'logs.batch.empty': '이 배치의 요소 이벤트가 없습니다.',
+    'logs.batch.loading': '배치 요소를 불러오는 중…',
+    'logs.batch.inTable': '요소를 표에서 보기',
+    'logs.batch.invalid': '잘못된 요소',
+    'logs.rel.batch': '소속 배치 보기',
+    'logs.rel.connection': '소속 연결 보기',
+    'logs.ws.state': '연결 상태',
+    'logs.ws.open': '열림',
+    'logs.ws.closed': '닫힘',
+    'logs.ws.closeCode': '종료 코드',
+    'logs.ws.closeReason': '종료 사유',
+    'logs.ws.subprotocol': '서브프로토콜',
+    'logs.ws.messagesIn': '받은 메시지 (클라이언트 → 서버)',
+    'logs.ws.messagesOut': '보낸 메시지 (서버 → 클라이언트)',
+    'logs.ws.dir.client': '클라이언트 → 서버',
+    'logs.ws.dir.server': '서버 → 클라이언트',
+    'logs.ws.timeline': '메시지 {n}건',
+    'logs.ws.empty': '이 연결의 메시지 이벤트가 없습니다.',
+    'logs.ws.loading': '타임라인을 불러오는 중…',
+    'logs.ws.more': '더 불러오기',
+    'logs.ws.transform': '변환 {n}',
+    'logs.ws.message': '메시지',
+    'logs.ws.inTable': '메시지를 표에서 보기',
+    'logs.rpc.id': 'RPC id',
+    'logs.rpc.error': 'RPC 오류',
+    'logs.tf.path': '경로',
+    'logs.tf.action': '동작',
+    'logs.tf.from': '변환 전',
+    'logs.tf.to': '변환 후',
   },
   en: {
     'logs.runLabel': 'Run',
@@ -189,14 +231,63 @@ export const messages = {
     'logs.val.none': 'No violations.',
     'logs.val.skipped': 'skipped',
     'logs.detail.loading': 'Loading event…',
+    'logs.filter.kind.rpcAll': 'All JSON-RPC (calls + batches)',
+    'logs.filter.kind.wsAll': 'All WebSocket (connections + messages)',
+    'logs.filter.batchId': 'Batch',
+    'logs.filter.connectionId': 'WS connection',
+    'logs.filter.clearOne': 'Clear the {name} filter',
+    'logs.tab.batch': 'Batch elements',
+    'logs.tab.timeline': 'Message timeline',
+    'logs.tab.frameIn': 'Received frame',
+    'logs.tab.frameOut': 'Forwarded frame',
+    'logs.batch.title': '{n} batch elements',
+    'logs.batch.root': 'JSON-RPC batch',
+    'logs.batch.notification': 'notification (no response)',
+    'logs.batch.open': 'Open event',
+    'logs.batch.empty': 'No element events for this batch.',
+    'logs.batch.loading': 'Loading batch elements…',
+    'logs.batch.inTable': 'Show elements in the table',
+    'logs.batch.invalid': 'invalid element',
+    'logs.rel.batch': 'Open the batch',
+    'logs.rel.connection': 'Open the connection',
+    'logs.ws.state': 'Connection state',
+    'logs.ws.open': 'open',
+    'logs.ws.closed': 'closed',
+    'logs.ws.closeCode': 'Close code',
+    'logs.ws.closeReason': 'Close reason',
+    'logs.ws.subprotocol': 'Subprotocol',
+    'logs.ws.messagesIn': 'Messages in (client → server)',
+    'logs.ws.messagesOut': 'Messages out (server → client)',
+    'logs.ws.dir.client': 'client → server',
+    'logs.ws.dir.server': 'server → client',
+    'logs.ws.timeline': '{n} messages',
+    'logs.ws.empty': 'No message events for this connection.',
+    'logs.ws.loading': 'Loading the timeline…',
+    'logs.ws.more': 'Load more',
+    'logs.ws.transform': 'transform {n}',
+    'logs.ws.message': 'Message',
+    'logs.ws.inTable': 'Show messages in the table',
+    'logs.rpc.id': 'RPC id',
+    'logs.rpc.error': 'RPC error',
+    'logs.tf.path': 'Path',
+    'logs.tf.action': 'Action',
+    'logs.tf.from': 'From',
+    'logs.tf.to': 'To',
   },
 };
 addMessages(messages);
 
-const FILTER_KEYS = ['service', 'direction', 'decision', 'kind', 'status', 'op', 'trace', 'from', 'to', 'violations', 'system'];
+const FILTER_KEYS = ['service', 'direction', 'decision', 'kind', 'status', 'op', 'trace', 'from', 'to', 'violations', 'system', 'batchId', 'connectionId'];
 const DECISIONS = ['bypass', 'simulate', 'reject', 'adapt', 'passthrough'];
 const KINDS = ['http', 'jsonrpc', 'jsonrpc-batch', 'ws-connection', 'ws-message', 'tcp', 'tcp-message', 'dns'];
+/** Grouped kind filters (the server accepts a comma list of kinds). */
+const KIND_GROUPS = [['jsonrpc,jsonrpc-batch', 'logs.filter.kind.rpcAll'], ['ws-connection,ws-message', 'logs.filter.kind.wsAll']];
+/** Short protocol tag shown before the operation key in the table. */
+const KIND_TAGS = { jsonrpc: 'RPC', 'jsonrpc-batch': 'RPC[]', 'ws-connection': 'WS', 'ws-message': 'WS', tcp: 'TCP', 'tcp-message': 'TCP', dns: 'DNS' };
+const ID_FILTERS = [['batchId', 'logs.filter.batchId'], ['connectionId', 'logs.filter.connectionId']];
 const PAGE_SIZE = 100;
+const RELATED_LIMIT = 500;
+const TL_ROW_H = 32;
 const MAX_ROWS = 5000;
 const SEARCH_MAX_MS = 3600 * 1000;
 const ROW_H = 30;
@@ -285,7 +376,47 @@ function fromLocalInput(v) {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 function statusClass(s) {
-  return Number.isInteger(s) && s >= 200 && s < 600 ? `status-${Math.floor(s / 100)}xx` : '';
+  return Number.isInteger(s) && s >= 101 && s < 600 ? `status-${Math.floor(s / 100)}xx` : '';
+}
+/** Any server value as display text (objects as JSON; never a React element/object child). */
+function txt(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+/** JSON text of a transform value (undefined -> empty). */
+function jsonText(v) {
+  if (v === undefined) return '';
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+function kindList(spec) {
+  return String(spec || '').split(',').map((x) => x.trim()).filter(Boolean);
+}
+function rpcErrorText(err) {
+  if (!err || typeof err !== 'object') return txt(err);
+  return `${txt(err.code) ?? ''}${err.message !== undefined ? `: ${txt(err.message)}` : ''}`;
+}
+
+/**
+ * Operation label of an event of any protocol: REST "METHOD /path", JSON-RPC method, WebSocket
+ * "<channel> › <message>" / channel address; falls back to the request line.
+ */
+export function operationLabel(e) {
+  if (!e) return '';
+  if (e.operationKey) return txt(e.operationKey);
+  const req = e.request || {};
+  if (e.kind === 'ws-message') return `${txt(req.path) ?? ''} › ${txt(req.wsMessage) ?? '?'}`;
+  if (e.kind === 'jsonrpc-batch') return `batch ${txt(req.path) ?? ''}`.trim();
+  return req.method ? `${txt(req.method)} ${txt(req.path) ?? ''}` : '';
 }
 
 /** Normalizes a list item, detail event or SSE sample into a table row. */
@@ -298,7 +429,9 @@ function toRow(e) {
     direction: e.direction,
     from: e.peer?.from ?? '',
     to: e.peer?.to ?? '',
-    op: e.operationKey ?? (e.request?.method ? `${e.request.method} ${e.request.path ?? ''}` : ''),
+    op: operationLabel(e),
+    wsDirection: e.request?.wsDirection ?? null,
+    phase: e.phase ?? null,
     decision: e.decision,
     status: e.response?.status ?? e.status ?? null,
     latency: e.timing?.totalMs ?? e.latencyMs ?? null,
@@ -322,10 +455,10 @@ function sampleMatches(row, f) {
   if (f.service && row.serviceId !== f.service) return false;
   if (f.direction && row.direction !== f.direction) return false;
   if (f.decision && row.decision !== f.decision) return false;
-  if (f.kind && row.kind && row.kind !== f.kind) return false;
+  if (f.kind && row.kind && !kindList(f.kind).includes(row.kind)) return false;
   if (f.op && row.op !== f.op) return false;
   if (f.violations === 'true') return false; // samples carry no validation info
-  if (f.trace) return false;
+  if (f.trace || f.batchId || f.connectionId) return false; // samples carry no trace/batch/connection ids
   if (f.status) {
     const s = row.status;
     let m = /^([1-5])xx$/i.exec(f.status);
@@ -519,7 +652,11 @@ export default function LogsPage({ runId }) {
         <label>{t('logs.filter.kind')}
           <select className="input" value={filters.kind || ''} onChange={set('kind')}>
             <option value="">{t('logs.filter.all')}</option>
+            {KIND_GROUPS.map(([v, key]) => <option key={v} value={v}>{t(key)}</option>)}
             {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+            {filters.kind && !KINDS.includes(filters.kind) && !KIND_GROUPS.some(([v]) => v === filters.kind) && (
+              <option value={filters.kind}>{filters.kind}</option>
+            )}
           </select>
         </label>
         <label>{t('logs.filter.status')}
@@ -555,6 +692,18 @@ export default function LogsPage({ runId }) {
           </button>
         </div>
       </div>
+
+      {ID_FILTERS.some(([k]) => filters[k]) && (
+        <div className="logs-chips">
+          {ID_FILTERS.filter(([k]) => filters[k]).map(([k, key]) => (
+            <span key={k} className="logs-chip">
+              <span className="muted">{t(key)}:</span> <span className="mono">{filters[k]}</span>
+              <button type="button" className="logs-chip-x" aria-label={t('logs.filter.clearOne', { name: t(key) })}
+                title={t('logs.filter.clearOne', { name: t(key) })} onClick={() => updateFilters({ [k]: '' })}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="logs-search">
         <input className="input" value={searchText} placeholder={t('logs.search.placeholder')}
@@ -615,12 +764,21 @@ export default function LogsPage({ runId }) {
                 className={`logs-grid logs-row${r.id === selectedId ? ' selected' : ''}${r.system ? ' system' : ''}`}
                 style={{ transform: `translateY(${vi.start}px)`, top: 0 }}
                 onClick={() => setSelectedId(r.id)}
+                data-event-id={r.id}
+                data-kind={r.kind}
                 role="row"
               >
                 <span className="mono" title={fmtDateTime(r.ts)}>{fmtTime(r.ts)}</span>
                 <span>{r.direction === 'egress' ? '↗ egress' : '↘ in'}</span>
                 <span title={`${r.from} → ${r.to}`}>{r.from || '—'} → {r.to || '—'}</span>
-                <span className="mono" title={r.op}>{r.op || '—'}</span>
+                <span className="mono logs-op" title={r.op}>
+                  {KIND_TAGS[r.kind] && (
+                    <span className={`logs-kind logs-kind-${r.kind}`}>
+                      {KIND_TAGS[r.kind]}{r.kind === 'ws-message' && r.wsDirection ? (r.wsDirection === 'server' ? ' ↓' : ' ↑') : ''}
+                    </span>
+                  )}
+                  {r.op || '—'}
+                </span>
                 <span>{r.decision ? <Pill value={r.decision}>{r.decision}</Pill> : '—'}</span>
                 <span className={`num ${statusClass(r.status)}`}>{r.status ?? '—'}</span>
                 <span className="num">{fmtMs(r.latency)}</span>
@@ -636,6 +794,12 @@ export default function LogsPage({ runId }) {
         runId={runId}
         eventId={selectedId}
         onClose={() => setSelectedId(null)}
+        onOpenEvent={(id) => setSelectedId(id)}
+        onFilter={(patch) => {
+          setSearchInfo(null);
+          updateFilters(patch);
+          setSelectedId(null);
+        }}
         onFilterTrace={(trace) => {
           setSearchInfo(null);
           updateFilters({ trace });
@@ -741,11 +905,20 @@ function MessagePane({ side, e, runId }) {
   return (
     <div>
       {side === 'request' && (m.method || m.path) && (
-        <div className="mono" style={{ marginBottom: 6 }}>{m.method} {m.path}{m.query ? `?${typeof m.query === 'string' ? m.query : new URLSearchParams(m.query)}` : ''}</div>
+        <div className="mono" style={{ marginBottom: 6 }}>{txt(m.method)} {txt(m.path)}{m.query ? `?${typeof m.query === 'string' ? m.query : new URLSearchParams(m.query)}` : ''}</div>
       )}
-      {side === 'response' && m.status !== undefined && (
-        <div style={{ marginBottom: 6 }}><span className={statusClass(m.status)}>{m.status}</span>
-          {m.rpcError && <span className="muted"> · RPC {m.rpcError.code}: {m.rpcError.message}</span>}</div>
+      {side === 'request' && e.kind === 'ws-message' && (
+        <div style={{ marginBottom: 6 }}>
+          <WsDirBadge dir={m.wsDirection} /> <span className="mono">{txt(m.wsMessage) ?? '—'}</span>
+          {m.encoding ? <span className="muted"> · {txt(m.encoding)}</span> : null}
+        </div>
+      )}
+      {side === 'request' && m.rpcId !== undefined && (
+        <div className="muted" style={{ marginBottom: 6 }}>{t('logs.rpc.id')}: <span className="mono">{txt(m.rpcId) ?? 'null'}</span></div>
+      )}
+      {side === 'response' && m.status !== undefined && m.status !== null && (
+        <div style={{ marginBottom: 6 }}><span className={statusClass(m.status)}>{txt(m.status)}</span>
+          {m.rpcError && <span className="muted"> · RPC {rpcErrorText(m.rpcError)}</span>}</div>
       )}
       <h3>{t('logs.headers')}</h3>
       <HeadersTable headers={m.headers} />
@@ -827,16 +1000,45 @@ function DecisionPane({ e }) {
       )}
       {Array.isArray(e.transform) && e.transform.length > 0 && (
         <>
-          <h3>{t('logs.dec.transform')}</h3>
-          <ul className="causes">
-            {e.transform.map((x, i) => (
-              <li key={i}><span className="mono">{x.path}</span> · {x.action}
-                {(x.from !== undefined || x.to !== undefined) && <span className="muted"> {JSON.stringify(x.from)} → {JSON.stringify(x.to)}</span>}
-              </li>
-            ))}
-          </ul>
+          <h3>{t('logs.dec.transform')} ({e.transform.length})</h3>
+          <TransformTable list={e.transform} />
         </>
       )}
+    </div>
+  );
+}
+
+/** Transform list of an adapted message: [{ path, action, from?, to? }]. */
+export function TransformTable({ list }) {
+  return (
+    <div className="tf-wrap">
+      <table className="tf-table">
+        <thead>
+          <tr>
+            <th>{t('logs.tf.path')}</th>
+            <th>{t('logs.tf.action')}</th>
+            <th>{t('logs.tf.from')}</th>
+            <th>{t('logs.tf.to')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(list || []).map((x, i) => {
+            const item = x && typeof x === 'object' ? x : { path: txt(x) };
+            const action = txt(item.action) ?? '';
+            return (
+              <tr key={i} className="tf-row">
+                <td className="mono">{txt(item.path) ?? '—'}</td>
+                <td>
+                  <span className={`tf-action tf-${action.replace(/[^a-z0-9-]/gi, '')}`}>{action || '—'}</span>
+                  {item.warning ? <span className="muted"> {txt(item.warning)}</span> : null}
+                </td>
+                <td className="mono">{jsonText(item.from)}</td>
+                <td className="mono">{jsonText(item.to)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -857,30 +1059,269 @@ function ValidationPane({ e }) {
   );
 }
 
-function OverviewPane({ e, onFilterTrace }) {
+// ---- related events (JSON-RPC batch elements, WebSocket connection messages) ----
+
+const byTsId = (a, b) => (new Date(a.ts).getTime() - new Date(b.ts).getTime()) || String(a._id).localeCompare(String(b._id));
+
+/** Events of the run with `param` = `id` (batchId / connectionId), paged with nextCursor. */
+function useRelatedEvents(runId, param, id) {
+  const [state, setState] = useState({ items: null, nextCursor: null, error: null });
+  useEffect(() => {
+    if (!id) return undefined;
+    const ac = new AbortController();
+    setState({ items: null, nextCursor: null, error: null });
+    apiGet(`/runs/${encodeURIComponent(runId)}/events`, { [param]: id, limit: RELATED_LIMIT }, { signal: ac.signal })
+      .then((r) => {
+        if (!ac.signal.aborted) setState({ items: r?.items || [], nextCursor: r?.nextCursor || null, error: null });
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError' && !ac.signal.aborted) setState({ items: [], nextCursor: null, error: err });
+      });
+    return () => ac.abort();
+  }, [runId, param, id]);
+  const cursor = state.nextCursor;
+  const loadMore = useCallback(() => {
+    if (!cursor) return;
+    apiGet(`/runs/${encodeURIComponent(runId)}/events`, { [param]: id, limit: RELATED_LIMIT, cursor })
+      .then((r) => setState((prev) => {
+        const seen = new Set((prev.items || []).map((x) => x._id));
+        return { items: [...(prev.items || []), ...(r?.items || []).filter((x) => !seen.has(x._id))], nextCursor: r?.nextCursor || null, error: null };
+      }))
+      .catch((err) => setState((prev) => ({ ...prev, error: err })));
+  }, [runId, param, id, cursor]);
+  return { ...state, loadMore };
+}
+
+/**
+ * Orders batch element events like the batch request array (matched by method and rpc id); elements
+ * that cannot be matched (invalid elements, truncated batch bodies) follow in time order.
+ */
+export function orderBatchElements(batch, items) {
+  const rest = (items || []).filter((x) => x && x.kind === 'jsonrpc').slice().sort(byTsId);
+  let calls = null;
+  const body = batch?.request?.body;
+  if (Array.isArray(body)) calls = body;
+  else if (typeof body === 'string') {
+    try {
+      const p = JSON.parse(body);
+      if (Array.isArray(p)) calls = p;
+    } catch {
+      // truncated or not JSON
+    }
+  }
+  const out = [];
+  (calls || []).forEach((c, i) => {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return;
+    const hasId = Object.prototype.hasOwnProperty.call(c, 'id');
+    const k = rest.findIndex((e) => e.operationKey === c.method && (hasId
+      ? e.request?.rpcId !== undefined && JSON.stringify(e.request.rpcId) === JSON.stringify(c.id)
+      : e.request?.rpcId === undefined));
+    if (k >= 0) out.push({ e: rest.splice(k, 1)[0], index: i + 1 });
+  });
+  for (const e of rest) out.push({ e, index: null });
+  return out;
+}
+
+function WsDirBadge({ dir }) {
+  if (dir !== 'client' && dir !== 'server') return <span className="tl-dir">—</span>;
+  return (
+    <span className={`tl-dir tl-dir-${dir}`} title={t(`logs.ws.dir.${dir}`)}>
+      {dir === 'client' ? 'C → S' : 'S → C'}
+    </span>
+  );
+}
+
+function RelatedButton({ id, label, onOpen }) {
+  if (!id) return null;
+  return (
+    <button type="button" className="btn btn-sm logs-rel" onClick={() => onOpen(String(id))}>↗ {label}</button>
+  );
+}
+
+/** Element tree of a 'jsonrpc-batch' event. */
+function BatchTree({ runId, event, onOpenEvent, onFilter }) {
+  const { items, error, nextCursor, loadMore } = useRelatedEvents(runId, 'batchId', event._id);
+  const nodes = useMemo(() => orderBatchElements(event, items), [event, items]);
+  if (error) return <ErrorBanner error={error} />;
+  if (!items) return <div className="muted">{t('logs.batch.loading')}</div>;
+  return (
+    <div className="rpc-tree">
+      <div className="rpc-root">
+        <span className="logs-kind logs-kind-jsonrpc-batch">RPC[]</span>
+        <strong>{t('logs.batch.root')}</strong>
+        <span className="muted">{t('logs.batch.title', { n: nodes.length })}</span>
+        {event.decision && <Pill value={event.decision}>{txt(event.decision)}</Pill>}
+        <span className="spacer" />
+        {onFilter && (
+          <button type="button" className="btn btn-sm" onClick={() => onFilter({ batchId: String(event._id) })}>
+            {t('logs.batch.inTable')}
+          </button>
+        )}
+      </div>
+      {nodes.length === 0 ? <div className="muted">{t('logs.batch.empty')}</div> : (
+        <ul className="rpc-children">
+          {nodes.map(({ e, index }) => {
+            const rpcId = e.request?.rpcId;
+            const err = e.response?.rpcError;
+            return (
+              <li key={e._id} className="rpc-node" data-event-id={e._id}>
+                <span className="rpc-idx">{index ? `#${index}` : '•'}</span>
+                <span className="mono rpc-method">{txt(e.operationKey) ?? t('logs.batch.invalid')}</span>
+                <span className="rpc-id muted">{rpcId !== undefined ? `id ${txt(rpcId) ?? 'null'}` : t('logs.batch.notification')}</span>
+                {e.decision && <Pill value={e.decision}>{txt(e.decision)}</Pill>}
+                {err && <span className="rpc-err" title={t('logs.rpc.error')}>{rpcErrorText(err)}</span>}
+                <span className="spacer" />
+                <button type="button" className="linkbtn rpc-open" onClick={() => onOpenEvent(String(e._id))}>
+                  {t('logs.batch.open')}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {nextCursor && <button type="button" className="btn btn-sm" onClick={loadMore}>{t('logs.ws.more')}</button>}
+    </div>
+  );
+}
+
+/** Message timeline of a 'ws-connection' event (oldest first). */
+function WsTimeline({ runId, event, onOpenEvent, onFilter }) {
+  const connId = event.connectionId || event._id;
+  const { items, error, nextCursor, loadMore } = useRelatedEvents(runId, 'connectionId', connId);
+  const msgs = useMemo(() => (items || []).filter((x) => x && x.kind === 'ws-message').sort(byTsId), [items]);
+  const scrollRef = useRef(null);
+  const virt = useVirtualizer({
+    count: msgs.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => TL_ROW_H,
+    overscan: 10,
+  });
+  const ws = event.ws || {};
+  const isOpen = event.phase === 'open';
+  const t0 = new Date(event.ts).getTime();
+  const height = Math.min(Math.max(msgs.length, 1) * TL_ROW_H, 440) + 2;
+  return (
+    <div className="tl">
+      <div className="tl-head">
+        <span className={`tl-state ${isOpen ? 'tl-state-open' : 'tl-state-closed'}`}>
+          {isOpen ? t('logs.ws.open') : t('logs.ws.closed')}
+        </span>
+        {!isOpen && ws.closeCode !== null && ws.closeCode !== undefined && (
+          <span className="tl-close mono" title={t('logs.ws.closeCode')}>
+            {txt(ws.closeCode)}{ws.closeReason ? ` ${txt(ws.closeReason)}` : ''}
+          </span>
+        )}
+        {event.decision && <Pill value={event.decision}>{txt(event.decision)}</Pill>}
+        <span className="muted">{t('logs.ws.timeline', { n: msgs.length })}</span>
+        <span className="spacer" />
+        {onFilter && (
+          <button type="button" className="btn btn-sm" onClick={() => onFilter({ connectionId: String(connId) })}>
+            {t('logs.ws.inTable')}
+          </button>
+        )}
+      </div>
+      <div className="tl-legend">
+        <span><WsDirBadge dir="client" /> {t('logs.ws.dir.client')}</span>
+        <span><WsDirBadge dir="server" /> {t('logs.ws.dir.server')}</span>
+      </div>
+      <ErrorBanner error={error} />
+      {!items && !error && <div className="muted">{t('logs.ws.loading')}</div>}
+      {items && msgs.length === 0 && <div className="muted">{t('logs.ws.empty')}</div>}
+      {msgs.length > 0 && (
+        <div className="tl-scroll" ref={scrollRef} style={{ height }}>
+          <div style={{ height: virt.getTotalSize(), position: 'relative' }}>
+            {virt.getVirtualItems().map((vi) => {
+              const m = msgs[vi.index];
+              if (!m) return null;
+              const dir = m.request?.wsDirection;
+              const tf = Array.isArray(m.transform) ? m.transform : [];
+              const offset = new Date(m.ts).getTime() - t0;
+              return (
+                <button
+                  key={m._id}
+                  type="button"
+                  className={`tl-row tl-row-${dir === 'server' ? 'server' : 'client'}`}
+                  style={{ transform: `translateY(${vi.start}px)`, height: TL_ROW_H }}
+                  onClick={() => onOpenEvent(String(m._id))}
+                  data-event-id={m._id}
+                >
+                  <span className="mono tl-time" title={fmtDateTime(m.ts)}>
+                    {Number.isFinite(offset) ? `+${fmtMs(Math.max(0, offset))}` : fmtTime(m.ts)}
+                  </span>
+                  <WsDirBadge dir={dir} />
+                  <span className="mono tl-msg" title={operationLabel(m)}>{txt(m.request?.wsMessage) ?? operationLabel(m)}</span>
+                  <span className="tl-badges">
+                    {m.decision && <Pill value={m.decision}>{txt(m.decision)}</Pill>}
+                    {tf.length > 0 && (
+                      <span className="tl-badge tl-badge-tf"
+                        title={tf.map((x) => `${txt(x?.path) ?? ''} ${txt(x?.action) ?? ''}`).join('\n')}>
+                        {t('logs.ws.transform', { n: tf.length })}
+                      </span>
+                    )}
+                    {m.error && <span className="tl-badge tl-badge-err" title={txt(m.error.message) ?? ''}>{txt(m.error.code) ?? 'error'}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {nextCursor && <button type="button" className="btn btn-sm" onClick={loadMore}>{t('logs.ws.more')}</button>}
+      {!isOpen && (
+        <div className="tl-end muted">
+          {t('logs.ws.closed')}
+          {ws.closeCode !== null && ws.closeCode !== undefined ? ` · ${t('logs.ws.closeCode')} ${txt(ws.closeCode)}` : ''}
+          {ws.closeReason ? ` · ${txt(ws.closeReason)}` : ''}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OverviewPane({ e, onFilterTrace, onOpenEvent }) {
   const items = [
-    [t('logs.field.id'), <span className="mono">{e._id}</span>],
-    [t('logs.field.kind'), e.kind],
-    [t('logs.field.phase'), e.phase],
-    [t('logs.field.service'), e.serviceId],
-    [t('logs.field.direction'), e.direction],
-    [t('logs.field.peer'), e.peer ? `${e.peer.from} → ${e.peer.to}` : null],
+    [t('logs.field.id'), <span className="mono">{txt(e._id)}</span>],
+    [t('logs.field.kind'), txt(e.kind)],
+    [t('logs.field.phase'), txt(e.phase)],
+    [t('logs.field.service'), txt(e.serviceId)],
+    [t('logs.field.direction'), txt(e.direction)],
+    [t('logs.field.peer'), e.peer ? `${txt(e.peer.from) ?? '—'} → ${txt(e.peer.to) ?? '—'}` : null],
     [t('logs.field.ts'), e.ts ? fmtDateTime(e.ts) : null],
     [t('logs.field.endTs'), e.endTs ? fmtDateTime(e.endTs) : null],
     [t('logs.field.total'), e.timing?.totalMs !== undefined ? fmtMs(e.timing.totalMs) : null],
     [t('logs.field.upstream'), e.timing?.upstreamMs !== undefined ? fmtMs(e.timing.upstreamMs) : null],
     [t('logs.field.simDelay'), e.timing?.simulatedDelayMs !== undefined ? fmtMs(e.timing.simulatedDelayMs) : null],
-    [t('logs.field.span'), e.spanId ? <span className="mono">{e.spanId}</span> : null],
-    [t('logs.field.parentSpan'), e.parentSpanId ? <span className="mono">{e.parentSpanId}</span> : null],
-    [t('logs.field.conformance'), e.conformanceRunId],
-    [t('logs.field.error'), e.error ? `${e.error.code}: ${e.error.message}` : null],
+    [t('logs.field.span'), e.spanId ? <span className="mono">{txt(e.spanId)}</span> : null],
+    [t('logs.field.parentSpan'), e.parentSpanId ? <span className="mono">{txt(e.parentSpanId)}</span> : null],
+    [t('logs.field.conformance'), txt(e.conformanceRunId)],
+    [t('logs.field.error'), e.error ? `${txt(e.error.code) ?? ''}: ${txt(e.error.message) ?? ''}` : null],
   ];
+  if (e.kind === 'jsonrpc' || e.kind === 'jsonrpc-batch') {
+    if (e.request?.rpcId !== undefined) items.push([t('logs.rpc.id'), <span className="mono">{txt(e.request.rpcId) ?? 'null'}</span>]);
+    if (e.response?.rpcError) items.push([t('logs.rpc.error'), <span className="rpc-err">{rpcErrorText(e.response.rpcError)}</span>]);
+    if (e.batchId) items.push([t('logs.filter.batchId'), <RelatedButton id={e.batchId} label={t('logs.rel.batch')} onOpen={onOpenEvent} />]);
+  }
+  if (e.kind === 'ws-message') {
+    items.push([t('logs.ws.message'), <span><WsDirBadge dir={e.request?.wsDirection} /> <span className="mono">{txt(e.request?.wsMessage) ?? '—'}</span></span>]);
+    if (e.connectionId) items.push([t('logs.filter.connectionId'), <RelatedButton id={e.connectionId} label={t('logs.rel.connection')} onOpen={onOpenEvent} />]);
+  }
+  if (e.kind === 'ws-connection') {
+    const ws = e.ws || {};
+    items.push(
+      [t('logs.ws.state'), <span className={`tl-state ${e.phase === 'open' ? 'tl-state-open' : 'tl-state-closed'}`}>{e.phase === 'open' ? t('logs.ws.open') : t('logs.ws.closed')}</span>],
+      [t('logs.ws.subprotocol'), txt(ws.subprotocol)],
+      [t('logs.ws.closeCode'), txt(ws.closeCode)],
+      [t('logs.ws.closeReason'), ws.closeReason ? txt(ws.closeReason) : null],
+      [t('logs.ws.messagesIn'), txt(ws.messagesIn)],
+      [t('logs.ws.messagesOut'), txt(ws.messagesOut)],
+    );
+  }
   if (e.tcp) {
     items.push(
       [t('logs.tcp.bytesIn'), fmtSize(e.tcp.bytesIn)],
       [t('logs.tcp.bytesOut'), fmtSize(e.tcp.bytesOut)],
       [t('logs.tcp.duration'), fmtMs(e.tcp.durationMs)],
-      [t('logs.tcp.close'), e.tcp.closeReason],
+      [t('logs.tcp.close'), txt(e.tcp.closeReason)],
     );
   }
   return (
@@ -889,7 +1330,7 @@ function OverviewPane({ e, onFilterTrace }) {
       {e.traceId && (
         <div style={{ marginTop: 10 }}>
           <span className="muted">{t('logs.field.trace')}: </span>
-          <span className="mono">{e.traceId}</span>{' '}
+          <span className="mono">{txt(e.traceId)}</span>{' '}
           <button type="button" className="btn btn-sm" onClick={() => onFilterTrace(e.traceId)}>
             {t('logs.trace.filter')}
           </button>
@@ -899,7 +1340,14 @@ function OverviewPane({ e, onFilterTrace }) {
   );
 }
 
-function EventDrawer({ runId, eventId, onClose, onFilterTrace }) {
+/** Tab to show when an event is (re)loaded: the batch tree / timeline for containers. */
+function initialTab(e, prev) {
+  if (e?.kind === 'jsonrpc-batch') return 'batch';
+  if (e?.kind === 'ws-connection') return 'timeline';
+  return prev === 'batch' || prev === 'timeline' ? 'overview' : prev;
+}
+
+function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFilter }) {
   useLang();
   const [event, setEvent] = useState(null);
   const [error, setError] = useState(null);
@@ -911,22 +1359,34 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace }) {
     setEvent(null);
     setError(null);
     apiGet(`/runs/${encodeURIComponent(runId)}/events/${encodeURIComponent(eventId)}`, undefined, { signal: ac.signal })
-      .then(setEvent)
-      .catch((err) => err.name !== 'AbortError' && setError(err));
+      .then((e) => {
+        if (ac.signal.aborted) return;
+        setEvent(e);
+        setTab((prev) => initialTab(e, prev));
+      })
+      .catch((err) => err.name !== 'AbortError' && !ac.signal.aborted && setError(err));
     return () => ac.abort();
   }, [runId, eventId]);
 
-  const tabs = useMemo(() => [
-    { id: 'overview', label: t('logs.tab.overview') },
-    { id: 'request', label: t('logs.tab.request') },
-    { id: 'response', label: t('logs.tab.response') },
-    { id: 'decision', label: t('logs.tab.decision') },
-    { id: 'validation', label: `${t('logs.tab.validation')}${event?.validation?.length ? ` (${event.validation.length})` : ''}` },
-    { id: 'raw', label: t('logs.tab.raw') },
+  const tabs = useMemo(() => {
+    const isMsg = event?.kind === 'ws-message';
+    const list = [{ id: 'overview', label: t('logs.tab.overview') }];
+    if (event?.kind === 'jsonrpc-batch') list.push({ id: 'batch', label: t('logs.tab.batch') });
+    if (event?.kind === 'ws-connection') list.push({ id: 'timeline', label: t('logs.tab.timeline') });
+    list.push(
+      { id: 'request', label: isMsg ? t('logs.tab.frameIn') : t('logs.tab.request') },
+      { id: 'response', label: isMsg ? t('logs.tab.frameOut') : t('logs.tab.response') },
+      { id: 'decision', label: `${t('logs.tab.decision')}${event?.transform?.length ? ` (${t('logs.dec.transform')} ${event.transform.length})` : ''}` },
+      { id: 'validation', label: `${t('logs.tab.validation')}${event?.validation?.length ? ` (${event.validation.length})` : ''}` },
+      { id: 'raw', label: t('logs.tab.raw') },
+    );
+    return list;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [event, getLanguage()]);
+  }, [event, getLanguage()]);
+  const activeTab = tabs.some((x) => x.id === tab) ? tab : 'overview';
 
   const canCurl = event && (event.kind === 'http' || event.kind === 'jsonrpc') && event.request?.method;
+  const open = (id) => onOpenEvent?.(id);
 
   return (
     <Drawer open={!!eventId} title={t('logs.drawer.title')} onClose={onClose}>
@@ -936,18 +1396,24 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace }) {
         {event && (
           <>
             <div className="actions">
-              {event.decision && <Pill value={event.decision}>{event.decision}</Pill>}
-              <span className="mono">{event.operationKey || `${event.request?.method ?? ''} ${event.request?.path ?? ''}`}</span>
+              {event.decision && <Pill value={event.decision}>{txt(event.decision)}</Pill>}
+              <span className="mono logs-drawer-op">{operationLabel(event)}</span>
               <span className="spacer" style={{ flex: 1 }} />
+              {event.kind === 'jsonrpc' && event.batchId && <RelatedButton id={event.batchId} label={t('logs.rel.batch')} onOpen={open} />}
+              {event.kind === 'ws-message' && event.connectionId && (
+                <RelatedButton id={event.connectionId} label={t('logs.rel.connection')} onOpen={open} />
+              )}
               {canCurl && <CopyButton text={() => buildCurl(event)} label={t('logs.curl')} />}
             </div>
-            <Tabs tabs={tabs} active={tab} onChange={setTab} />
-            {tab === 'overview' && <OverviewPane e={event} onFilterTrace={onFilterTrace} />}
-            {tab === 'request' && <MessagePane side="request" e={event} runId={runId} />}
-            {tab === 'response' && <MessagePane side="response" e={event} runId={runId} />}
-            {tab === 'decision' && <DecisionPane e={event} />}
-            {tab === 'validation' && <ValidationPane e={event} />}
-            {tab === 'raw' && (
+            <Tabs tabs={tabs} active={activeTab} onChange={setTab} />
+            {activeTab === 'overview' && <OverviewPane e={event} onFilterTrace={onFilterTrace} onOpenEvent={open} />}
+            {activeTab === 'batch' && <BatchTree runId={runId} event={event} onOpenEvent={open} onFilter={onFilter} />}
+            {activeTab === 'timeline' && <WsTimeline runId={runId} event={event} onOpenEvent={open} onFilter={onFilter} />}
+            {activeTab === 'request' && <MessagePane side="request" e={event} runId={runId} />}
+            {activeTab === 'response' && <MessagePane side="response" e={event} runId={runId} />}
+            {activeTab === 'decision' && <DecisionPane e={event} />}
+            {activeTab === 'validation' && <ValidationPane e={event} />}
+            {activeTab === 'raw' && (
               <div>
                 <CopyButton text={() => JSON.stringify(event, null, 2)} />
                 <pre className="code" style={{ maxHeight: '70vh' }}>{JSON.stringify(event, null, 2)}</pre>
