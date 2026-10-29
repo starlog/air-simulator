@@ -19,15 +19,20 @@ before(async () => {
     req.on('data', (c) => { data += c; });
     req.on('end', () => {
       bodyOf[req.url] = data ? JSON.parse(data) : undefined;
-      if (req.url === '/api/sim/configs/validate') return json(res, 200, { valid: false, errors: [{ path: 'services[0].image', message: 'required' }] });
+      if (req.url === '/api/sim/configs/validate') return json(res, 200, { ok: false, config: null, errors: [{ path: 'services[0].image', message: 'required' }] });
       if (req.url === '/api/sim/plans/preview') {
         return json(res, 200, { services: [{ id: 's1', operations: [{ key: 'GET /products/{productId}', classification: 'changed', decision: 'simulate', decidedBy: 'classification' }] }], warnings: ['careful'] });
       }
       if (req.url === '/api/sim/runs' && req.method === 'POST') return json(res, 201, { id: 'r1', status: 'preparing' });
-      if (req.url.startsWith('/api/sim/runs/r1/export')) { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end('{"a":1}\n'); }
-      if (req.url === '/api/sim/runs/r1/services/s1/conformance' && req.method === 'POST') return json(res, 202, { reportId: 'c1' });
-      if (req.url === '/api/sim/runs/r1/services/s1/conformance/c1') {
-        return json(res, 200, { status: 'finished', finished: true, summary: { total: 2, passed: 1, failed: 1 }, failures: [{ operation: 'GET /x', message: 'bad status' }] });
+      // Routes and payloads mirror packages/protocol-server/server/routes/{events,conformance}.js.
+      if (req.url.startsWith('/api/sim/runs/r1/events/export?')) { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end('{"a":1}\n'); }
+      if (req.url === '/api/sim/runs/r1/conformance' && req.method === 'POST') return json(res, 202, { reportId: 'c1' });
+      if (req.url === '/api/sim/runs/r1/conformance/c1') {
+        return json(res, 200, {
+          _id: 'c1', runId: 'r1', serviceId: 's1', finishedAt: new Date().toISOString(),
+          summary: { passed: 1, failed: 1, inconclusive: 0, skipped: 0 },
+          results: [{ operation: 'GET /y', status: 'passed' }, { operation: 'GET /x', status: 'failed', reason: 'status-mismatch' }],
+        });
       }
       json(res, 404, { error: { code: 'not-found', message: 'nf' } });
     });
@@ -81,6 +86,7 @@ test('export downloads to a file', async () => {
 test('conform exits 1 when a case failed', async () => {
   const r = await run(['conform', 'r1', '--service', 's1']);
   assert.equal(r.code, 1);
-  assert.match(r.out, /실패 1/);
-  assert.match(r.out, /GET \/x: bad status/);
+  assert.match(r.out, /전체 2 통과 1 실패 1/);
+  assert.match(r.out, /GET \/x: status-mismatch/);
+  assert.equal(bodyOf['/api/sim/runs/r1/conformance'].service, 's1');
 });

@@ -13,6 +13,10 @@ function deepMerge(base, over) {
 }
 
 function buildPath(op, fixtures) {
+  // A config fixture's request.path is a concrete path relative to the base path.
+  if (typeof fixtures.path === 'string') {
+    return /\{[^}]+\}/.test(fixtures.path) ? null : `${op.basePath || ''}${fixtures.path}`;
+  }
   const params = (op.target && op.target.parameters) || [];
   const values = fixtures.path || {};
   for (const p of params) {
@@ -49,7 +53,7 @@ function buildRequest(op, job, traceId) {
     }
   }
   for (const [k, v] of Object.entries(fq)) if (!query.has(k)) for (const i of Array.isArray(v) ? v : [v]) query.append(k, String(i));
-  Object.assign(headers, fh, (job.auth && job.auth.headers) || {});
+  Object.assign(headers, fh, (op.auth && op.auth.headers) || (job.auth && job.auth.headers) || {});
   headers['x-air-trace-id'] = traceId;
   let body;
   const rb = target.requestBody;
@@ -72,7 +76,8 @@ function buildRequest(op, job, traceId) {
  * @returns {Promise<object>} Conformance result.
  */
 export async function runConformance(job, deps = {}) {
-  const { simIp, port } = job.destination;
+  const { port } = job.destination;
+  const simIp = job.destination.simIp ?? job.destination.host;
   const timeoutMs = job.timeoutMs || 10000;
   const all = job.operations || [];
   const ops = job.includeUnsafe
@@ -82,13 +87,15 @@ export async function runConformance(job, deps = {}) {
   for (const op of ops) {
     const traceId = uuidv7();
     const operation = op.key;
+    // protocolId lets the server match results back to the job's operations.
+    const push = (r) => results.push({ operation, ...(op.protocolId != null && { protocolId: op.protocolId }), ...r, traceId });
     if (op.safe === false && !job.includeUnsafe) {
-      results.push({ operation, status: 'skipped', reason: 'unsafe-skipped', traceId });
+      push({ status: 'skipped', reason: 'unsafe-skipped' });
       continue;
     }
     const req = buildRequest(op, job, traceId);
     if (!req) {
-      results.push({ operation, status: 'skipped', reason: 'no-fixture', traceId });
+      push({ status: 'skipped', reason: 'no-fixture' });
       continue;
     }
     const validator = (deps.validator && deps.validator.validateResponse ? deps.validator : null) || createValidator(op.models || []);
@@ -98,28 +105,28 @@ export async function runConformance(job, deps = {}) {
         headers: req.headers,
         body: req.body,
         redirect: 'manual',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(op.timeoutMs || timeoutMs),
       });
       const buf = Buffer.from(await res.arrayBuffer());
       const status = res.status;
       if (status === 401 || status === 403) {
-        results.push({ operation, status: 'failed', reason: 'auth', traceId });
+        push({ status: 'failed', reason: 'auth' });
         continue;
       }
       const defined = ((op.target && op.target.responses) || []).some((r) => String(r.status) === String(status));
       if (!defined) {
-        results.push({ operation, status: 'failed', reason: 'status-mismatch', traceId });
+        push({ status: 'failed', reason: 'status-mismatch' });
         continue;
       }
       const violations = validator
         .validateResponse({ key: op.key, target: op.target }, status, res.headers.get('content-type'), buf, {})
         .filter((v) => !v.skipped);
-      if (violations.length) results.push({ operation, status: 'failed', reason: 'schema-violation', violations, traceId });
-      else if (status >= 200 && status < 300) results.push({ operation, status: 'passed', traceId });
-      else results.push({ operation, status: 'inconclusive', reason: 'non-2xx-defined', traceId });
+      if (violations.length) push({ status: 'failed', reason: 'schema-violation', violations });
+      else if (status >= 200 && status < 300) push({ status: 'passed' });
+      else push({ status: 'inconclusive', reason: 'non-2xx-defined' });
     } catch (err) {
       const timedOut = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      results.push({ operation, status: 'failed', reason: timedOut ? 'timeout' : 'error', traceId });
+      push({ status: 'failed', reason: timedOut ? 'timeout' : 'error' });
     }
   }
   return { results };

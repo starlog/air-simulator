@@ -3,6 +3,7 @@ name: store-v2-rest
 protocols:
   - ref: Online Store API
     version: 2.0.0
+compatFile: ./compat.yaml
 conformance:
   fixtures:
     - operation: "POST /orders/*"
@@ -20,7 +21,6 @@ conformance:
 services:
   - id: store-api
     image: ${STORE_API_IMAGE:-aircode/store-api:3.4.1}
-    compatFile: ./compat.yaml
     serves:
       - protocol: Online Store API
         port: 8080

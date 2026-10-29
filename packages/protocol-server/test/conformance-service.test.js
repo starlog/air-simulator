@@ -66,14 +66,16 @@ test('job contents: bypass only, fixtures merged, auth, safe flag, destination',
   assert.equal(msg.reportId, reportId);
   const ops = msg.job.operations;
   assert.deepEqual(ops.map((o) => o.key), ['GET /items/{id}', 'POST /items']);
-  assert.deepEqual(msg.job.destination, { host: '10.0.0.5', port: 8080 });
+  assert.deepEqual(msg.job.destination, { simIp: '10.0.0.5', port: 8080 });
   assert.equal(ops[0].basePath, '/v2');
   assert.equal(ops[0].path, '/items/{id}');
   assert.equal(ops[0].safe, true);
   assert.equal(ops[1].safe, false);
-  assert.deepEqual(ops[0].fixture, { path: '/items/1', headers: { a: '1', b: '2' }, query: { q: 'x' } });
+  assert.deepEqual(ops[0].fixtures, { path: '/items/1', headers: { a: '1', b: '2' }, query: { q: 'x' } });
+  assert.deepEqual(ops[1].fixtures, {});
+  assert.equal(ops[0].target.path, '/items/{id}');
   assert.equal(ops[0].auth.headers.authorization, 'Bearer SECRET');
-  assert.equal(ops[0].timeoutMs, 10000);
+  assert.equal(msg.job.timeoutMs, 10000);
   assert.equal(JSON.stringify(reports.get(reportId)).includes('SECRET'), false);
   svc.close();
 });
@@ -115,4 +117,65 @@ test('missing results become failed/timeout', async () => {
   assert.deepEqual(r.summary, { passed: 0, failed: 2, inconclusive: 0, skipped: 0 });
   assert.ok(r.results.every((x) => x.reason === 'timeout'));
   svc.close();
+});
+
+test('contract: server-built job runs on the real driver and results match back', async () => {
+  const { runConformance } = await import('../../proxy/src/driver.js');
+  const http = await import('node:http');
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, a: req.headers.a });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{}');
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const { port } = upstream.address();
+  const reports = new Map();
+  const target = (method, path, params = []) => ({ method, path, parameters: params, responses: [{ status: 200 }] });
+  // Real endpoint specs, ingress on the fake upstream's port, service sim IP 127.0.0.1.
+  const ctxPlan = {
+    revision: 1,
+    ingress: [{ port, mode: 'protocol', protocols: ['p1'] }],
+    protocols: [{
+      protocolId: 'p1', type: 'rest', target: { basePath: '/v2' }, targetModels: [],
+      operations: [
+        { key: 'GET /items/{id}', kind: 'endpoint', decision: 'bypass', match: { method: 'GET' },
+          target: target('GET', '/items/{id}', [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }]) },
+        { key: 'POST /items', kind: 'endpoint', decision: 'bypass', match: { method: 'POST' }, target: target('POST', '/items') },
+      ],
+    }],
+  };
+  const store = {
+    runs: { get: async () => ({ _id: 'r1', status: 'running', config: { conformance: {
+      timeout: 2000,
+      fixtures: [{ operation: 'GET /items/*', request: { path: '/items/42', headers: { a: '1' } } }],
+      auth: { headers: { authorization: 'Bearer SECRET' } },
+    } } }) },
+    plans: { latest: async () => ctxPlan },
+    services: { get: async (r, s) => (s === 'driver' ? { _id: 'driver' } : { docker: { simIp: '127.0.0.1' }, image: {}, metadata: {} }) },
+    reports: {
+      save: async (d) => { reports.set(d._id, structuredClone(d)); return d; },
+      get: async (id) => reports.get(id) ?? null,
+      listByRun: async () => [...reports.values()],
+    },
+  };
+  // The driver's ack result flows back exactly as the ingest layer would deliver it.
+  const ingest = { control: { send: async (runId, to, cmd) => runConformance({ reportId: cmd.reportId, ...cmd.job }) } };
+  const live = createConformance({ store, ingest });
+  try {
+    const { reportId } = await live.startJob('r1', { service: 'api' });
+    let r;
+    for (let i = 0; i < 100 && !(r = await live.getReport('r1', reportId))?.finishedAt; i++) await new Promise((x) => setTimeout(x, 20));
+    assert.ok(r.finishedAt, 'report finished');
+    assert.deepEqual(r.summary, { passed: 1, failed: 0, inconclusive: 0, skipped: 1 });
+    const byOp = Object.fromEntries(r.results.map((x) => [x.operation, x]));
+    assert.equal(byOp['GET /items/{id}'].status, 'passed');
+    assert.equal(byOp['POST /items'].reason, 'unsafe-skipped');
+    assert.ok(byOp['GET /items/{id}'].traceId, 'traceId kept for log links');
+    assert.deepEqual(seen, [{ method: 'GET', url: '/v2/items/42', auth: 'Bearer SECRET', a: '1' }]);
+    assert.equal(JSON.stringify(reports.get(reportId)).includes('SECRET'), false);
+  } finally {
+    live.close();
+    upstream.close();
+  }
 });

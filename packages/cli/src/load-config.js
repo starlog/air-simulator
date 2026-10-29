@@ -68,12 +68,34 @@ async function loadOne(path, vars, seen, files, errors, warnings) {
     if (remote.length) result.extends = remote.length === 1 && !Array.isArray(ext) ? remote[0] : remote;
   }
 
+  // compat rules are top-level (config.compat); compatFile is inlined into that list.
+  const compat = [];
+  if (typeof doc.compatFile === 'string') {
+    const list = await readCompatFile(resolve(dir, doc.compatFile), errors, 'compatFile');
+    if (list) compat.push(...list);
+  }
+  delete result.compatFile;
+
   // Inline local files relative to this file's directory (only for the file's own services).
   for (const svc of doc.services || []) {
     const target = (result.services || []).find((s) => s.id === svc.id);
-    if (target) await inlineService(target, dir, errors);
+    if (target) await inlineService(target, dir, errors, compat);
   }
+  if (compat.length) result.compat = [...(result.compat || []), ...compat];
   return result;
+}
+
+async function readCompatFile(file, errors, where) {
+  const buf = await readLimited(file, MAX_FILE, errors, where);
+  if (!buf) return null;
+  try {
+    const list = YAML.parse(buf.toString('utf8'));
+    if (Array.isArray(list)) return list;
+    errors.push({ path: where, message: 'compat file must be a YAML list' });
+  } catch (e) {
+    errors.push({ path: where, message: `parse error: ${e.message}` });
+  }
+  return null;
 }
 
 async function readLimited(file, limit, errors, where) {
@@ -90,7 +112,7 @@ async function readLimited(file, limit, errors, where) {
   }
 }
 
-async function inlineService(svc, dir, errors) {
+async function inlineService(svc, dir, errors, compat) {
   const where = `services[${svc.id}]`;
   let total = 0;
   if (Array.isArray(svc.files)) {
@@ -108,16 +130,10 @@ async function inlineService(svc, dir, errors) {
     if (total > MAX_SERVICE) errors.push({ path: `${where}.files`, message: `service files exceed ${MAX_SERVICE} bytes` });
   }
   if (typeof svc.compatFile === 'string') {
-    const buf = await readLimited(resolve(dir, svc.compatFile), MAX_FILE, errors, `${where}.compatFile`);
-    if (buf) {
-      try {
-        const list = YAML.parse(buf.toString('utf8'));
-        if (!Array.isArray(list)) errors.push({ path: `${where}.compatFile`, message: 'compat file must be a YAML list' });
-        else { svc.compat = list; delete svc.compatFile; }
-      } catch (e) {
-        errors.push({ path: `${where}.compatFile`, message: `parse error: ${e.message}` });
-      }
-    }
+    // Rules carry serverName, so a service-level compatFile is hoisted into the top-level compat list.
+    const list = await readCompatFile(resolve(dir, svc.compatFile), errors, `${where}.compatFile`);
+    if (list) compat.push(...list);
+    delete svc.compatFile;
   }
   if (typeof svc.envFile === 'string') {
     const buf = await readLimited(resolve(dir, svc.envFile), MAX_FILE, errors, `${where}.envFile`);

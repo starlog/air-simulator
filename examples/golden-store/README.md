@@ -28,7 +28,7 @@ airsim conform examples/golden-store/sim-rest.yaml
 ```
 
 `baseline.yaml` adds a `fleet-gw` service and is only used by overlay tests (`--only` virtualizes it).
-`compat.yaml` maps `store-api` releases to Online Store API versions (referenced by `compatFile`
-on the `store-api` service).
+`compat.yaml` maps `store-api` releases to Online Store API versions (referenced by the top-level
+`compatFile`, which the CLI inlines into `compat`).
 
 The stub exposes `GET /__requests` (recorded requests), `DELETE /__requests` and `GET /health`.

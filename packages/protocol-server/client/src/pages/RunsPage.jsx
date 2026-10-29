@@ -307,18 +307,19 @@ function NewRun() {
 
   const onValidate = () => run('validate', async () => {
     setPlan(null);
-    const res = await postJSON('/configs/validate', { yaml });
-    if (res && res.valid === false) {
+    // The server accepts YAML text in `config` and answers { ok, errors, config }.
+    const res = await postJSON('/configs/validate', { config: yaml });
+    if (res && res.ok === false) {
       setValid(false);
       setError({ message: t('runs.invalid'), errors: res.errors });
     } else setValid(true);
   });
   const onPreview = () => run('preview', async () => {
     setValid(null);
-    setPlan(await postJSON('/plans/preview', { yaml }));
+    setPlan(await postJSON('/plans/preview', { config: yaml }));
   });
   const onStart = () => run('start', async () => {
-    const res = await postJSON('/runs', { yaml });
+    const res = await postJSON('/runs', { config: yaml });
     const id = res?.id ?? res?.runId ?? res?.run?.id;
     if (id) window.location.hash = `#/runs/${encodeURIComponent(id)}`;
   });

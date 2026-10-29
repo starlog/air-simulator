@@ -96,6 +96,22 @@ export function createPlanValidators(plan) {
   };
 }
 
+/**
+ * Which listener groups a plan needs. Egress hops of mode 'protocol' (a consumer calling a
+ * protocol service) and 'http' are both served by startEgress; only 'tcp' goes to the relay.
+ * @param {object} plan
+ * @returns {{ ingress: boolean, egress: boolean, tcp: boolean }}
+ */
+export function listenerKinds(plan) {
+  const ingress = (plan?.ingress || []).map((l) => l.mode);
+  const egress = (plan?.egress || []).map((l) => l.mode);
+  return {
+    ingress: ingress.some((m) => m !== 'tcp'),
+    egress: egress.some((m) => m !== 'tcp'),
+    tcp: ingress.includes('tcp') || egress.includes('tcp'),
+  };
+}
+
 function listenersOf(plan, ips) {
   const out = [];
   for (const l of plan?.ingress || []) {
@@ -238,12 +254,10 @@ async function start(options) {
 
   // ---- listeners ----
   if (cfg.mode === 'proxy') {
-    const plan = state.plan;
-    const ingressModes = new Set((plan.ingress || []).map((l) => l.mode));
-    const egressModes = new Set((plan.egress || []).map((l) => l.mode));
-    if (ingressModes.has('protocol') || ingressModes.has('http')) servers.push(await startIngress(deps));
-    if (egressModes.has('http')) servers.push(await startEgress(deps));
-    if (ingressModes.has('tcp') || egressModes.has('tcp')) servers.push(await startTcpRelay(deps));
+    const need = listenerKinds(state.plan);
+    if (need.ingress) servers.push(await startIngress(deps));
+    if (need.egress) servers.push(await startEgress(deps));
+    if (need.tcp) servers.push(await startTcpRelay(deps));
     try {
       state.prober = createProber({
         ...deps,

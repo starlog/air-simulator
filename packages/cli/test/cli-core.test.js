@@ -43,7 +43,9 @@ test('loadConfigFile resolves relative files, vars and local extends', async () 
     const s = r.config.services[0];
     assert.equal(s.image, 'img:2');
     assert.equal(s.protocol, 'http');
-    assert.equal(s.compat[0].serverName, 's');
+    assert.equal(s.compat, undefined);
+    assert.equal(s.compatFile, undefined);
+    assert.equal(r.config.compat[0].serverName, 's');
     assert.deepEqual(s.env, { FOO: 'bar', BAZ: 'q' });
     assert.equal(s.files[0].content, 'hello');
     assert.equal(s.files[0].from, undefined);
@@ -100,4 +102,17 @@ test('exit code mapping', () => {
   assert.equal(exitCodeFor({ code: 'metadata-mismatch' }), 3);
   assert.equal(exitCodeFor({ code: 'supported-version-unsatisfied' }), 3);
   assert.equal(exitCodeFor({ code: 'start-failed' }), 4);
+});
+
+test('golden example configs load and pass the config schema', async () => {
+  const { parseConfig } = await import('@airsim/shared/config-schema');
+  for (const name of ['sim-rest', 'baseline']) {
+    const file = new URL(`../../../examples/golden-store/${name}.yaml`, import.meta.url).pathname;
+    const r = await loadConfigFile(file, { env: {} });
+    assert.deepEqual(r.errors, [], name);
+    assert.equal(r.config.compatFile, undefined);
+    assert.equal(r.config.compat.length, 2);
+    const parsed = parseConfig(r.config);
+    assert.deepEqual(parsed.errors ?? [], [], `${name}: ${JSON.stringify(parsed.errors)}`);
+  }
 });

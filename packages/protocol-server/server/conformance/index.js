@@ -40,6 +40,17 @@ function operationPath(op) {
   return i < 0 ? key : key.slice(i + 1);
 }
 
+/** A fixture applies on an exact operation key match, or when its operation is a selector/glob matching the op. */
+function fixtureMatches(selector, op, view) {
+  if (selector === op.key) return true;
+  if (typeof selector !== 'string' || !/[*?]|^[a-z]+:/.test(selector)) return false;
+  try {
+    return compileSelector(selector)(view);
+  } catch {
+    return false;
+  }
+}
+
 function operationMethod(op) {
   const m = op.target?.method ?? op.match?.method ?? String(op.key || '').split(' ')[0];
   return String(m).toUpperCase();
@@ -83,20 +94,20 @@ export function createConformance(ctx) {
         if (selectors.length && !selectors.some((f) => f(view))) continue;
         const method = operationMethod(op);
         const fx = fixtures.filter(
-          (f) => f.operation === op.key && (!f.protocol || f.protocol === proto.protocolId),
+          (f) => fixtureMatches(f.operation, op, view) && (!f.protocol || f.protocol === proto.protocolId),
         );
         const authApplies = auth && (!conf.auth.protocol || conf.auth.protocol === proto.protocolId);
+        // Shape consumed by the driver proxy's runConformance (packages/proxy/src/driver.js).
         operations.push({
           key: op.key,
           protocolId: proto.protocolId,
           method,
           path: operationPath(op),
           basePath,
-          operation: structuredClone(op.target),
+          target: structuredClone(op.target),
           models: structuredClone(proto.targetModels || []),
-          fixture: mergeFixtures(fx),
+          fixtures: mergeFixtures(fx) || {},
           ...(authApplies ? { auth: { headers: { ...auth } } } : {}),
-          timeoutMs,
           safe: SAFE_METHODS.has(method),
         });
       }
@@ -111,7 +122,8 @@ export function createConformance(ctx) {
         serviceId,
         planRevision: plan.revision,
         includeUnsafe: opts.includeUnsafe === true || run.config?.run?.allowUnsafe === true,
-        destination: { host: svc.docker?.simIp, port: ingress.port },
+        timeoutMs,
+        destination: { simIp: svc.docker?.simIp, port: ingress.port },
         operations,
       },
       plan,
@@ -128,15 +140,20 @@ export function createConformance(ctx) {
     const report = await ctx.store.reports.get(reportId);
     if (!report) return null;
     const byKey = new Map();
-    for (const r of results || []) byKey.set(`${r.protocolId}|${r.operation}`, r);
+    const byOperation = new Map();
+    for (const r of results || []) {
+      if (r.protocolId != null) byKey.set(`${r.protocolId}|${r.operation}`, r);
+      else if (!byOperation.has(r.operation)) byOperation.set(r.operation, r);
+    }
     const final = entry.operations.map((o) => {
-      const r = byKey.get(`${o.protocolId}|${o.operation}`);
+      const r = byKey.get(`${o.protocolId}|${o.operation}`) ?? byOperation.get(o.operation);
       if (!r) return { ...o, status: 'failed', reason: 'timeout', eventIds: [], violations: [] };
       return {
         operation: r.operation,
         protocolId: r.protocolId ?? o.protocolId,
         status: r.status,
         ...(r.reason !== undefined && { reason: r.reason }),
+        ...(r.traceId !== undefined && { traceId: r.traceId }),
         eventIds: r.eventIds || [],
         violations: r.violations || [],
       };

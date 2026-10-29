@@ -50,11 +50,10 @@ export function loadGolden(name, overrides) {
   const file = resolve(GOLDEN_DIR, `${name}.yaml`);
   const { text } = substituteVars(readFileSync(file, 'utf8'), process.env);
   const config = YAML.parse(text);
-  for (const svc of config.services || []) {
-    if (typeof svc.compatFile === 'string') {
-      svc.compat = YAML.parse(readFileSync(resolve(GOLDEN_DIR, svc.compatFile), 'utf8'));
-      delete svc.compatFile;
-    }
+  // compat rules are top-level (config.compat), matching packages/cli/src/load-config.js.
+  if (typeof config.compatFile === 'string') {
+    config.compat = YAML.parse(readFileSync(resolve(GOLDEN_DIR, config.compatFile), 'utf8'));
+    delete config.compatFile;
   }
   if (typeof overrides === 'function') return overrides(config) || config;
   if (overrides) {

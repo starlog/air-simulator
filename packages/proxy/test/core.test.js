@@ -9,7 +9,7 @@ import { createIngestClient } from '../src/ingest-client.js';
 import { createMetrics } from '../src/metrics.js';
 import { connectControl, createSseParser } from '../src/control.js';
 import { createPlanClient } from '../src/plan-client.js';
-import { liveRef } from '../src/main.js';
+import { liveRef, listenerKinds } from '../src/main.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -466,4 +466,11 @@ describe('plan client', () => {
     assert.equal(ref().n, 2);
     assert.equal(ref.get(), 2);
   });
+});
+
+test('listenerKinds starts egress for protocol and http hops, relay only for tcp', () => {
+  assert.deepEqual(listenerKinds({ ingress: [{ mode: 'protocol' }], egress: [{ mode: 'protocol' }] }), { ingress: true, egress: true, tcp: false });
+  assert.deepEqual(listenerKinds({ ingress: [{ mode: 'http' }], egress: [{ mode: 'http' }] }), { ingress: true, egress: true, tcp: false });
+  assert.deepEqual(listenerKinds({ ingress: [{ mode: 'tcp' }], egress: [{ mode: 'tcp' }] }), { ingress: false, egress: false, tcp: true });
+  assert.deepEqual(listenerKinds({ ingress: [], egress: [] }), { ingress: false, egress: false, tcp: false });
 });

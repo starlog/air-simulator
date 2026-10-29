@@ -10,7 +10,7 @@ export async function run(args, ctx) {
   let query;
   try { query = { ...parseKeyValues(args.options.filter), format }; } catch (e) { ctx.stderr.write(`오류: ${e.message}\n`); return 2; }
   const file = args.options.out ?? args.options.o ?? `air-${id}.${format}`;
-  await ctx.api.download(`/api/sim/runs/${id}/export`, file, query);
+  await ctx.api.download(`/api/sim/runs/${encodeURIComponent(id)}/events/export`, file, query);
   ctx.stdout.write(`저장: ${file}\n`);
   return 0;
 }
