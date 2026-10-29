@@ -1,11 +1,379 @@
-import { t } from '../i18n.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { addMessages, t, useLang } from '../i18n.js';
+import { getJSON, postJSON, del, openStream } from '../api.js';
+import { Pill, EmptyState, ErrorBanner, Toolbar } from '../components/ui.jsx';
+import './runs.css';
 
-/** Placeholder page; implemented by another task. */
-export default function RunsPage() {
+export const messages = {
+  ko: {
+    'runs.col.name': '이름', 'runs.col.status': '상태', 'runs.col.started': '시작', 'runs.col.stopped': '종료',
+    'runs.col.services': '서비스', 'runs.col.targets': '대상 프로토콜 버전', 'runs.col.events': '이벤트',
+    'runs.col.errorRate': '오류율', 'runs.col.cleanup': '정리 결과', 'runs.col.actions': '작업',
+    'runs.open': '열기', 'runs.stop': '중지', 'runs.delete': '삭제', 'runs.confirmDelete': '삭제할까요?',
+    'runs.yes': '예', 'runs.no': '아니오', 'runs.refresh': '새로고침',
+    'runs.new': '새 실행', 'runs.validate': '검증', 'runs.preview': '계획 미리보기', 'runs.start': '시작',
+    'runs.valid': '구성이 유효합니다.', 'runs.invalid': '구성에 오류가 있습니다.',
+    'runs.warnings': '경고', 'runs.noWarnings': '경고 없음', 'runs.plan': '계획',
+    'runs.op.key': '오퍼레이션', 'runs.op.class': '분류', 'runs.op.decision': '결정', 'runs.op.by': '결정 근거',
+    'runs.busy': '처리 중…', 'runs.editorLabel': 'YAML 구성',
+    'runs.hint': '상대 파일 참조(compatFile, files.from, 로컬 extends)는 서버에서 거부됩니다.',
+  },
+  en: {
+    'runs.col.name': 'Name', 'runs.col.status': 'Status', 'runs.col.started': 'Started', 'runs.col.stopped': 'Stopped',
+    'runs.col.services': 'Services', 'runs.col.targets': 'Target protocol versions', 'runs.col.events': 'Events',
+    'runs.col.errorRate': 'Error rate', 'runs.col.cleanup': 'Cleanup', 'runs.col.actions': 'Actions',
+    'runs.open': 'Open', 'runs.stop': 'Stop', 'runs.delete': 'Delete', 'runs.confirmDelete': 'Delete?',
+    'runs.yes': 'Yes', 'runs.no': 'No', 'runs.refresh': 'Refresh',
+    'runs.new': 'New Run', 'runs.validate': 'Validate', 'runs.preview': 'Preview plan', 'runs.start': 'Start',
+    'runs.valid': 'The configuration is valid.', 'runs.invalid': 'The configuration has errors.',
+    'runs.warnings': 'Warnings', 'runs.noWarnings': 'No warnings', 'runs.plan': 'Plan',
+    'runs.op.key': 'Operation', 'runs.op.class': 'Classification', 'runs.op.decision': 'Decision', 'runs.op.by': 'Decided by',
+    'runs.busy': 'Working…', 'runs.editorLabel': 'YAML configuration',
+    'runs.hint': 'Relative file references (compatFile, files.from, local extends) are rejected by the server.',
+  },
+};
+addMessages(messages);
+
+const EXAMPLE_YAML = `# Online Store API 2.0.0 example
+name: online-store
+protocol:
+  name: Online Store API
+  version: 2.0.0
+services:
+  store-api:
+    image: example/store-api:1.4.0
+    protocol:
+      type: rest
+      version: 1.0.0
+    port: 8080
+  store-db:
+    image: mongo:7
+    protocol:
+      type: tcp
+    port: 27017
+  store-web:
+    image: example/store-web:2.0.0
+    protocol:
+      type: http
+    port: 80
+    dependsOn:
+      - store-api
+`;
+
+function fmtTime(v) {
+  if (!v) return '—';
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
+}
+
+function runId(r) { return r.id ?? r.runId ?? r._id; }
+
+function targetsOf(r) {
+  const v = r.targetVersions ?? r.targets ?? r.targetProtocolVersions ?? r.protocolVersion ?? r.targetVersion;
+  if (!v) return '—';
+  if (Array.isArray(v)) return v.join(', ') || '—';
+  if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k}@${x}`).join(', ');
+  return String(v);
+}
+
+function servicesCount(r) {
+  const s = r.services;
+  if (Array.isArray(s)) return s.length;
+  if (s && typeof s === 'object') return Object.keys(s).length;
+  return r.servicesCount ?? r.serviceCount ?? (typeof s === 'number' ? s : '—');
+}
+
+function errorRate(r) {
+  const v = r.errorRate ?? r.stats?.errorRate;
+  if (v === undefined || v === null) return '—';
+  return `${(Number(v) * (Number(v) <= 1 ? 100 : 1)).toFixed(1)}%`;
+}
+
+function cleanupOf(r) {
+  const c = r.cleanup ?? r.cleanupResult;
+  if (!c) return '—';
+  if (typeof c === 'string') return c;
+  return c.status ?? c.result ?? (c.ok === false ? 'failed' : c.ok ? 'ok' : JSON.stringify(c));
+}
+
+function RunRow({ run, style, onStop, onDelete, busy }) {
+  const [confirm, setConfirm] = useState(false);
+  const id = runId(run);
+  const status = String(run.status ?? 'unknown');
+  const canStop = ['running', 'starting', 'degraded', 'pending'].includes(status);
+  const canDelete = status === 'stopped' || status === 'failed';
   return (
-    <section className="page">
-      <h1 className="page-title">{t('runs.title')}</h1>
-      <p className="empty">{t('common.notImplemented')}</p>
+    <div className="runs-row" style={style}>
+      <div className="mono" title={id}>{run.name ?? id}</div>
+      <div><Pill value={status}>{status}</Pill></div>
+      <div>{fmtTime(run.startedAt)}</div>
+      <div>{fmtTime(run.stoppedAt)}</div>
+      <div>{servicesCount(run)}</div>
+      <div className="mono">{targetsOf(run)}</div>
+      <div>{run.eventsCount ?? run.eventCount ?? run.events ?? run.stats?.events ?? '—'}</div>
+      <div>{errorRate(run)}</div>
+      <div>{cleanupOf(run)}</div>
+      <div className="cell-actions">
+        <a className="btn btn-sm" href={`#/runs/${encodeURIComponent(id)}`}>{t('runs.open')}</a>
+        {canStop && (
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onStop(id)}>{t('runs.stop')}</button>
+        )}
+        {canDelete && !confirm && (
+          <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setConfirm(true)}>{t('runs.delete')}</button>
+        )}
+        {canDelete && confirm && (
+          <>
+            <span>{t('runs.confirmDelete')}</span>
+            <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => { setConfirm(false); onDelete(id); }}>{t('runs.yes')}</button>
+            <button type="button" className="btn btn-sm" onClick={() => setConfirm(false)}>{t('runs.no')}</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RunList() {
+  useLang();
+  const [runs, setRuns] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const scrollRef = useRef(null);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await getJSON('/runs');
+      setRuns(Array.isArray(data) ? data : data?.runs ?? data?.items ?? []);
+      setError(null);
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    return openStream('*', {
+      'run.status': (data) => {
+        const id = data?.runId ?? data?.id;
+        const status = data?.status ?? data?.to;
+        if (!id) { load(); return; }
+        setRuns((cur) => {
+          if (!cur || !cur.some((r) => runId(r) === id)) { load(); return cur; }
+          return cur.map((r) => (runId(r) === id ? { ...r, status: status ?? r.status } : r));
+        });
+        if (data?.stoppedAt || status === 'stopped' || status === 'failed') load();
+      },
+    });
+  }, [load]);
+
+  const act = async (fn) => {
+    setBusy(true);
+    try { await fn(); setError(null); } catch (e) { setError(e); }
+    setBusy(false);
+    load();
+  };
+  const onStop = (id) => act(() => postJSON(`/runs/${encodeURIComponent(id)}/stop`, {}));
+  const onDelete = (id) => act(() => del(`/runs/${encodeURIComponent(id)}`));
+
+  const rows = runs ?? [];
+  const virt = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 44,
+    overscan: 8,
+  });
+
+  return (
+    <div>
+      <Toolbar>
+        <h1 className="page-title">{t('runs.title')}</h1>
+        <span className="spacer" />
+        <button type="button" className="btn btn-sm" onClick={load}>{t('runs.refresh')}</button>
+      </Toolbar>
+      <ErrorBanner error={error} onRetry={load} />
+      {runs && rows.length === 0 && <EmptyState />}
+      {rows.length > 0 && (
+        <div className="runs-scroll" ref={scrollRef}>
+          <div className="runs-grid-head" role="row">
+            <div>{t('runs.col.name')}</div><div>{t('runs.col.status')}</div>
+            <div>{t('runs.col.started')}</div><div>{t('runs.col.stopped')}</div>
+            <div>{t('runs.col.services')}</div><div>{t('runs.col.targets')}</div>
+            <div>{t('runs.col.events')}</div><div>{t('runs.col.errorRate')}</div>
+            <div>{t('runs.col.cleanup')}</div><div>{t('runs.col.actions')}</div>
+          </div>
+          <div className="runs-inner" style={{ height: virt.getTotalSize() }}>
+            {virt.getVirtualItems().map((v) => (
+              <RunRow
+                key={runId(rows[v.index]) ?? v.index}
+                run={rows[v.index]}
+                busy={busy}
+                onStop={onStop}
+                onDelete={onDelete}
+                style={{ height: v.size, transform: `translateY(${v.start}px)` }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function normalizePlan(plan) {
+  const root = plan?.plan ?? plan ?? {};
+  let services = root.services ?? [];
+  if (!Array.isArray(services)) {
+    services = Object.entries(services).map(([name, v]) => ({ name, ...(v || {}) }));
+  }
+  const warnings = [...(plan?.warnings ?? []), ...(root !== plan ? root.warnings ?? [] : [])];
+  return { services, warnings };
+}
+
+function opsOf(svc) {
+  const ops = svc.operations ?? svc.ops ?? [];
+  if (Array.isArray(ops)) return ops;
+  return Object.entries(ops).map(([key, v]) => ({ key, ...(v || {}) }));
+}
+
+function PlanView({ plan }) {
+  const { services, warnings } = normalizePlan(plan);
+  const warnText = (w) => (typeof w === 'string' ? w : w.message || JSON.stringify(w));
+  return (
+    <div>
+      <h2>{t('runs.plan')}</h2>
+      {warnings.length > 0 ? (
+        <>
+          <strong>{t('runs.warnings')}</strong>
+          <ul className="warn-list">{warnings.map((w, i) => <li key={i}>{warnText(w)}</li>)}</ul>
+        </>
+      ) : <div className="muted">{t('runs.noWarnings')}</div>}
+      {services.map((svc, i) => {
+        const ops = opsOf(svc);
+        const swarn = svc.warnings ?? [];
+        return (
+          <div className="plan-svc" key={svc.name ?? i}>
+            <h3>{svc.name ?? svc.id}{svc.mode ? ` · ${svc.mode}` : ''}</h3>
+            {swarn.length > 0 && <ul className="warn-list">{swarn.map((w, j) => <li key={j}>{warnText(w)}</li>)}</ul>}
+            {ops.length > 0 && (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>{t('runs.op.key')}</th><th>{t('runs.op.class')}</th>
+                      <th>{t('runs.op.decision')}</th><th>{t('runs.op.by')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ops.map((op, j) => (
+                      <tr key={`${op.key}-${j}`}>
+                        <td className="mono">{op.key ?? op.operation}</td>
+                        <td><Pill value={op.classification ?? 'unknown'}>{op.classification ?? 'unknown'}</Pill></td>
+                        <td><Pill value={op.decision ?? 'unknown'}>{op.decision ?? '—'}</Pill></td>
+                        <td>{op.decidedBy ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function NewRun() {
+  useLang();
+  const [yaml, setYaml] = useState(EXAMPLE_YAML);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  const [valid, setValid] = useState(null);
+  const [plan, setPlan] = useState(null);
+  const gutterRef = useRef(null);
+
+  const lineNumbers = useMemo(() => {
+    const n = yaml.split('\n').length;
+    return Array.from({ length: n }, (_, i) => i + 1).join('\n');
+  }, [yaml]);
+
+  const run = async (kind, fn) => {
+    setBusy(kind);
+    setError(null);
+    try { await fn(); } catch (e) { setError(e); }
+    setBusy(null);
+  };
+
+  const onValidate = () => run('validate', async () => {
+    setPlan(null);
+    const res = await postJSON('/configs/validate', { yaml });
+    if (res && res.valid === false) {
+      setValid(false);
+      setError({ message: t('runs.invalid'), errors: res.errors });
+    } else setValid(true);
+  });
+  const onPreview = () => run('preview', async () => {
+    setValid(null);
+    setPlan(await postJSON('/plans/preview', { yaml }));
+  });
+  const onStart = () => run('start', async () => {
+    const res = await postJSON('/runs', { yaml });
+    const id = res?.id ?? res?.runId ?? res?.run?.id;
+    if (id) window.location.hash = `#/runs/${encodeURIComponent(id)}`;
+  });
+
+  const errs = (error?.errors ?? []).map((e) => (typeof e === 'string' ? { message: e } : e));
+
+  return (
+    <div className="new-run">
+      <h2>{t('runs.new')}</h2>
+      <div className="muted">{t('runs.hint')}</div>
+      <div className="editor" style={{ marginTop: 8 }}>
+        <div className="gutter" ref={gutterRef} aria-hidden="true">{lineNumbers}</div>
+        <textarea
+          aria-label={t('runs.editorLabel')}
+          spellCheck={false}
+          value={yaml}
+          onChange={(e) => { setYaml(e.target.value); setValid(null); }}
+          onScroll={(e) => { if (gutterRef.current) gutterRef.current.scrollTop = e.target.scrollTop; }}
+        />
+      </div>
+      <Toolbar>
+        <button type="button" className="btn" disabled={!!busy} onClick={onValidate}>{t('runs.validate')}</button>
+        <button type="button" className="btn" disabled={!!busy} onClick={onPreview}>{t('runs.preview')}</button>
+        <button type="button" className="btn btn-primary" disabled={!!busy} onClick={onStart}>{t('runs.start')}</button>
+        {busy && <span className="muted">{t('runs.busy')}</span>}
+      </Toolbar>
+      {valid && <div className="ok-note">{t('runs.valid')}</div>}
+      {error && (
+        <div className="error-banner" role="alert">
+          <div className="grow">
+            <div>{error.message || t('common.error')}{error.code ? ` (${error.code})` : ''}</div>
+            {errs.length > 0 && (
+              <ul>
+                {errs.map((e, i) => (
+                  <li key={i}>
+                    {e.path && <span className="err-path">{Array.isArray(e.path) ? e.path.join('.') : e.path}: </span>}
+                    {e.message || JSON.stringify(e)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+      {plan && <PlanView plan={plan} />}
+    </div>
+  );
+}
+
+export default function RunsPage() {
+  useLang();
+  return (
+    <section className="page runs-page">
+      <RunList />
+      <NewRun />
     </section>
   );
 }
