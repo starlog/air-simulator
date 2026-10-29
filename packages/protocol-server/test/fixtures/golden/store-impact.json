@@ -1,0 +1,33 @@
+{
+  "from": "1.1.0",
+  "to": "2.0.0",
+  "changeSensitivity": "impact",
+  "relation": "upgrade",
+  "counts": {
+    "unchanged": 3,
+    "cosmetic": 0,
+    "added": 3,
+    "changed": 11,
+    "removed": 1
+  },
+  "operations": {
+    "GET /categories": "unchanged",
+    "GET /products": "changed",
+    "POST /products": "changed",
+    "GET /products/{productId}": "changed",
+    "PUT /products/{productId}": "changed",
+    "POST /customers": "changed",
+    "GET /customers/{customerId}": "changed",
+    "GET /orders": "changed",
+    "POST /orders": "changed",
+    "GET /orders/{orderId}": "changed",
+    "POST /orders/{orderId}/cancel": "changed",
+    "GET /products/{productId}/reviews": "unchanged",
+    "POST /products/{productId}/reviews": "unchanged",
+    "PATCH /customers/{customerId}": "changed",
+    "POST /products/{productId}/archive": "added",
+    "POST /orders/{orderId}/payments": "added",
+    "GET /orders/{orderId}/payments": "added",
+    "DELETE /products/{productId}": "removed"
+  }
+}

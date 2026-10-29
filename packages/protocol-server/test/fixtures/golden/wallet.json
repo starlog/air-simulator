@@ -1,0 +1,63 @@
+{
+  "1.0.0 -> 2.0.0": {
+    "relation": "upgrade",
+    "counts": {
+      "unchanged": 0,
+      "cosmetic": 0,
+      "added": 9,
+      "changed": 5,
+      "removed": 4
+    },
+    "operations": {
+      "account.open": "changed",
+      "account.get": "changed",
+      "account.list": "changed",
+      "transfer.create": "changed",
+      "transfer.get": "changed",
+      "account.statement": "added",
+      "system.health": "added",
+      "transfer.quote": "added",
+      "transfer.list": "added",
+      "account.setStatus": "added",
+      "transfer.reverse": "added",
+      "hold.create": "added",
+      "hold.capture": "added",
+      "hold.release": "added",
+      "account.freeze": "removed",
+      "ledger.entries": "removed",
+      "system.ping": "removed",
+      "session.heartbeat": "removed"
+    }
+  },
+  "1.1.0 -> 2.0.0": {
+    "relation": "upgrade",
+    "counts": {
+      "unchanged": 0,
+      "cosmetic": 0,
+      "added": 7,
+      "changed": 7,
+      "removed": 5
+    },
+    "operations": {
+      "account.open": "changed",
+      "account.get": "changed",
+      "account.list": "changed",
+      "transfer.create": "changed",
+      "transfer.get": "changed",
+      "account.statement": "added",
+      "system.health": "added",
+      "transfer.quote": "changed",
+      "transfer.list": "changed",
+      "account.setStatus": "added",
+      "transfer.reverse": "added",
+      "hold.create": "added",
+      "hold.capture": "added",
+      "hold.release": "added",
+      "account.freeze": "removed",
+      "ledger.entries": "removed",
+      "system.ping": "removed",
+      "session.heartbeat": "removed",
+      "account.unfreeze": "removed"
+    }
+  }
+}
