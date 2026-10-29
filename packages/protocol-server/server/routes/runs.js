@@ -2,7 +2,11 @@
 import { Router } from 'express';
 import { HttpError } from '../errors.js';
 import { requireValidConfig } from './configs.js';
-import { checkQuota, restrictedFieldErrors } from '../runs/quota.js';
+import { activeRunCount, checkQuota, restrictedFieldErrors } from '../runs/quota.js';
+import { serviceTokenIdOf } from '../auth/service-tokens.js';
+
+/** Default SIM_SERVICE_MAX_RUNS. */
+export const DEFAULT_SERVICE_MAX_RUNS = 4;
 
 /**
  * Returns a copy of a run config without services[].files[].content (path, size and mode kept).
@@ -82,12 +86,33 @@ export function createRunsRouter(ctx) {
     const runId = req.params.runId;
     const run = await ctx.store.runs.get(runId);
     if (!run) throw new HttpError(404, 'run-not-found', `Run ${runId} not found`);
+    // Service-owned runs: maintainers are resolved from the service token cache; make sure it is loaded.
+    if (run.owner?.kind === 'service') await ctx.serviceTokens?.ready?.();
     if (!canControl(req.user, run)) throw new HttpError(403, 'forbidden', `you cannot control run ${runId}`);
     return run;
   };
   /** Secrets masking of a run response (M3 §S11); without a secrets service the run is returned as is. */
   const maskRun = async (req, run) => (run ? ((await ctx.secrets?.maskRun?.(run, req.user)) ?? run) : run);
   const isPlainObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  /**
+   * Per-token concurrent run limit for service tokens (SIM_SERVICE_MAX_RUNS): 429 quota-exceeded { limit, active }.
+   * @param {string} tokenId
+   */
+  const checkServiceQuota = async (tokenId) => {
+    const configured = ctx.config?.serviceMaxRuns;
+    const limit = Number.isInteger(configured) && configured >= 0 ? configured : DEFAULT_SERVICE_MAX_RUNS;
+    const active = await activeRunCount(ctx, tokenId);
+    if (active >= limit) {
+      throw new HttpError(429, 'quota-exceeded', `service token run limit exceeded: ${active} active run(s), limit ${limit}`, { limit, active });
+    }
+  };
+  /** Run owner: the user, or for service-token requests the token ({ kind: 'service', id: tokenId, name }). */
+  const ownerOf = (user) => {
+    if (!user) return null;
+    const tokenId = serviceTokenIdOf(user);
+    if (tokenId) return { kind: 'service', id: tokenId, name: user.name ?? null };
+    return { kind: 'user', id: user.id, email: user.email };
+  };
 
   router.post('/', wrap(async (req, res) => {
     const body = req.body || {};
@@ -124,14 +149,24 @@ export function createRunsRouter(ctx) {
     if (restricted.length) {
       throw new HttpError(400, 'config-invalid', 'Simulation config uses admin-only fields', { errors: restricted });
     }
-    await checkQuota(ctx, user);
+    const serviceTokenId = serviceTokenIdOf(user);
+    if (serviceTokenId) await checkServiceQuota(serviceTokenId);
+    else await checkQuota(ctx, user);
     // Host memory capacity (M3 §S9): throws 429 capacity-exceeded when the run does not fit.
     await ctx.capacity?.check?.(config, user);
     const name = typeof body.name === 'string' && body.name ? body.name : undefined;
-    const owner = user ? { kind: 'user', id: user.id, email: user.email } : null;
+    const owner = ownerOf(user);
     const { runId } = await ctx.controller.createRun(config, { name, owner, ...(baseline ? { baseline } : {}) });
     if (baseline && typeof ctx.store?.runs?.update === 'function') {
       await ctx.store.runs.update(runId, { baseline });
+    }
+    // Store the run's memory reservation (runs.reservationBytes) for later capacity checks.
+    if (typeof ctx.capacity?.reserve === 'function') {
+      try {
+        await ctx.capacity.reserve(runId, config);
+      } catch (err) {
+        ctx.log?.warn?.({ err: err?.message, runId }, 'capacity reservation could not be stored');
+      }
     }
     await audit(req, 'run.create', { kind: 'run', id: runId }, { name: name ?? config?.name ?? null, ...(baseline ? { baseline } : {}) });
     res.status(202).json({ runId, warnings });
@@ -142,7 +177,7 @@ export function createRunsRouter(ctx) {
     const statuses = status ? String(status).split(',').filter(Boolean) : undefined;
     const ownerParam = req.query.owner !== undefined && req.query.owner !== '' ? String(req.query.owner) : (isGoogle() ? 'me' : 'all');
     let owner;
-    if (ownerParam === 'me') owner = req.user?.id;
+    if (ownerParam === 'me') owner = serviceTokenIdOf(req.user) ?? req.user?.id;
     else if (ownerParam !== 'all') owner = ownerParam;
     const { items, nextCursor } = await ctx.controller.listRuns({
       status: statuses && statuses.length === 1 ? statuses[0] : statuses,

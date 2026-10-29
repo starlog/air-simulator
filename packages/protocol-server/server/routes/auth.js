@@ -317,6 +317,22 @@ export function createAuthRouter(ctx) {
     }
   });
 
+  // Forward-auth for reverse proxies (M3 §S9): 204 + x-airsim-user when the session cookie or bearer token is
+  // valid, else 401. Public and read-only (no CSRF check, no cookie renewal).
+  router.get('/verify', async (req, res, next) => {
+    try {
+      const a = auth();
+      const user = typeof a.verifyRequest === 'function' ? await a.verifyRequest(req) : null;
+      res.set('Cache-Control', 'no-store');
+      if (!user) throw new HttpError(401, 'unauthenticated', 'authentication required');
+      // Service tokens have no e-mail: their user id ('svc:<tokenId>') identifies them.
+      res.set('x-airsim-user', String(user.email || user.id));
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post('/logout', async (req, res, next) => {
     try {
       const a = auth();

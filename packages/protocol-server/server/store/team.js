@@ -41,6 +41,7 @@ export function createTeamStore(db) {
     await col.users.createIndex({ email: 1 }, { unique: true });
     await col.tokens.createIndex({ tokenHash: 1 }, { unique: true });
     await col.tokens.createIndex({ userId: 1 });
+    await col.tokens.createIndex({ kind: 1, createdAt: -1 });
     await col.images.createIndex({ 'refs.ref': 1 });
     await col.revs.createIndex({ baselineId: 1, revision: 1 }, { unique: true });
     await col.audit.createIndex({ at: 1 }, { expireAfterSeconds: AUDIT_TTL_SECONDS });
@@ -124,6 +125,42 @@ export function createTeamStore(db) {
     },
     async revoke(id, userId) {
       const r = await col.tokens.updateOne({ _id: id, userId, revokedAt: null }, { $set: { revokedAt: new Date() } });
+      return r.modifiedCount > 0;
+    },
+    /**
+     * Creates a service token (M3 §S9): userId null, kind 'service', maintainers (normalized emails).
+     * @param {{ name: string, maintainers?: string[], createdBy?: object|null }} input
+     * @returns {Promise<{ doc: object, token: string }>} token = raw 'airsim_svc_<43 base64url>' (returned once).
+     */
+    async createService({ name, maintainers, createdBy } = {}) {
+      const token = `airsim_svc_${randomBytes(32).toString('base64url')}`;
+      const doc = {
+        _id: randomUUID(),
+        userId: null,
+        kind: 'service',
+        name,
+        maintainers: [...new Set((maintainers ?? []).map(normEmail).filter(Boolean))],
+        tokenHash: sha256Hex(token),
+        createdAt: new Date(),
+        createdBy: createdBy ?? null,
+        expiresAt: null,
+        lastUsedAt: null,
+        revokedAt: null,
+      };
+      await col.tokens.insertOne(doc);
+      return { doc, token };
+    },
+    /** Lists service tokens (revoked included), newest first. */
+    async listService() {
+      return col.tokens.find({ kind: 'service' }).sort({ createdAt: -1 }).toArray();
+    },
+    /** Returns a service token document by id or null. */
+    async getService(id) {
+      return col.tokens.findOne({ _id: id, kind: 'service' });
+    },
+    /** Revokes a service token; false when it does not exist or is already revoked. */
+    async revokeService(id) {
+      const r = await col.tokens.updateOne({ _id: id, kind: 'service', revokedAt: null }, { $set: { revokedAt: new Date() } });
       return r.modifiedCount > 0;
     },
   };

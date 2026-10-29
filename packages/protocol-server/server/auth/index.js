@@ -3,6 +3,7 @@
 // and the audit helper.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpError } from '../errors.js';
+import { SERVICE_TOKEN_RE, SERVICE_USER_PREFIX } from './service-tokens.js';
 
 export const SESSION_COOKIE = 'airsim_session';
 export const SESSION_TTL_SECONDS = 12 * 3600;
@@ -84,6 +85,10 @@ export function parseCookies(header) {
   return out;
 }
 
+function normEmail(email) {
+  return String(email ?? '').trim().toLowerCase();
+}
+
 function toUser(doc) {
   return { id: doc._id ?? doc.id, email: doc.email, name: doc.name ?? doc.email, role: doc.role === 'admin' ? 'admin' : 'member' };
 }
@@ -96,8 +101,12 @@ function toUser(doc) {
  *   canControlRun: (user: object, run: object) => boolean, signSession: (user: object) => string,
  *   verifySession: (jwt: string) => object|null, sessionCookie: (user: object) => string,
  *   clearSessionCookie: () => string, audit: (req: object, action: string, target: object, detail?: any) => Promise<void>,
- *   isLocal: () => boolean, secret: () => string
+ *   isLocal: () => boolean, secret: () => string,
+ *   verifyRequest: (req: object) => Promise<object|null>
  * }}
+ *   Bearer tokens: personal ('airsim_pat_…', req.user = token owner) or service ('airsim_svc_…' via
+ *   ctx.serviceTokens.authenticate, req.user = { id: 'svc:<tokenId>', kind: 'service', name, role: 'member',
+ *   maintainers }). verifyRequest resolves the identity without CSRF checks or side effects (forward-auth).
  */
 export function createAuth(ctx = {}) {
   const fallbackSecret = randomBytes(32).toString('hex');
@@ -148,10 +157,24 @@ export function createAuth(ctx = {}) {
     return doc ? toUser(doc) : null;
   }
 
+  async function serviceUser(raw) {
+    const auth = ctx.serviceTokens?.authenticate;
+    if (typeof auth !== 'function') return null;
+    const user = await auth(raw);
+    return user && user.kind === 'service' && typeof user.id === 'string' && user.id.startsWith(SERVICE_USER_PREFIX) ? user : null;
+  }
+
   async function authenticate(req, res) {
     const authz = req.get('authorization');
     if (authz) {
       const m = /^Bearer\s+(\S+)\s*$/i.exec(authz);
+      if (m && SERVICE_TOKEN_RE.test(m[1])) {
+        const svc = await serviceUser(m[1]);
+        if (!svc) throw new HttpError(401, 'unauthenticated', 'invalid or revoked service token');
+        req.user = svc;
+        req.authMethod = 'service-token';
+        return;
+      }
       if (!m || !PAT_RE.test(m[1])) throw new HttpError(401, 'unauthenticated', 'invalid authorization header');
       const tok = await ctx.team?.tokens?.findActive?.(m[1]);
       if (!tok) throw new HttpError(401, 'unauthenticated', 'invalid, revoked or expired token');
@@ -195,9 +218,50 @@ export function createAuth(ctx = {}) {
     next(new HttpError(403, 'forbidden', 'admin role required'));
   }
 
+  /**
+   * Admins, the run owner, and for service-owned runs (owner.kind 'service') the token itself and the token's
+   * maintainers (by e-mail) may control a run.
+   */
   function canControlRun(user, run) {
     if (!user) return false;
-    return user.role === 'admin' || (run?.owner?.id !== undefined && run.owner.id === user.id);
+    if (user.role === 'admin') return true;
+    const owner = run?.owner;
+    if (!owner || owner.id === undefined || owner.id === null) return false;
+    if (owner.kind === 'service') {
+      if (user.kind === 'service') return user.id === `${SERVICE_USER_PREFIX}${owner.id}`;
+      const email = normEmail(user.email);
+      if (!email) return false;
+      const maintainers = Array.isArray(owner.maintainers) ? owner.maintainers : (ctx.serviceTokens?.maintainersOf?.(owner.id) ?? []);
+      return maintainers.some((m) => normEmail(m) === email);
+    }
+    return owner.id === user.id;
+  }
+
+  /**
+   * Resolves the identity of a request (session cookie or bearer token) without CSRF checks, cookie renewal or
+   * throwing. Local mode always yields the local admin.
+   * @param {object} req Express request.
+   * @returns {Promise<object|null>} req.user shape or null.
+   */
+  async function verifyRequest(req) {
+    if (isLocal()) return { ...LOCAL_USER };
+    try {
+      const authz = req.get('authorization');
+      if (authz) {
+        const m = /^Bearer\s+(\S+)\s*$/i.exec(authz);
+        if (!m) return null;
+        if (SERVICE_TOKEN_RE.test(m[1])) return await serviceUser(m[1]);
+        if (!PAT_RE.test(m[1])) return null;
+        const tok = await ctx.team?.tokens?.findActive?.(m[1]);
+        return tok?.userId ? await loadUser(tok.userId) : null;
+      }
+      const jwt = parseCookies(req.get('cookie'))[SESSION_COOKIE];
+      const claims = jwt ? verifySession(jwt) : null;
+      return claims ? await loadUser(claims.sub) : null;
+    } catch (err) {
+      ctx.log?.warn?.({ err: err.message }, 'auth verify failed');
+      return null;
+    }
   }
 
   async function audit(req, action, target, detail) {
@@ -216,5 +280,5 @@ export function createAuth(ctx = {}) {
     }
   }
 
-  return { middleware, requireAdmin, canControlRun, signSession, verifySession, sessionCookie, clearSessionCookie, audit, isLocal, secret };
+  return { middleware, requireAdmin, canControlRun, signSession, verifySession, sessionCookie, clearSessionCookie, audit, isLocal, secret, verifyRequest };
 }
