@@ -7,7 +7,7 @@ import { MongoClient } from 'mongodb';
 import { createLogs } from '../server/logs/index.js';
 import { createLogsRouter } from '../server/routes/logs.js';
 import { createDocker } from '../server/runs/docker.js';
-import { errorMiddleware } from '../server/errors.js';
+import { errorMiddleware, HttpError } from '../server/errors.js';
 
 const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018';
 const dbName = `airsim_test_${crypto.randomBytes(5).toString('hex')}`;
@@ -71,7 +71,8 @@ describe('container logs collector', () => {
     await db.collection('services').insertOne({ _id: `${runId}/x`, runId, serviceId: 'x', status: 'running', docker: { targetId: 'RM' } });
     const calls = [];
     const warns = [];
-    const docker = { logs: async (id) => { calls.push(id); throw Object.assign(new Error('no such container'), { statusCode: 404 }); } };
+    // Same error shape as the real adapter (server/runs/docker.js toHttpError).
+    const docker = { logs: async (id) => { calls.push(id); throw new HttpError(502, 'docker-error', 'no such container', { engineStatus: 404 }); } };
     const logs = createLogs({ db, docker, config: {}, log: { warn: (...a) => warns.push(a) } });
     await logs.pollOnce();
     await logs.pollOnce();

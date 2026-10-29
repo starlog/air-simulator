@@ -105,7 +105,9 @@ export function createLogs(ctx) {
         await pollContainer(t);
       } catch (err) {
         // A removed (404) or dying (409) container has no more logs: stop polling it instead of warning every tick.
-        if (err?.statusCode === 404 || err?.statusCode === 409) {
+        // The docker adapter wraps engine errors as HttpError 502 with details.engineStatus.
+        const engineStatus = err?.details?.engineStatus ?? err?.statusCode;
+        if (engineStatus === 404 || engineStatus === 409) {
           const st = state.get(t.id);
           if (st) st.done = true;
           continue;
