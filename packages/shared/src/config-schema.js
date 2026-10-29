@@ -77,7 +77,32 @@ const healthcheck = strictObj({
   retries: z.number().int().min(0).optional(),
 }).refine((h) => !(h.http && h.tcp), { message: 'healthcheck must use either http or tcp, not both' });
 
+const channelMessage = z.string().regex(/^.+ › .+$/, { message: 'must match "<channel> › <message>"' });
+
+const trigger = strictObj({
+  message: channelMessage,
+  protocol: z.string().optional(),
+  onConnect: z.literal(true, { message: 'onConnect must be true' }).optional(),
+  interval: duration.optional(),
+  after: channelMessage.optional(),
+  delay: duration.optional(),
+}).superRefine((t, ctx) => {
+  const forms = ['onConnect', 'interval', 'after'].filter((k) => t[k] !== undefined);
+  if (forms.length !== 1) {
+    ctx.addIssue({ code: 'custom', message: 'exactly one of onConnect, interval or after is required' });
+  }
+  if (t.delay !== undefined && t.after === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['delay'], message: 'delay is only allowed together with after' });
+  }
+});
+
 const simulation = strictObj({
+  changedClientPolicy: z.enum(['forward', 'simulate', 'drop']).optional(),
+  changedPushPolicy: z.enum(['synthesize', 'forward', 'drop']).optional(),
+  strictTransform: z.boolean().optional(),
+  enumMap: z.record(z.string(), z.record(z.string(), z.string())).optional(),
+  wsRejectClose: z.number().int().min(1000).max(4999).nullable().optional(),
+  triggers: z.array(trigger).optional(),
   changeSensitivity: z.enum(['any', 'impact']).optional(),
   addedPolicy: z.enum(['simulate', 'reject']).optional(),
   changedPolicy: z.enum(['simulate', 'bypass']).optional(),
@@ -280,8 +305,14 @@ export const BUILTIN_DEFAULTS = deepFreeze({
     pendingPolicy: 'simulate',
     validateRequests: 'log',
     rejectResponse: { rest: { status: 410 }, jsonrpc: { code: -32601 }, wsHandshake: { status: 404 } },
+    changedClientPolicy: 'forward',
+    changedPushPolicy: 'synthesize',
+    strictTransform: false,
+    enumMap: {},
+    wsRejectClose: null,
     overrides: [],
     stubs: [],
+    triggers: [],
   },
   capture: { maxBodyBytes: 65536, redact: [], redactDefaults: true },
   strictMetadata: false,
@@ -339,6 +370,10 @@ function crossValidate(input, add) {
     if (ids.has(id)) add(`services[${i}].id`, `duplicate service id "${id}" (also services[${ids.get(id)}])`);
     else ids.set(id, i);
   });
+
+  if (isPlain(obj(root.defaults).simulation) && root.defaults.simulation.triggers !== undefined) {
+    add('defaults.simulation.triggers', 'triggers are only allowed on a service, not under defaults');
+  }
 
   const tcpOwners = new Map(); // port -> first service index
   const graph = new Map();
