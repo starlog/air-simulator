@@ -1,14 +1,142 @@
-// Protocol Server entry point. Full wiring (database, controller, listeners) is done by another task.
+// Protocol Server entry point: wires databases, services and the two HTTP listeners.
 import { fileURLToPath } from 'node:url';
+import express from 'express';
+import pino from 'pino';
 import { loadServerConfig } from './config.js';
+import { connectDatabases } from './db.js';
+import { createAdminApp, createIngestApp } from './app.js';
+import { createStore } from './store/index.js';
+import { createCatalog } from './catalog/index.js';
+import { createHub } from './stream/hub.js';
+import { createDocker } from './runs/docker.js';
+import { createIngest } from './ingest/index.js';
+import { createQuery } from './query/index.js';
+import { createRunController } from './runs/controller.js';
+import { createConformance } from './conformance/index.js';
+
+function listen(app, port, host) {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, host);
+    server.once('listening', () => resolve(server));
+    server.once('error', reject);
+  });
+}
+
+function closeServer(server) {
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections?.();
+  });
+}
+
+function urlOf(server, host) {
+  const { port } = server.address();
+  const h = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `http://${h}:${port}`;
+}
+
+/** Calls a factory; on failure (e.g. "not implemented") logs a warning and returns undefined. */
+function safely(log, name, fn) {
+  try {
+    return fn();
+  } catch (err) {
+    log.warn({ err: err.message }, `module ${name} unavailable`);
+    return undefined;
+  }
+}
 
 /**
- * Starts the Protocol Server.
+ * Starts the Protocol Server (used by main and by tests).
+ * @param {object} [overrides] Config overrides merged over loadServerConfig().
+ * @returns {Promise<{ ctx: object, adminUrl: string, ingestUrl: string, close: () => Promise<void>,
+ *   pauseIngest: () => Promise<void>, resumeIngest: () => Promise<void> }>}
+ */
+export async function startServer(overrides = {}) {
+  const cfg = { ...loadServerConfig(), ...overrides };
+  const log = pino({ name: 'air-simulator', level: process.env.LOG_LEVEL || 'info' });
+  const dbs = await connectDatabases(cfg);
+  const ctx = { config: cfg, db: dbs.db, designerDb: dbs.designerDb, log };
+
+  ctx.store = safely(log, 'store', () => createStore(ctx.db));
+  if (ctx.store) {
+    try {
+      await ctx.store.ensureIndexes?.();
+    } catch (err) {
+      log.warn({ err: err.message }, 'store.ensureIndexes failed');
+    }
+  }
+  ctx.catalog = safely(log, 'catalog', () => createCatalog(ctx.designerDb));
+  ctx.hub = safely(log, 'hub', () => createHub());
+  ctx.docker = safely(log, 'docker', () => createDocker({}));
+  ctx.ingest = safely(log, 'ingest', () => createIngest(ctx));
+  ctx.query = safely(log, 'query', () => createQuery(ctx));
+  ctx.controller = safely(log, 'controller', () => createRunController(ctx));
+  ctx.conformance = safely(log, 'conformance', () => createConformance(ctx));
+
+  // Wrap the ingest app so that paths outside /ingest/v1 also answer JSON 404.
+  const ingestExpress = express();
+  ingestExpress.disable('x-powered-by');
+  ingestExpress.use(createIngestApp(ctx));
+  ingestExpress.use((req, res) => {
+    res.status(404).json({ error: `no such endpoint: ${req.method} ${req.originalUrl}`, code: 'not_found' });
+  });
+
+  let adminServer;
+  let ingestServer;
+  try {
+    adminServer = await listen(createAdminApp(ctx), cfg.port, cfg.host);
+    ingestServer = await listen(ingestExpress, cfg.ingestPort, cfg.ingestHost);
+  } catch (err) {
+    if (adminServer) await closeServer(adminServer);
+    await dbs.close();
+    throw err;
+  }
+  let ingestListener = ingestServer;
+  const ingestPortFixed = ingestServer.address().port;
+
+  const adminUrl = urlOf(adminServer, cfg.host);
+  const ingestUrl = urlOf(ingestServer, cfg.ingestHost);
+
+  try {
+    await ctx.controller?.reconcile?.();
+  } catch (err) {
+    log.warn({ err: err.message }, 'controller.reconcile failed');
+  }
+  log.info(`admin API listening on ${adminUrl}`);
+  log.info(`ingest API listening on ${ingestUrl}`);
+
+  async function pauseIngest() {
+    if (!ingestListener) return;
+    const s = ingestListener;
+    ingestListener = null;
+    await closeServer(s);
+  }
+  async function resumeIngest() {
+    if (ingestListener) return;
+    ingestListener = await listen(ingestExpress, ingestPortFixed, cfg.ingestHost);
+  }
+  let closed = false;
+  async function close() {
+    if (closed) return;
+    closed = true;
+    await closeServer(adminServer);
+    if (ingestListener) await closeServer(ingestListener);
+    await dbs.close();
+  }
+  return { ctx, adminUrl, ingestUrl, close, pauseIngest, resumeIngest };
+}
+
+/**
+ * Starts the Protocol Server and installs signal handlers.
  * @returns {Promise<void>}
  */
 export async function main() {
-  const cfg = loadServerConfig();
-  console.log(`[air-simulator] protocol-server not wired yet (admin ${cfg.host}:${cfg.port}, ingest ${cfg.ingestHost}:${cfg.ingestPort})`);
+  const server = await startServer();
+  const shutdown = () => {
+    server.close().then(() => process.exit(0), () => process.exit(1));
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
