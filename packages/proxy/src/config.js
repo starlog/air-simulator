@@ -5,6 +5,9 @@ export const PROXY_VERSION = '0.1.0';
 
 const MODES = new Set(['proxy', 'driver']);
 
+/** Default byte cap of the ingest disk spool (AIRSIM_SPOOL_MAX_BYTES), 200 MiB. */
+export const DEFAULT_SPOOL_MAX_BYTES = 209715200;
+
 function required(env, name) {
   const v = env[name];
   if (v === undefined || v === null || String(v).trim() === '') {
@@ -64,9 +67,12 @@ export function ingestEndpoint(cfg, path) {
  * Proxy configuration loaded from environment variables.
  * Required: AIRSIM_RUN_ID, AIRSIM_SERVICE_ID, AIRSIM_TOKEN, AIRSIM_INGEST_URL, AIRSIM_SUBNETS (JSON { ctl, sim, svc? }).
  * Optional: AIRSIM_MODE ('proxy' | 'driver', default 'proxy'), AIRSIM_TARGET_HOST (default 'target'),
- * AIRSIM_RING_SIZE (ingest ring buffer capacity, default 10000), AIRSIM_HEARTBEAT_MS (default 5000).
+ * AIRSIM_RING_SIZE (ingest ring buffer capacity, default 10000), AIRSIM_HEARTBEAT_MS (default 5000),
+ * AIRSIM_SPOOL_DIR (ingest disk spool directory; unset = spool off), AIRSIM_SPOOL_MAX_BYTES (spool byte cap,
+ * default 209715200).
  * @param {Record<string, string | undefined>} [env=process.env]
- * @returns {object} { runId, serviceId, token, ingestUrl, planUrl, subnets, mode, targetHost, ringSize, heartbeatMs, version }
+ * @returns {object} { runId, serviceId, token, ingestUrl, planUrl, subnets, mode, targetHost, ringSize, heartbeatMs,
+ *   spoolDir, spoolMaxBytes, version }
  */
 export function loadProxyConfig(env = process.env) {
   const e = env || {};
@@ -93,6 +99,8 @@ export function loadProxyConfig(env = process.env) {
     targetHost: (e.AIRSIM_TARGET_HOST && String(e.AIRSIM_TARGET_HOST).trim()) || 'target',
     ringSize: positiveInt(e, 'AIRSIM_RING_SIZE', 10000),
     heartbeatMs: positiveInt(e, 'AIRSIM_HEARTBEAT_MS', 5000),
+    spoolDir: (e.AIRSIM_SPOOL_DIR && String(e.AIRSIM_SPOOL_DIR).trim()) || null,
+    spoolMaxBytes: positiveInt(e, 'AIRSIM_SPOOL_MAX_BYTES', DEFAULT_SPOOL_MAX_BYTES),
     version: PROXY_VERSION,
   };
   cfg.planUrl = ingestEndpoint(cfg, `/plans/${encodeURIComponent(serviceId)}`);
