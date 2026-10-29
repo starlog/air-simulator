@@ -19,8 +19,8 @@ export const USAGE = `사용법: airsim <명령> [옵션]
   status [runId]        Run 상태 조회
   logs [runId]          트래픽 로그 조회 (--follow, --service, --filter k=v)
   prune                 중지된 Run 및 고아 리소스 정리
-  restart <service>     Run의 서비스 재시작
-  conform [runId]       적합성 테스트 실행
+  restart <runId> <svc> Run의 서비스 재시작
+  conform <runId> --service <svc>  적합성 테스트 실행 (--select, --include-unsafe, --all)
   export [runId]        이벤트/리포트 내보내기 (-o <파일>)
   login                 서버 로그인 (--token <pat>, --server <url>)
   image <하위명령>      이미지 관리: image push|ls|rm|adopt|owners
@@ -40,6 +40,7 @@ export const USAGE = `사용법: airsim <명령> [옵션]
   --force               확인 없이 강제 실행
   --token <pat>         개인 API 토큰
   --owners <a,b>        image owners: 소유자 이메일 목록
+  --q <text>            image ls: 검색어
   --server <url>        Protocol Server URL (기본 http://localhost:4300)
   --json                JSON 출력
   -h, --help            도움말

@@ -127,12 +127,13 @@ macOS 에서는 `INGEST_HOST=0.0.0.0` 이 필요한 경우 pf 로 4310 을 외�
    ```bash
    airsim image push aircode/store-api:1.2.3
    ```
-5. 베이스라인 등록 (완전히 인라인된 설정만 허용되며 `${VAR}` 는 사용 가능):
+5. 베이스라인 등록 (`compatFile`·`files.from` 같은 로컬 참조는 CLI가 인라인하고, `${VAR}` 는 그대로 남깁니다):
    ```bash
-   airsim baseline push store-stack --config airsim.yaml --note "초기 등록"
+   airsim baseline push store-stack airsim.yaml --note "초기 등록"
    ```
-6. Run 시작:
+6. Run 시작 (변수는 `--set`, 이미지 교체는 `--image`, 저장 시점 이미지로 고정하려면 `--pin`):
    ```bash
-   airsim up --baseline store-stack --ttl 4h
+   airsim up --baseline store-stack --set STORE_TAG=3.6.0 --image store-api=aircode/store-api:3.6.0-dev.2 --detach
    ```
+   Run 수명은 설정의 `run.ttl`(기본 8h, 최대 24h)과 `run.idleTimeout`(기본 2h)으로 정합니다.
    Run 은 TTL 만료 또는 유휴 타임아웃 시 자동 정지되며, `airsim extend <runId> --ttl 2h` 로 연장할 수 있습니다. 사용자당 동시 Run 수 제한(`SIM_USER_MAX_RUNS`, 기본 2)을 넘으면 종료 코드 7 로 거절됩니다.

@@ -26,6 +26,7 @@ const OPTIONS = {
   force: { type: 'boolean' },
   token: { type: 'string' },
   owners: { type: 'string' },
+  q: { type: 'string' },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };

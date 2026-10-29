@@ -48,7 +48,8 @@ before(async () => {
       if (req.method === 'HEAD' && u.pathname.startsWith('/api/sim/images/by-id/')) return send(state.exists ? 200 : 404);
       if (req.method === 'PUT' && u.pathname === '/api/sim/images/upload') {
         return send(201, { imageId: ID, tags: u.searchParams.get('tags').split(','), platform: state.platform, sizeBytes: 1000,
-          metadata: { serverName: 'store', releaseVersion: '1.2.3', protocols: ['rest@1.0'], pendingFeatures: ['f1'] } });
+          // Shape produced by readImageMetadata (packages/protocol-server/server/metadata/index.js).
+          metadata: { serverName: 'store', releaseVersion: '1.2.3', protocols: [{ name: 'Online Store API', version: '1.1.0', featuresVersion: '2.0.0', extraFeatures: ['POST /orders/*/payments'] }] } });
       }
       if (req.method === 'POST' && u.pathname === '/api/sim/images/tag') return send(200, { ...JSON.parse(body), previousId: null });
       if (req.method === 'GET' && u.pathname === '/api/sim/images') {
@@ -113,8 +114,9 @@ test('push uploads gzip with tags and prints metadata', async () => {
   assert.equal(new URL('http://x' + put.path + put.query).searchParams.get('tags'), 'aircode/store:1.0.0,aircode/store:latest');
   assert.equal(gunzipSync(put.body).toString(), 'fake-tar-content-'.repeat(50));
   assert.match(r.out, /serverName: store/);
+  assert.match(r.out, /protocol: Online Store API@1\.1\.0 \(featuresVersion 2\.0\.0\)/);
+  assert.match(r.out, /extraFeatures: POST \/orders\/\*\/payments/);
   assert.match(r.out, /releaseVersion: 1\.2\.3/);
-  assert.match(r.out, /pendingFeatures: f1/);
 });
 
 test('ls prints refs, short id, size, uploader', async () => {

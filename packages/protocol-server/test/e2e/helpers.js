@@ -90,6 +90,9 @@ export async function startStack(serverOverrides = {}) {
     designerMongoUri: uri,
     designerDbName,
     ingestUrlForProxies: `http://host.docker.internal:${ingestPort}`,
+    // Expose ports are reserved per server process: give each stack its own slice of the range so
+    // concurrent stacks (or a local dev server on 20000+) never hand out the same host port.
+    exposePortRange: (() => { const lo = 21000 + randomInt(0, 80) * 100; return [lo, lo + 99]; })(),
     ...serverOverrides,
   });
   const base = server.adminUrl;
@@ -143,10 +146,20 @@ export async function startStack(serverOverrides = {}) {
   }
 
   async function stop() {
-    for (const id of runIds) {
-      try { await api(`/api/sim/runs/${id}/stop`, { method: 'POST', body: {} }); } catch { /* ignore */ }
+    // Clean up only this stack's runs. Every stack has its own database, so a global prune() would
+    // treat other stacks' runs (or a real local server's runs on the same Docker) as orphans.
+    const { controller } = server.ctx;
+    const ids = new Set(runIds);
+    try {
+      const { items } = await server.ctx.store.runs.list({ limit: 1000 });
+      for (const r of items || []) ids.add(r._id ?? r.runId);
+    } catch { /* fall back to the runs created through api() */ }
+    for (const id of ids) {
+      try { await controller.stopRun(id, { wait: true }); } catch { /* already stopped or gone */ }
     }
-    try { await server.ctx.controller?.prune?.(); } catch { /* ignore */ }
+    for (const id of ids) {
+      try { await controller.prune(id); } catch { /* nothing left */ }
+    }
     await server.resumeIngest().catch(() => {});
     await server.close();
     try { await mongo.db(dbName).dropDatabase(); } catch { /* ignore */ }

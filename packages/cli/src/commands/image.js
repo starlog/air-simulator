@@ -22,13 +22,15 @@ function printMetadata(ctx, md) {
   }
   out.write(`  serverName: ${md.serverName ?? '-'}\n`);
   out.write(`  releaseVersion: ${md.releaseVersion ?? '-'}\n`);
-  const protocols = Array.isArray(md.protocols)
-    ? md.protocols.map((p) => (typeof p === 'string' ? p : `${p.name ?? p.id ?? ''}${p.version ? '@' + p.version : ''}`)).join(', ')
-    : '-';
-  out.write(`  protocols: ${protocols || '-'}\n`);
-  const list = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(', ') : '');
-  if (md.extra?.length) out.write(`  extra: ${list(md.extra)}\n`);
-  if (md.pendingFeatures?.length) out.write(`  pendingFeatures: ${list(md.pendingFeatures)}\n`);
+  // Server metadata (readImageMetadata): protocols: [{ name, version, featuresVersion?, extraFeatures?, pendingFeatures? }].
+  const protocols = Array.isArray(md.protocols) ? md.protocols : [];
+  if (!protocols.length) out.write('  protocols: -\n');
+  for (const p of protocols) {
+    if (typeof p === 'string') { out.write(`  protocol: ${p}\n`); continue; }
+    out.write(`  protocol: ${p.name ?? p.id ?? '?'}${p.version ? '@' + p.version : ''}${p.featuresVersion ? ` (featuresVersion ${p.featuresVersion})` : ''}\n`);
+    if (p.extraFeatures?.length) out.write(`    extraFeatures: ${p.extraFeatures.join(', ')}\n`);
+    if (p.pendingFeatures?.length) out.write(`    pendingFeatures: ${p.pendingFeatures.join(', ')}\n`);
+  }
 }
 
 async function push(args, ctx) {

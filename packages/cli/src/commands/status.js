@@ -1,9 +1,10 @@
 // airsim status command.
 
-const exposeOf = (s) => {
-  const ex = s.expose ?? s.exposeUrls;
-  return (Array.isArray(ex) ? ex : ex ? [ex] : []).map((u) => (typeof u === 'string' ? u : u.url)).join(', ');
-};
+/** Expose URLs of one service: GET /api/sim/runs/:id returns them at run level as [{ serviceId, port, hostPort, url }]. */
+const exposeOf = (run, serviceId) => (run.expose || [])
+  .filter((e) => e.serviceId === serviceId)
+  .map((e) => e.url ?? `${e.hostPort}`)
+  .join(', ');
 
 /** Runs "status [runId]". */
 export async function run(args, ctx) {
@@ -19,14 +20,16 @@ export async function run(args, ctx) {
   }
   const r = await ctx.api.get(`/api/sim/runs/${id}`);
   if (args.options.json) { out.write(JSON.stringify(r, null, 2) + '\n'); return 0; }
-  out.write(`Run ${r.id ?? r.runId}  ${r.status}${r.name ? '  ' + r.name : ''}\n`);
+  out.write(`Run ${r.runId ?? r.id}  ${r.status}${r.name ? '  ' + r.name : ''}\n`);
+  if (r.owner?.email) out.write(`소유자: ${r.owner.email}\n`);
+  if (r.expiresAt) out.write(`만료: ${r.expiresAt}\n`);
+  if (r.baseline?.name) out.write(`baseline: ${r.baseline.name}@${r.baseline.revision}\n`);
+  out.write('서비스\t상태\t헬스\t플랜\t노출 URL\n');
   for (const s of r.services || []) {
-    out.write(`  ${s.id}\t${s.status ?? ''}\t${s.health ?? ''}\t${exposeOf(s)}\n`);
-  }
-  const revs = r.planRevisions || r.plans || [];
-  if (revs.length) {
-    out.write('플랜 리비전:\n');
-    for (const p of revs) out.write(`  ${typeof p === 'object' ? `r${p.revision ?? p.rev ?? ''} ${p.serviceId ?? ''} ${p.createdAt ?? ''}`.trim() : p}\n`);
+    const id = s.serviceId ?? s.id;
+    const health = s.proxy?.health?.status ?? s.health ?? '';
+    const rev = s.planRevision != null ? `r${s.planRevision}` : '';
+    out.write(`  ${id}\t${s.status ?? ''}\t${health}\t${rev}\t${exposeOf(r, id)}\n`);
   }
   return 0;
 }
