@@ -1,0 +1,560 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T14:43:50.255Z",
+    "runId": "r-20261029-conf",
+    "oldReport": "cf-old-0001",
+    "newReport": "cf-new-0002",
+    "scenarioOk": "sc-e02a81e4-ce7f-4536-a6c0-f15a904afa3e",
+    "scenarioFail": "sc-60e5bcf4-0aff-4ac8-acfa-207495fc171e"
+  },
+  "responses": {
+    "GET /api/sim/runs/r-20261029-conf/conformance": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "_id": "cf-new-0002",
+            "runId": "r-20261029-conf",
+            "serviceId": "store-api",
+            "kind": "conformance",
+            "actor": "owner@example.com",
+            "options": {
+              "service": "store-api",
+              "select": [],
+              "includeUnsafe": false,
+              "all": false
+            },
+            "target": {
+              "serverName": "store-api",
+              "releaseVersion": "3.6.0",
+              "image": {
+                "ref": "aircode/store-api:3.6.0",
+                "id": "sha256:s"
+              }
+            },
+            "planRevision": 1,
+            "protocols": [
+              "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+            ],
+            "startedAt": "2026-10-29T02:00:00.000Z",
+            "finishedAt": "2026-10-29T02:00:05.000Z",
+            "summary": {
+              "passed": 3,
+              "failed": 1,
+              "inconclusive": 0,
+              "skipped": 1
+            },
+            "results": [
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [],
+                "operation": "GET /categories",
+                "status": "failed",
+                "reason": "status-mismatch"
+              },
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [],
+                "operation": "POST /orders",
+                "status": "passed"
+              },
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [],
+                "operation": "POST /orders/{orderId}/payments",
+                "status": "skipped",
+                "reason": "unsafe-skipped"
+              },
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [],
+                "operation": "GET /orders/{orderId}",
+                "status": "passed"
+              },
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [],
+                "operation": "GET /products",
+                "status": "passed"
+              }
+            ],
+            "createdAt": "2026-10-29T14:43:50.147Z"
+          },
+          {
+            "_id": "cf-old-0001",
+            "runId": "r-20261029-conf",
+            "serviceId": "store-api",
+            "kind": "conformance",
+            "actor": "owner@example.com",
+            "options": {
+              "service": "store-api",
+              "select": [],
+              "includeUnsafe": false,
+              "all": false
+            },
+            "target": {
+              "serverName": "store-api",
+              "releaseVersion": "3.6.0",
+              "image": {
+                "ref": "aircode/store-api:3.6.0",
+                "id": "sha256:s"
+              }
+            },
+            "planRevision": 1,
+            "protocols": [
+              "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+            ],
+            "startedAt": "2026-10-29T01:00:00.000Z",
+            "finishedAt": "2026-10-29T01:00:05.000Z",
+            "summary": {
+              "passed": 1,
+              "failed": 1,
+              "inconclusive": 1,
+              "skipped": 1
+            },
+            "results": [
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [],
+                "operation": "GET /categories",
+                "status": "passed"
+              },
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [
+                  {
+                    "path": "$.id",
+                    "message": "required",
+                    "traceId": "a1b2c3d4-0000-4000-8000-000000000001"
+                  }
+                ],
+                "operation": "POST /orders",
+                "status": "failed",
+                "reason": "schema-violation"
+              },
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [],
+                "operation": "POST /orders/{orderId}/payments",
+                "status": "skipped",
+                "reason": "unsafe-skipped"
+              },
+              {
+                "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+                "eventIds": [],
+                "violations": [],
+                "operation": "GET /orders/{orderId}",
+                "status": "inconclusive",
+                "reason": "no-fixture"
+              }
+            ],
+            "createdAt": "2026-10-29T14:43:50.145Z"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/runs/r-20261029-conf/conformance/cf-old-0001": {
+      "status": 200,
+      "body": {
+        "_id": "cf-old-0001",
+        "runId": "r-20261029-conf",
+        "serviceId": "store-api",
+        "kind": "conformance",
+        "actor": "owner@example.com",
+        "options": {
+          "service": "store-api",
+          "select": [],
+          "includeUnsafe": false,
+          "all": false
+        },
+        "target": {
+          "serverName": "store-api",
+          "releaseVersion": "3.6.0",
+          "image": {
+            "ref": "aircode/store-api:3.6.0",
+            "id": "sha256:s"
+          }
+        },
+        "planRevision": 1,
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "startedAt": "2026-10-29T01:00:00.000Z",
+        "finishedAt": "2026-10-29T01:00:05.000Z",
+        "summary": {
+          "passed": 1,
+          "failed": 1,
+          "inconclusive": 1,
+          "skipped": 1
+        },
+        "results": [
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [],
+            "operation": "GET /categories",
+            "status": "passed"
+          },
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [
+              {
+                "path": "$.id",
+                "message": "required",
+                "traceId": "a1b2c3d4-0000-4000-8000-000000000001"
+              }
+            ],
+            "operation": "POST /orders",
+            "status": "failed",
+            "reason": "schema-violation"
+          },
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [],
+            "operation": "POST /orders/{orderId}/payments",
+            "status": "skipped",
+            "reason": "unsafe-skipped"
+          },
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [],
+            "operation": "GET /orders/{orderId}",
+            "status": "inconclusive",
+            "reason": "no-fixture"
+          }
+        ],
+        "createdAt": "2026-10-29T14:43:50.145Z"
+      }
+    },
+    "GET /api/sim/runs/r-20261029-conf/conformance/cf-new-0002": {
+      "status": 200,
+      "body": {
+        "_id": "cf-new-0002",
+        "runId": "r-20261029-conf",
+        "serviceId": "store-api",
+        "kind": "conformance",
+        "actor": "owner@example.com",
+        "options": {
+          "service": "store-api",
+          "select": [],
+          "includeUnsafe": false,
+          "all": false
+        },
+        "target": {
+          "serverName": "store-api",
+          "releaseVersion": "3.6.0",
+          "image": {
+            "ref": "aircode/store-api:3.6.0",
+            "id": "sha256:s"
+          }
+        },
+        "planRevision": 1,
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "startedAt": "2026-10-29T02:00:00.000Z",
+        "finishedAt": "2026-10-29T02:00:05.000Z",
+        "summary": {
+          "passed": 3,
+          "failed": 1,
+          "inconclusive": 0,
+          "skipped": 1
+        },
+        "results": [
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [],
+            "operation": "GET /categories",
+            "status": "failed",
+            "reason": "status-mismatch"
+          },
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [],
+            "operation": "POST /orders",
+            "status": "passed"
+          },
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [],
+            "operation": "POST /orders/{orderId}/payments",
+            "status": "skipped",
+            "reason": "unsafe-skipped"
+          },
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [],
+            "operation": "GET /orders/{orderId}",
+            "status": "passed"
+          },
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "eventIds": [],
+            "violations": [],
+            "operation": "GET /products",
+            "status": "passed"
+          }
+        ],
+        "createdAt": "2026-10-29T14:43:50.147Z"
+      }
+    },
+    "GET /api/sim/runs/r-20261029-conf/conformance/sc-e02a81e4-ce7f-4536-a6c0-f15a904afa3e": {
+      "status": 404,
+      "body": {
+        "error": "report not found",
+        "code": "not_found"
+      }
+    },
+    "GET /api/sim/runs/r-20261029-conf/conformance/sc-60e5bcf4-0aff-4ac8-acfa-207495fc171e": {
+      "status": 404,
+      "body": {
+        "error": "report not found",
+        "code": "not_found"
+      }
+    },
+    "GET /api/sim/runs/r-20261029-conf/scenarios/sc-e02a81e4-ce7f-4536-a6c0-f15a904afa3e": {
+      "status": 200,
+      "body": {
+        "_id": "sc-e02a81e4-ce7f-4536-a6c0-f15a904afa3e",
+        "runId": "r-20261029-conf",
+        "kind": "scenario",
+        "scenario": "order-payment",
+        "services": [
+          "store-api"
+        ],
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "actor": "owner@example.com",
+        "definition": {
+          "name": "order-payment",
+          "steps": [
+            {
+              "call": "POST /orders",
+              "service": "store-api",
+              "request": {
+                "headers": {
+                  "Idempotency-Key": "scenario-order-0001"
+                },
+                "body": {
+                  "items": [
+                    {
+                      "productId": "p-1001",
+                      "quantity": 1
+                    }
+                  ]
+                }
+              },
+              "capture": {
+                "orderId": "$.id"
+              },
+              "expect": {
+                "schema": true
+              }
+            },
+            {
+              "call": "POST /orders/{orderId}/payments",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}/payments",
+                "body": {
+                  "method": "card",
+                  "amount": 10
+                }
+              },
+              "expect": {
+                "status": 201
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}"
+              },
+              "expect": {
+                "status": 200,
+                "schema": true
+              }
+            }
+          ]
+        },
+        "startedAt": "2026-10-29T14:43:50.164Z",
+        "finishedAt": "2026-10-29T14:43:50.204Z",
+        "status": "passed",
+        "summary": {
+          "passed": 3,
+          "failed": 0,
+          "inconclusive": 0,
+          "skipped": 0
+        },
+        "results": [
+          {
+            "step": 0,
+            "operation": "POST /orders",
+            "service": "store-api",
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "status": "passed",
+            "captured": {
+              "orderId": "ord_1_344520"
+            },
+            "httpStatus": 201,
+            "traceId": "01a1881e-0115-7291-8561-98a3b95a074e",
+            "eventIds": [],
+            "violations": []
+          },
+          {
+            "step": 1,
+            "operation": "POST /orders/{orderId}/payments",
+            "service": "store-api",
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "status": "passed",
+            "httpStatus": 201,
+            "traceId": "01a1881e-012e-709b-b911-467689e2ee1e",
+            "eventIds": [],
+            "violations": []
+          },
+          {
+            "step": 2,
+            "operation": "GET /orders/{orderId}",
+            "service": "store-api",
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "status": "passed",
+            "httpStatus": 200,
+            "traceId": "01a1881e-0130-7029-ae36-92688055062f",
+            "eventIds": [],
+            "violations": []
+          }
+        ],
+        "createdAt": "2026-10-29T14:43:50.164Z"
+      }
+    },
+    "GET /api/sim/runs/r-20261029-conf/scenarios/sc-60e5bcf4-0aff-4ac8-acfa-207495fc171e": {
+      "status": 200,
+      "body": {
+        "_id": "sc-60e5bcf4-0aff-4ac8-acfa-207495fc171e",
+        "runId": "r-20261029-conf",
+        "kind": "scenario",
+        "scenario": "expect-fail",
+        "services": [
+          "store-api"
+        ],
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "actor": "owner@example.com",
+        "definition": {
+          "name": "expect-fail",
+          "steps": [
+            {
+              "call": "POST /orders",
+              "service": "store-api",
+              "capture": {
+                "orderId": "$.id"
+              },
+              "expect": {
+                "status": 201,
+                "jsonPath": {
+                  "$.status": "awaiting_payment"
+                }
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api",
+              "expect": {
+                "status": 200,
+                "jsonPath": {
+                  "$.id": "{{orderId}}",
+                  "$.status": "shipped"
+                }
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api"
+            }
+          ]
+        },
+        "startedAt": "2026-10-29T14:43:50.220Z",
+        "finishedAt": "2026-10-29T14:43:50.224Z",
+        "status": "failed",
+        "summary": {
+          "passed": 1,
+          "failed": 1,
+          "inconclusive": 0,
+          "skipped": 1
+        },
+        "results": [
+          {
+            "step": 0,
+            "operation": "POST /orders",
+            "service": "store-api",
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "status": "passed",
+            "captured": {
+              "orderId": "ord_3_d4f30c"
+            },
+            "httpStatus": 201,
+            "traceId": "01a1881e-014d-7309-9ea3-7ac711bc908c",
+            "eventIds": [],
+            "violations": []
+          },
+          {
+            "step": 1,
+            "operation": "GET /orders/{orderId}",
+            "service": "store-api",
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "status": "failed",
+            "reason": "expectation-failed",
+            "httpStatus": 200,
+            "traceId": "01a1881e-014e-7155-86a7-451366c18444",
+            "eventIds": [],
+            "violations": [
+              {
+                "where": "response",
+                "path": "$.status",
+                "message": "$.status is \"awaiting_payment\", expected \"shipped\"",
+                "expected": "shipped",
+                "actual": "awaiting_payment"
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "operation": "GET /orders/{orderId}",
+            "service": "store-api",
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "status": "skipped",
+            "reason": "previous-step-failed",
+            "eventIds": [],
+            "violations": []
+          }
+        ],
+        "createdAt": "2026-10-29T14:43:50.220Z"
+      }
+    },
+    "GET /api/sim/runs/r-20261029-conf/scenarios/cf-new-0002": {
+      "status": 404,
+      "body": {
+        "error": "report not found",
+        "code": "not_found"
+      }
+    }
+  }
+}
