@@ -75,11 +75,50 @@ port_owner_pids() {
   if command -v lsof >/dev/null 2>&1; then lsof -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null; fi
 }
 
+fails=0
+pass() { echo "PASS  $1"; }
+warn() { echo "WARN  $1"; }
+fail() { echo "FAIL  $1"; fails=$((fails+1)); }
+
+# Team-server configuration checks (environment only; no docker/mongo/ports).
+doctor_env_checks() {
+  local mode="${AUTH_MODE:-none}"
+  local host="${HOST:-127.0.0.1}"
+  case "$host" in
+    127.*|localhost|::1|"[::1]") pass "HOST is loopback ($host)" ;;
+    *) fail "HOST must be loopback (127.0.0.1) and sit behind a TLS reverse proxy (found: $host)" ;;
+  esac
+
+  if [ "$mode" = "google" ]; then
+    [ -n "${AUTH_ALLOWED_DOMAINS:-}" ] && pass "AUTH_ALLOWED_DOMAINS set" || fail "AUTH_MODE=google requires AUTH_ALLOWED_DOMAINS"
+    [ -n "${AUTH_CLIENT_ID:-}" ] && pass "AUTH_CLIENT_ID set" || fail "AUTH_MODE=google requires AUTH_CLIENT_ID"
+    [ -n "${AUTH_CLIENT_SECRET:-}" ] && pass "AUTH_CLIENT_SECRET set" || fail "AUTH_MODE=google requires AUTH_CLIENT_SECRET"
+    [ -n "${SIM_SESSION_SECRET:-}" ] && pass "SIM_SESSION_SECRET set" || fail "AUTH_MODE=google requires SIM_SESSION_SECRET (sessions would not survive restarts)"
+  else
+    pass "AUTH_MODE=$mode (local mode; team-server auth checks skipped)"
+  fi
+
+  local pub="${PUBLIC_URL:-http://localhost:4300}"
+  case "$pub" in
+    https://*) pass "PUBLIC_URL is https" ;;
+    http://localhost*|http://127.*|http://\[::1\]*) pass "PUBLIC_URL points to localhost ($pub)" ;;
+    *) warn "PUBLIC_URL should be https unless it points to localhost (found: $pub)" ;;
+  esac
+
+  if [ "${INGEST_HOST:-}" = "0.0.0.0" ] && [ "$(uname -s)" = "Darwin" ]; then
+    warn "INGEST_HOST=0.0.0.0 on macOS exposes the ingest port 4310 to the network; block 4310 from outside (pf) or use the docker host address"
+  fi
+  if [ "${EXPOSE_HOST:-}" = "0.0.0.0" ]; then
+    warn "EXPOSE_HOST=0.0.0.0 publishes run ports on all interfaces; restrict SIM_EXPOSE_PORT_RANGE to the team network/VPN with a firewall (see docs/team-server.md)"
+  fi
+}
+
 cmd_doctor() {
-  local fails=0
-  pass() { echo "PASS  $1"; }
-  warn() { echo "WARN  $1"; }
-  fail() { echo "FAIL  $1"; fails=$((fails+1)); }
+  if [ "${1:-}" = "--env-only" ]; then
+    doctor_env_checks
+    [ $fails -eq 0 ]
+    return
+  fi
 
   local major
   major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
@@ -113,6 +152,8 @@ cmd_doctor() {
     fi
   fi
 
+  doctor_env_checks
+
   [ $fails -eq 0 ]
 }
 
@@ -122,6 +163,6 @@ case "${1:-start}" in
   restart) cmd_stop; cmd_start ;;
   status) cmd_status ;;
   logs) cmd_logs ;;
-  doctor) cmd_doctor ;;
-  *) echo "Usage: $0 {start|stop|restart|status|logs|doctor}" >&2; exit 2 ;;
+  doctor) shift; cmd_doctor "$@" ;;
+  *) echo "Usage: $0 {start|stop|restart|status|logs|doctor [--env-only]}" >&2; exit 2 ;;
 esac
