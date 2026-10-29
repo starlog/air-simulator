@@ -61,3 +61,24 @@ Set `REQUIRE_BEARER=<token>` in a service's `env` to make its protocol routes an
 airsim validate examples/golden-store/sim.yaml
 airsim up examples/golden-store/meta-mismatch.yaml
 ```
+
+## M3 fixtures
+
+`build.sh` also builds `aircode/ledger:1.1.0` (`fixtures/rpc-stub`): a Wallet Ledger RPC 1.1.0 JSON-RPC server on
+port 7000, path `/rpc`, that answers every snapshot method (single calls and batches) with its result sample;
+notifications get no response. `GET /health`, `GET /__requests`, `DELETE /__requests`.
+
+Fixture additions:
+
+- `store-web` forwards an inbound `x-air-trace-id` header to its upstream call and serves
+  `GET /blob?bytes=N` (N bytes of `application/octet-stream`, byte i = i mod 251).
+- `module-stub` has `POST /__tcp?target=host:port&data=<text>&timeoutMs=`: opens a TCP connection, writes `data`
+  and answers `{ bytesOut, bytesIn, hex }` with what it read before close or timeout.
+
+Configs:
+
+- `scope-split.yaml`: `catalog` and `order`, both `store-api:3.6.0`, split by scope (`tag:Catalog,tag:Reviews`
+  versus `tag:Orders,tag:Payments,tag:Customers`).
+- `trace-chain.yaml`: `web-a` -> `web-b` -> `store-api` (two `store-web` instances, `STORE_API_URL` is the next hop).
+- `ledger.yaml`: `ledger` as a real module (`aircode/ledger:1.1.0`) consumed by `store-web`.
+- `scenarios/order-payment.yaml`: scenario document (create order, pay, get order, with captures).

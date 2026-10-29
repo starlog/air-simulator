@@ -1,0 +1,31 @@
+apiVersion: airsim/v1
+name: ledger-rpc
+description: Wallet Ledger RPC 1.1.0 as a real module, called by store-web
+protocols:
+  - ref: Wallet Ledger RPC
+    version: 1.1.0
+compat:
+  - serverName: ledger
+    releaseRange: ">=1.0.0 <2.0.0"
+    protocol: Wallet Ledger RPC
+    protocolVersion: 1.1.0
+services:
+  - id: ledger
+    image: aircode/ledger:1.1.0
+    serves:
+      - protocol: Wallet Ledger RPC
+        port: 7000
+    healthcheck:
+      http: { port: 7000, path: /health }
+  - id: store-web
+    image: aircode/store-web:5.0.0-rc.2
+    serves:
+      - protocol: http
+        port: 3000
+    healthcheck:
+      http: { port: 3000, path: /health }
+    expose:
+      - port: 3000
+    consumes: [ledger]
+    env:
+      STORE_API_URL: http://ledger:7000

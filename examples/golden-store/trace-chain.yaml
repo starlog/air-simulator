@@ -1,0 +1,38 @@
+apiVersion: airsim/v1
+name: store-trace-chain
+description: web-a calls web-b calls store-api; x-air-trace-id is forwarded along the chain
+protocols:
+  - ref: Online Store API
+    version: 2.0.0
+compatFile: ./compat.yaml
+services:
+  - id: store-api
+    image: ${STORE_API_IMAGE:-aircode/store-api:3.6.0}
+    serves:
+      - protocol: Online Store API
+        port: 8080
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 8080, path: /health }
+  - id: web-b
+    image: aircode/store-web:5.0.0-rc.2
+    serves:
+      - protocol: http
+        port: 3000
+    healthcheck:
+      http: { port: 3000, path: /health }
+    consumes: [store-api]
+    env:
+      STORE_API_URL: http://store-api:8080
+  - id: web-a
+    image: aircode/store-web:5.0.0-rc.2
+    serves:
+      - protocol: http
+        port: 3000
+    healthcheck:
+      http: { port: 3000, path: /health }
+    expose:
+      - port: 3000
+    consumes: [web-b]
+    env:
+      STORE_API_URL: http://web-b:3000

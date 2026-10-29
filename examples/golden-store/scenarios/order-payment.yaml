@@ -1,0 +1,32 @@
+# Scenario for POST /api/sim/runs/:runId/scenarios (or `airsim scenario run`): create order -> pay -> get order.
+name: order-payment
+steps:
+  - call: "POST /orders"
+    service: store-api
+    request:
+      headers:
+        Idempotency-Key: scenario-order-0001
+      body:
+        items:
+          - productId: p-1001
+            quantity: 1
+    capture:
+      orderId: "$.id"
+    expect:
+      schema: true
+  - call: "POST /orders/{orderId}/payments"
+    service: store-api
+    request:
+      path: /orders/{{orderId}}/payments
+      body:
+        method: card
+        amount: 10
+    expect:
+      status: 201
+  - call: "GET /orders/{orderId}"
+    service: store-api
+    request:
+      path: /orders/{{orderId}}
+    expect:
+      status: 200
+      schema: true

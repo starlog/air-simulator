@@ -1,5 +1,6 @@
 // Generic module stand-in: serves every REST endpoint of a Designer snapshot with sample responses.
 import http from 'node:http';
+import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -127,6 +128,38 @@ const server = http.createServer((req, res) => {
     const code = Number.isInteger(n) && n >= 0 && n <= 255 ? n : 1;
     send(res, 202, 'application/json', JSON.stringify({ crashing: true, code }));
     setTimeout(() => process.exit(code), 50);
+    return;
+  }
+  if (path === '/__tcp' && method === 'POST') {
+    // TCP probe: connect to target=host:port, write data, report what was read before close/timeout.
+    const target = String(url.searchParams.get('target') || '');
+    const i = target.lastIndexOf(':');
+    const host = target.slice(0, i);
+    const port = Number(target.slice(i + 1));
+    if (i <= 0 || !Number.isInteger(port) || port < 1 || port > 65535) {
+      return send(res, 400, 'application/json', JSON.stringify({ code: 'bad_target', message: 'target must be host:port' }));
+    }
+    const data = Buffer.from(url.searchParams.get('data') ?? '', 'utf8');
+    const timeoutMs = Math.max(1, Number(url.searchParams.get('timeoutMs')) || 2000);
+    const chunks = [];
+    let done = false;
+    const sock = net.connect({ host, port });
+    const finish = (error) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      sock.destroy();
+      const buf = Buffer.concat(chunks);
+      const out = { bytesOut: data.length, bytesIn: buf.length, hex: buf.toString('hex') };
+      if (error) out.error = String(error.message || error);
+      send(res, 200, 'application/json', JSON.stringify(out));
+    };
+    const timer = setTimeout(() => finish(), timeoutMs);
+    sock.on('connect', () => { sock.write(data); });
+    sock.on('data', (c) => chunks.push(c));
+    sock.on('end', () => finish());
+    sock.on('close', () => finish());
+    sock.on('error', (e) => finish(e));
     return;
   }
   if (path === '/health') return send(res, 200, 'text/plain', 'ok');

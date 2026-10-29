@@ -9,6 +9,7 @@ PLATFORM="linux/${ARCH}"
 node module-stub/build.mjs
 node web-client/build.mjs
 node ws-stub/build.mjs
+node rpc-stub/build.mjs
 
 S1='online-store-api@1.1.0.json'
 S2='online-store-api@2.0.0.json'
@@ -46,6 +47,11 @@ stub_image aircode/store-api:3.4.1-meta "$S1" store-api 3.4.1 "$PROTO_META" '' '
 docker build --platform "$PLATFORM" -t aircode/fleet-gw:1.8.0 \
   --label io.aircode.sim.server.name=fleet-gw --label io.aircode.sim.server.version=1.8.0 \
   --build-arg SERVER_NAME=fleet-gw --build-arg SERVER_VERSION=1.8.0 ws-stub
+
+# Wallet Ledger RPC 1.1.0 JSON-RPC server (S of ledger 1.1.0).
+docker build --platform "$PLATFORM" -t aircode/ledger:1.1.0 \
+  --label io.aircode.sim.server.name=ledger --label io.aircode.sim.server.version=1.1.0 \
+  --build-arg SERVER_NAME=ledger --build-arg SERVER_VERSION=1.1.0 rpc-stub
 
 docker build --platform "$PLATFORM" -t aircode/store-web:5.0.0-rc.2 \
   --label io.aircode.sim.server.name=store-web --label io.aircode.sim.server.version=5.0.0-rc.2 \

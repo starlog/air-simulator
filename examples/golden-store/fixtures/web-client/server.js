@@ -16,6 +16,24 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
   if (url.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(PAGE); }
+  if (url.pathname === '/blob') {
+    // Deterministic payload: byte i = i mod 251.
+    const n = Math.max(0, Math.min(Number.parseInt(url.searchParams.get('bytes') ?? '0', 10) || 0, 256 * 1024 * 1024));
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(n) });
+    const CHUNK = 64 * 1024;
+    let sent = 0;
+    const pump = () => {
+      while (sent < n) {
+        const len = Math.min(CHUNK, n - sent);
+        const buf = Buffer.allocUnsafe(len);
+        for (let i = 0; i < len; i++) buf[i] = (sent + i) % 251;
+        sent += len;
+        if (!res.write(buf)) return res.once('drain', pump);
+      }
+      res.end();
+    };
+    return pump();
+  }
   if (url.pathname !== '/call') return json(res, 404, { code: 'not_found' });
   try {
     const method = (url.searchParams.get('method') || 'GET').toUpperCase();
@@ -23,6 +41,11 @@ const server = http.createServer(async (req, res) => {
     const bodyParam = url.searchParams.get('body');
     const headersParam = url.searchParams.get('headers');
     const headers = headersParam ? JSON.parse(headersParam) : {};
+    // Trace propagation: forward the inbound x-air-trace-id to the upstream call.
+    const inboundTrace = req.headers['x-air-trace-id'];
+    if (inboundTrace && !Object.keys(headers).some((h) => h.toLowerCase() === 'x-air-trace-id')) {
+      headers['x-air-trace-id'] = String(inboundTrace);
+    }
     const init = { method, headers };
     if (bodyParam && method !== 'GET' && method !== 'HEAD') {
       init.body = bodyParam;
