@@ -154,7 +154,8 @@ t('AC-31: `airsim conform` passes with the test token and fails with auth when i
 });
 
 t('AC-22: ring buffer overflow reports dropped events while traffic keeps flowing', async () => {
-  const small = await startStack({ proxyRingSize: 20, proxyHeartbeatMs: 1000 });
+  // The disk spool (M3) would keep these events; turn it off to exercise ring-buffer dropping.
+  const small = await startStack({ proxyRingSize: 20, proxyHeartbeatMs: 1000, proxySpool: false });
   let runId;
   try {
     runId = await startRun(small, loadGolden('sim-rest'));

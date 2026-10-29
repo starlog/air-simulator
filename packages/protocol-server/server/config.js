@@ -106,6 +106,7 @@ function duration(env, name, fallback) {
  *   lifecycleTickMs: number, ttlWarningMs: number, immutableReleaseTags: boolean,
  *   maxImageUpload: number, serverPlatform?: string,
  *   allowedRegistries: string[], registryAuth: Record<string, { username: string, password: string }>,
+ *   proxySpool: boolean, proxySpoolMaxBytes?: number,
  *   dnsStub: boolean, designerPollMs: number, memoryHeadroom: number, serviceMaxRuns: number,
  *   imageGcDays: number, imageStorageQuota: number, secretKey: string, secretKeyEphemeral: boolean,
  *   archiveDir: string, archiveDays: number, archiveQuota: number, exposeGatewayPort?: number,
@@ -139,6 +140,9 @@ export function loadServerConfig(env = process.env) {
     // Optional air-proxy tuning; unset keeps the proxy defaults (ring 10000 events, heartbeat 5 s).
     proxyRingSize: int(env, 'SIM_PROXY_RING_SIZE', undefined),
     proxyHeartbeatMs: int(env, 'SIM_PROXY_HEARTBEAT_MS', undefined),
+    // Disk spool of the proxies' ingest client (on by default; off restores pure ring-buffer dropping).
+    proxySpool: bool(env, 'SIM_PROXY_SPOOL', true),
+    proxySpoolMaxBytes: int(env, 'SIM_PROXY_SPOOL_MAX_BYTES', undefined),
     authAllowedDomains: list(env, 'AUTH_ALLOWED_DOMAINS'),
     authAdmins: list(env, 'AUTH_ADMINS'),
     oidcIssuer: str(env, 'AUTH_OIDC_ISSUER', 'https://accounts.google.com'),

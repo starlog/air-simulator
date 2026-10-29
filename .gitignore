@@ -10,3 +10,6 @@ examples/**/dist/
 
 # run.sh runtime files (pid, logs)
 .run/
+
+# Run archives written by a local server (SIM_ARCHIVE_DIR default)
+.airsim/

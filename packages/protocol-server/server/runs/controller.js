@@ -489,6 +489,11 @@ export function createRunController(ctx) {
     return { [RUN_LABEL]: runId, [SERVICE_LABEL]: serviceId, [ROLE_LABEL]: role };
   }
 
+  /** Proxies spool ingest batches to a named volume unless SIM_PROXY_SPOOL=false. */
+  function spoolEnabled() {
+    return ctx.config?.proxySpool !== false;
+  }
+
   function dnsStubEnabled() {
     return ctx.config?.dnsStub === true;
   }
@@ -505,18 +510,19 @@ export function createRunController(ctx) {
         AIRSIM_MODE: mode,
         ...(ctx.config?.proxyRingSize ? { AIRSIM_RING_SIZE: String(ctx.config.proxyRingSize) } : {}),
         ...(ctx.config?.proxyHeartbeatMs ? { AIRSIM_HEARTBEAT_MS: String(ctx.config.proxyHeartbeatMs) } : {}),
-        AIRSIM_SPOOL_DIR: SPOOL_DIR,
+        ...(spoolEnabled() ? { AIRSIM_SPOOL_DIR: SPOOL_DIR } : {}),
+        ...(spoolEnabled() && ctx.config?.proxySpoolMaxBytes ? { AIRSIM_SPOOL_MAX_BYTES: String(ctx.config.proxySpoolMaxBytes) } : {}),
         ...(role === 'proxy' && dnsStubEnabled() ? { AIRSIM_DNS_STUB: '1' } : {}),
         ...subnetsEnv,
       },
       labels: labels(rt.runId, serviceId, role),
       // Disk spool of the ingest client (§S5): one named volume per proxy, removed with the run.
-      mounts: [{
+      mounts: spoolEnabled() ? [{
         type: 'volume',
         source: spoolVolumeName(rt.runId, serviceId),
         target: SPOOL_DIR,
         labels: { [RUN_LABEL]: rt.runId, [SERVICE_LABEL]: serviceId },
-      }],
+      }] : [],
       network: { name: ctl.name, ip: ctl.ip },
       publish: pub || [],
       restart: { name: 'on-failure', maximumRetryCount: 5 },

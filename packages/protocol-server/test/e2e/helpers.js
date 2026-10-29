@@ -1,6 +1,7 @@
 // Shared helpers for Docker-based end-to-end tests (run only with AIRSIM_E2E=1).
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { randomBytes, randomInt } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +81,7 @@ export async function startStack(serverOverrides = {}) {
   await seedDesignerDb(mongo.db(designerDbName));
 
   const ingestPort = 4310 + randomInt(1, 500);
+  const archiveTmp = mkdtempSync(`${tmpdir()}/airsim-e2e-archives-`);
   const server = await startServer({
     host: '127.0.0.1',
     port: 0,
@@ -93,6 +95,8 @@ export async function startStack(serverOverrides = {}) {
     // Expose ports are reserved per server process: give each stack its own slice of the range so
     // concurrent stacks (or a local dev server on 20000+) never hand out the same host port.
     exposePortRange: (() => { const lo = 21000 + randomInt(0, 80) * 100; return [lo, lo + 99]; })(),
+    // Run archives (M3) go to a throwaway directory instead of <cwd>/.airsim/archives.
+    archiveDir: archiveTmp,
     ...serverOverrides,
   });
   const base = server.adminUrl;
@@ -165,6 +169,7 @@ export async function startStack(serverOverrides = {}) {
     try { await mongo.db(dbName).dropDatabase(); } catch { /* ignore */ }
     try { await mongo.db(designerDbName).dropDatabase(); } catch { /* ignore */ }
     await mongo.close();
+    try { rmSync(archiveTmp, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 
   return {
