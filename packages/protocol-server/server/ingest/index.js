@@ -304,7 +304,25 @@ export function createIngest(ctx) {
       valid.push(e);
     }
     const r = await store.events.insertBatch(valid);
-    if (r.accepted) await store.runs.incEventCount?.(proxy.runId, r.accepted);
+    // Only non-system traffic (health checks, probes etc. are system) counts as Run activity.
+    const userTraffic = r.accepted > 0 && valid.some((e) => e.system !== true);
+    if (r.accepted) {
+      if (userTraffic || typeof store.runs.incEventCount !== 'function') {
+        await store.runs.incEventCount?.(proxy.runId, r.accepted);
+      } else {
+        // incEventCount also bumps lastActivityAt: keep the previous value for system-only batches.
+        const prev = await store.runs.get(proxy.runId);
+        await store.runs.incEventCount(proxy.runId, r.accepted);
+        if (prev) await store.runs.update(proxy.runId, { lastActivityAt: prev.lastActivityAt ?? null });
+      }
+    }
+    if (userTraffic) {
+      try {
+        ctx.lifecycle?.touch?.(proxy.runId);
+      } catch (err) {
+        ctx.log?.warn?.({ err }, 'lifecycle touch failed');
+      }
+    }
     for (const e of valid) {
       if (!sampleAllowed(proxy.runId)) break;
       publish(proxy.runId, 'event.sample', toSample(e));

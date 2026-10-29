@@ -950,7 +950,11 @@ export function createRunController(ctx) {
     return store().runs.list(q);
   }
 
-  async function stopRun(runId, { wait = true } = {}) {
+  /**
+   * Stops a run. `reason` (e.g. 'ttl-expired', 'idle') is recorded in the 'stopping' and 'stopped'
+   * statusHistory entries; without it the defaults 'stop requested' / 'stopped' are used.
+   */
+  async function stopRun(runId, { wait = true, reason } = {}) {
     const run = await getRunDoc(runId);
     if (TERMINAL.has(run.status)) return { runId, status: run.status, cleanup: run.cleanup ?? null };
     const rt = await runtimeFor(run);
@@ -958,7 +962,7 @@ export function createRunController(ctx) {
       rt.stopRequested = true;
       rt.onAbort();
       rt.stopPromise = (async () => {
-        await setRunStatus(runId, 'stopping', 'stop requested');
+        await setRunStatus(runId, 'stopping', reason ?? 'stop requested');
         stopAudit(rt);
         if (rt.work) await rt.work.catch(() => {});
         const cur = await store().runs.get(runId);
@@ -973,7 +977,7 @@ export function createRunController(ctx) {
         await revoke(runId);
         releasePorts(rt);
         const cleanup = keep ? 'skipped' : leftovers.length ? 'partial' : 'done';
-        await setRunStatus(runId, 'stopped', 'stopped', { cleanup, leftovers, stoppedAt: new Date() });
+        await setRunStatus(runId, 'stopped', reason ?? 'stopped', { cleanup, leftovers, stoppedAt: new Date() });
         active.delete(runId);
         return { runId, status: 'stopped', cleanup, leftovers };
       })();
