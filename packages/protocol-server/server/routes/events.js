@@ -39,9 +39,11 @@ export function createEventsRouter(ctx) {
     if (format !== 'ndjson' && format !== 'har') throw new HttpError(400, 'bad_request', 'invalid format');
     let params = req.query;
     if (format === 'har') {
-      const k = req.query.kind ? String(req.query.kind) : null;
-      if (k && !query.harKinds.includes(k)) {
-        params = { ...req.query, kind: '__none__' };
+      // HAR holds HTTP exchanges only: keep the requested kinds (a comma list) that HAR can represent.
+      if (req.query.kind) {
+        const wanted = String(req.query.kind).split(',').map((s) => s.trim()).filter(Boolean);
+        const keep = wanted.filter((k) => query.harKinds.includes(k));
+        params = { ...req.query, kind: keep.length ? keep.join(',') : '__none__' };
       }
     }
     const extra = format === 'har' && !req.query.kind ? () => ({ kind: { $in: query.harKinds } }) : null;

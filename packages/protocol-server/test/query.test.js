@@ -207,6 +207,14 @@ test('export har is valid HAR 1.2', async () => {
   assert.equal(first._air.operationKey, 'GET /products/{productId}');
 });
 
+test('export har with a comma kind list keeps the HTTP kinds', async () => {
+  const all = await (await get('/events/export?format=har')).json();
+  const mixed = await (await get('/events/export?format=har&kind=http,ws-message')).json();
+  assert.equal(mixed.log.entries.length, all.log.entries.length);
+  const none = await (await get('/events/export?format=har&kind=ws-message')).json();
+  assert.equal(none.log.entries.length, 0);
+});
+
 test('metrics series with percentiles and error rate', async () => {
   const body = await (await get('/metrics?step=1m&groupBy=service')).json();
   assert.equal(body.series.length, 1);
