@@ -224,6 +224,7 @@ test('matchChannel: channel removed in T', async () => {
   // The fixtures have no channel that exists only in S, so mark the messages of one channel as
   // removed (what the compiler emits for a channel missing in T) and let the matcher derive it.
   const plan = await compile([serve(FLEET1, FLEET2)]);
+  delete plan.protocols[0].channels; // exercise the derivation fallback (plans without channels[])
   for (const op of plan.protocols[0].operations) {
     if (op.match.channel === '/notifications') op.classification = 'removed';
   }

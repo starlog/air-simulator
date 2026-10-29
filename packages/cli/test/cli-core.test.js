@@ -111,7 +111,7 @@ test('golden example configs load and pass the config schema', async () => {
     const r = await loadConfigFile(file, { env: {} });
     assert.deepEqual(r.errors, [], name);
     assert.equal(r.config.compatFile, undefined);
-    assert.equal(r.config.compat.length, 2);
+    assert.equal(r.config.compat.length, 3);
     const parsed = parseConfig(r.config);
     assert.deepEqual(parsed.errors ?? [], [], `${name}: ${JSON.stringify(parsed.errors)}`);
   }
