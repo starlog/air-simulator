@@ -1,8 +1,9 @@
-// Readiness matrix API (M3 §S8). Stub created by server-wiring-m3 (501 until implemented).
+// Readiness matrix API (M3 §S8).
 import { Router } from 'express';
 import { HttpError } from '../errors.js';
 
-const notImplemented = (req, res, next) => next(new HttpError(501, 'not-implemented', 'readiness is not implemented yet'));
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const str = (v) => (typeof v === 'string' ? v : undefined);
 
 /**
  * Creates the readiness router. Mounted at /api/sim/readiness.
@@ -12,6 +13,10 @@ const notImplemented = (req, res, next) => next(new HttpError(501, 'not-implemen
  */
 export function createReadinessRouter(ctx) {
   const router = Router({ mergeParams: true });
-  router.get('/', notImplemented);
+  router.get('/', wrap(async (req, res) => {
+    if (!ctx.readiness?.query) throw new HttpError(501, 'not-implemented', 'readiness is not available');
+    const q = req.query || {};
+    res.json(await ctx.readiness.query({ baseline: str(q.baseline), protocol: str(q.protocol), version: str(q.version) }));
+  }));
   return router;
 }
