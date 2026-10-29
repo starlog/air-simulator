@@ -80,6 +80,26 @@ export const messages = {
     'svc.conn.opened': '연결 시각',
     'svc.conn.traffic': '메시지 / 바이트',
     'svc.conn.kind': '종류',
+    'svc.conn.actions': '동작',
+    'svc.tab.logs': '컨테이너 로그',
+    'svc.clog.container': '컨테이너',
+    'svc.clog.target': 'Target',
+    'svc.clog.proxy': 'Proxy',
+    'svc.clog.tail': '줄 수',
+    'svc.clog.follow': '따라가기 (2초마다 갱신)',
+    'svc.clog.refresh': '새로고침',
+    'svc.clog.empty': '로그가 없습니다.',
+    'svc.clog.count': '{n}줄',
+    'svc.inject': '메시지 주입',
+    'svc.inject.title': '연결 {id}에 서버 메시지 주입 (채널 {channel})',
+    'svc.inject.message': '메시지 (서버 → 클라이언트)',
+    'svc.inject.none': '이 채널에는 주입할 수 있는 서버 방향 메시지가 없습니다.',
+    'svc.inject.payload': 'Payload (JSON, 선택)',
+    'svc.inject.payloadInvalid': 'Payload가 올바른 JSON이 아닙니다.',
+    'svc.inject.send': '보내기',
+    'svc.inject.cancel': '취소',
+    'svc.inject.ok': '메시지를 주입했습니다 (이벤트 {id}).',
+    'svc.inject.fail': '주입 실패: {reason}',
   },
   en: {
     'svc.back': '← Dashboard',
@@ -155,6 +175,26 @@ export const messages = {
     'svc.conn.opened': 'Opened at',
     'svc.conn.traffic': 'Messages / bytes',
     'svc.conn.kind': 'Kind',
+    'svc.conn.actions': 'Actions',
+    'svc.tab.logs': 'Container logs',
+    'svc.clog.container': 'Container',
+    'svc.clog.target': 'Target',
+    'svc.clog.proxy': 'Proxy',
+    'svc.clog.tail': 'Lines',
+    'svc.clog.follow': 'Follow (refresh every 2 s)',
+    'svc.clog.refresh': 'Refresh',
+    'svc.clog.empty': 'No log lines.',
+    'svc.clog.count': '{n} lines',
+    'svc.inject': 'Inject message',
+    'svc.inject.title': 'Inject a server message into connection {id} (channel {channel})',
+    'svc.inject.message': 'Message (server → client)',
+    'svc.inject.none': 'This channel has no server-direction message to inject.',
+    'svc.inject.payload': 'Payload (JSON, optional)',
+    'svc.inject.payloadInvalid': 'The payload is not valid JSON.',
+    'svc.inject.send': 'Send',
+    'svc.inject.cancel': 'Cancel',
+    'svc.inject.ok': 'Message injected (event {id}).',
+    'svc.inject.fail': 'Inject failed: {reason}',
   },
 };
 addMessages(messages);
@@ -532,9 +572,184 @@ function peerText(e) {
   return text(p.from ?? p.to ?? null);
 }
 
-function OpenConnections({ runId, serviceId, refreshKey }) {
+const LOG_POLL_MS = 2000;
+const TAILS = [100, 200, 500, 1000];
+
+function ContainerLogs({ runId, serviceId }) {
+  useLang();
+  const [container, setContainer] = useState('target');
+  const [tail, setTail] = useState(200);
+  const [follow, setFollow] = useState(true);
+  const [state, setState] = useState({ items: [], error: null, loaded: false });
+  const [tick, setTick] = useState(0);
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const r = await getJSON(`/runs/${enc(runId)}/services/${enc(serviceId)}/logs`, { tail, container });
+        if (alive) setState({ items: Array.isArray(r?.items) ? r.items : [], error: null, loaded: true });
+      } catch (error) {
+        if (alive) setState((s) => ({ ...s, error, loaded: true }));
+      }
+    };
+    load();
+    const timer = follow ? setInterval(load, LOG_POLL_MS) : null;
+    return () => {
+      alive = false;
+      if (timer) clearInterval(timer);
+    };
+  }, [runId, serviceId, container, tail, follow, tick]);
+
+  const rows = state.items;
+  const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scrollRef.current, estimateSize: () => 20, overscan: 20 });
+  const last = rows.length;
+  useEffect(() => {
+    if (follow && last > 0) virt.scrollToIndex(last - 1, { align: 'end' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follow, last, rows[last - 1]?.ts]);
+
+  return (
+    <div data-testid="svc-clog">
+      <div className="toolbar">
+        <label className="muted" htmlFor="svc-clog-container">{t('svc.clog.container')}</label>
+        <select id="svc-clog-container" className="dash-input" style={{ minWidth: 0 }} aria-label={t('svc.clog.container')} value={container} onChange={(e) => setContainer(e.target.value)}>
+          <option value="target">{t('svc.clog.target')}</option>
+          <option value="proxy">{t('svc.clog.proxy')}</option>
+        </select>
+        <label className="muted" htmlFor="svc-clog-tail">{t('svc.clog.tail')}</label>
+        <select id="svc-clog-tail" className="dash-input" style={{ minWidth: 0 }} aria-label={t('svc.clog.tail')} value={tail} onChange={(e) => setTail(Number(e.target.value))}>
+          {TAILS.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <label>
+          <input type="checkbox" aria-label={t('svc.clog.follow')} checked={follow} onChange={(e) => setFollow(e.target.checked)} /> {t('svc.clog.follow')}
+        </label>
+        <button type="button" className="btn btn-sm" onClick={() => setTick((k) => k + 1)}>{t('svc.clog.refresh')}</button>
+        <span className="muted">{t('svc.clog.count', { n: rows.length })}</span>
+      </div>
+      <ErrorBanner error={state.error} />
+      {state.loaded && !state.error && rows.length === 0 && <EmptyState title={t('svc.clog.empty')} />}
+      {rows.length > 0 && (
+        <div ref={scrollRef} className="dash-grid dash-scroll mono" data-testid="svc-clog-lines" style={{ maxHeight: 480, overflowX: 'hidden' }}>
+          <div style={{ height: virt.getTotalSize(), position: 'relative' }}>
+            {virt.getVirtualItems().map((v) => {
+              const row = rows[v.index];
+              return (
+                <div
+                  key={`${v.index}:${row.ts}`}
+                  className="clog-row"
+                  data-stream={text(row.stream)}
+                  style={{ position: 'absolute', top: 0, left: 0, right: 0, height: v.size, transform: `translateY(${v.start}px)`, display: 'flex', gap: 8, padding: '0 8px', alignItems: 'center' }}
+                >
+                  <span className="muted" style={{ flex: '0 0 auto' }}>{fmtTime(row.ts)}</span>
+                  <span title={text(row.line)} style={{ flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' }}>{text(row.line)}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function injectableMessages(plan, channel) {
+  const out = [];
+  const prefix = `${channel}${WS_SEP}`;
+  for (const p of plan?.protocols || []) {
+    for (const op of p.operations || []) {
+      const dir = op.direction ?? op.match?.direction;
+      if (dir === 'server' && typeof op.key === 'string' && op.key.startsWith(prefix)) out.push({ key: op.key, name: op.key.slice(prefix.length) });
+    }
+  }
+  return out;
+}
+
+function InjectPanel({ runId, serviceId, conn, onClose, onResult }) {
+  useLang();
+  const [plan, setPlan] = useState(null);
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState('');
+  const [payload, setPayload] = useState('');
+  const [busy, setBusy] = useState(false);
+  const channel = text(conn.operationKey === undefined ? conn.request?.path : conn.operationKey);
+  const connectionId = conn.connectionId ?? conn._id;
+  useEffect(() => {
+    let alive = true;
+    getJSON(`/runs/${enc(runId)}/services/${enc(serviceId)}/plan`)
+      .then((p) => alive && setPlan(p))
+      .catch((e) => alive && setError(e));
+    return () => { alive = false; };
+  }, [runId, serviceId]);
+  const options = useMemo(() => injectableMessages(plan, channel), [plan, channel]);
+  useEffect(() => {
+    if (!message && options.length) setMessage(options[0].key);
+  }, [options, message]);
+
+  let parsed;
+  let payloadError = false;
+  if (payload.trim()) {
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      payloadError = true;
+    }
+  }
+  const send = async () => {
+    setBusy(true);
+    try {
+      const body = { message };
+      if (parsed !== undefined) body.payload = parsed;
+      const r = await postJSON(`/runs/${enc(runId)}/services/${enc(serviceId)}/ws/${enc(connectionId)}/inject`, body);
+      onResult({ ok: true, text: t('svc.inject.ok', { id: text(r?.eventId) }) });
+      onClose();
+    } catch (e) {
+      onResult({ ok: false, text: t('svc.inject.fail', { reason: `${e?.code ? `${e.code}: ` : ''}${e?.message || ''}` }) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="dash-sec" data-testid="svc-inject" style={{ gridColumn: '1 / -1' }}>
+      <h3>{t('svc.inject.title', { id: text(connectionId), channel })}</h3>
+      <ErrorBanner error={error} />
+      {plan && options.length === 0 && <p className="muted">{t('svc.inject.none')}</p>}
+      <div className="toolbar">
+        <label className="muted" htmlFor="svc-inject-message">{t('svc.inject.message')}</label>
+        <select id="svc-inject-message" className="dash-input" aria-label={t('svc.inject.message')} value={message} disabled={options.length === 0} onChange={(e) => setMessage(e.target.value)}>
+          {options.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}
+        </select>
+      </div>
+      <label className="muted" htmlFor="svc-inject-payload">{t('svc.inject.payload')}</label>
+      <textarea
+        id="svc-inject-payload"
+        className="dash-input mono"
+        aria-label={t('svc.inject.payload')}
+        rows={4}
+        style={{ width: '100%', boxSizing: 'border-box' }}
+        value={payload}
+        onChange={(e) => setPayload(e.target.value)}
+      />
+      {payloadError && <p className="muted" role="alert" style={{ color: 'var(--danger, #c0392b)' }}>{t('svc.inject.payloadInvalid')}</p>}
+      <div className="toolbar">
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !message || payloadError} onClick={send}>{t('svc.inject.send')}</button>
+        <button type="button" className="btn btn-sm" onClick={onClose}>{t('svc.inject.cancel')}</button>
+      </div>
+    </div>
+  );
+}
+
+function OpenConnections({ runId, serviceId, refreshKey, canControl = true }) {
   useLang();
   const [state, setState] = useState({ items: [], error: null, loaded: false });
+  const [injecting, setInjecting] = useState(null);
+  const [toast, setToast] = useState(null);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toast]);
   useEffect(() => {
     let alive = true;
     getJSON(`/runs/${enc(runId)}/events`, { serviceId, phase: 'open', limit: 200 })
@@ -554,7 +769,7 @@ function OpenConnections({ runId, serviceId, refreshKey }) {
             <thead>
               <tr>
                 <th>{t('svc.conn.kind')}</th><th>{t('svc.conn.peer')}</th><th>{t('svc.conn.target')}</th>
-                <th>{t('svc.conn.opened')}</th><th>{t('svc.conn.traffic')}</th>
+                <th>{t('svc.conn.opened')}</th><th>{t('svc.conn.traffic')}</th>{canControl && <th>{t('svc.conn.actions')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -569,17 +784,38 @@ function OpenConnections({ runId, serviceId, refreshKey }) {
                       ? `${e.tcp?.bytesIn ?? 0} B ↓ / ${e.tcp?.bytesOut ?? 0} B ↑`
                       : `${e.ws?.messagesIn ?? 0} ↓ / ${e.ws?.messagesOut ?? 0} ↑`}
                   </td>
+                  {canControl && (
+                    <td>
+                      {e.kind === 'ws-connection' && (
+                        <button type="button" className="btn btn-sm" data-action="inject" onClick={() => setInjecting(e)}>{t('svc.inject')}</button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {injecting && (
+        <InjectPanel runId={runId} serviceId={serviceId} conn={injecting} onClose={() => setInjecting(null)} onResult={setToast} />
+      )}
+      {toast && (
+        <div
+          className="toast"
+          data-testid="svc-toast"
+          data-ok={toast.ok ? 'true' : 'false'}
+          role={toast.ok ? 'status' : 'alert'}
+          style={{ position: 'fixed', right: 16, bottom: 16, maxWidth: 'min(480px, calc(100vw - 32px))', zIndex: 50, padding: '10px 14px', background: 'var(--surface)', color: 'var(--fg)', border: `1px solid ${toast.ok ? 'var(--line)' : 'var(--danger, #c0392b)'}`, borderRadius: 'var(--radius)', boxShadow: '0 2px 8px rgba(0,0,0,.25)', overflowWrap: 'anywhere' }}
+        >
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }
 
-function Overview({ svc, runId, connKey }) {
+function Overview({ svc, runId, connKey, canControl }) {
   useLang();
   const md = svc.metadata || {};
   const src = md.sources || {};
@@ -639,7 +875,7 @@ function Overview({ svc, runId, connKey }) {
           </div>
         )}
       </div>
-      <OpenConnections runId={runId} serviceId={svc.serviceId} refreshKey={connKey} />
+      <OpenConnections runId={runId} serviceId={svc.serviceId} refreshKey={connKey} canControl={canControl} />
     </div>
   );
 }
@@ -733,6 +969,7 @@ export default function ServicePage({ runId, serviceId, me }) {
     { id: 'overview', label: t('svc.tab.overview') },
     { id: 'coverage', label: t('svc.tab.coverage') },
     { id: 'sent', label: t('svc.tab.sent') },
+    { id: 'logs', label: t('svc.tab.logs') },
     { id: 'conformance', label: t('svc.tab.conformance') },
     { id: 'plan', label: t('svc.tab.plan') },
   ];
@@ -752,9 +989,10 @@ export default function ServicePage({ runId, serviceId, me }) {
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadCoverage(); }} />
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
       <div style={{ paddingTop: 12 }}>
-        {tab === 'overview' && (svc ? <Overview svc={svc} runId={runId} connKey={connKey} /> : !error && <EmptyState title={t('common.loading')} />)}
+        {tab === 'overview' && (svc ? <Overview svc={svc} runId={runId} connKey={connKey} canControl={canControl} /> : !error && <EmptyState title={t('common.loading')} />)}
         {tab === 'coverage' && <CoverageTable items={coverage} plan={plan} />}
         {tab === 'sent' && <SentRequests runId={runId} serviceId={serviceId} />}
+        {tab === 'logs' && <ContainerLogs runId={runId} serviceId={serviceId} />}
         {tab === 'conformance' && <ConformanceTab runId={runId} serviceId={serviceId} canControl={canControl} />}
         {tab === 'plan' && <PlanTab runId={runId} serviceId={serviceId} refreshKey={planKey} />}
       </div>
