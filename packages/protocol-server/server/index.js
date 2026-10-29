@@ -19,6 +19,7 @@ import { createAuth } from './auth/index.js';
 import { createBaselines } from './baselines/index.js';
 import { createImages } from './images/index.js';
 import { createLifecycle } from './runs/lifecycle.js';
+import { createLayoutService } from './layout/index.js';
 
 function listen(app, port, host) {
   return new Promise((resolve, reject) => {
@@ -91,6 +92,9 @@ export async function startServer(overrides = {}) {
   ctx.baselines = safely(log, 'baselines', () => createBaselines(ctx));
   ctx.images = safely(log, 'images', () => createImages(ctx));
   ctx.lifecycle = safely(log, 'lifecycle', () => createLifecycle(ctx));
+  // Dynamic layout: recomputed on service.status / plan.updated, pushed as SSE layout.updated.
+  ctx.layout = safely(log, 'layout', () => createLayoutService(ctx));
+  if (ctx.store) safely(log, 'layout.attach', () => ctx.layout?.attach());
 
   // Wrap the ingest app so that paths outside /ingest/v1 also answer JSON 404.
   const ingestExpress = express();

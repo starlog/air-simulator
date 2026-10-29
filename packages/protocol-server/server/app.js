@@ -13,6 +13,7 @@ import { createEventsRouter } from './routes/events.js';
 import { createMetricsRouter } from './routes/metrics.js';
 import { createConformanceRouter } from './routes/conformance.js';
 import { createStreamRouter } from './routes/stream.js';
+import { createLayoutRouter } from './routes/layout.js';
 import { createIngestRouter } from './routes/ingest.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter } from './routes/auth.js';
@@ -61,6 +62,7 @@ export function createAdminApp(ctx = {}) {
   app.use('/api/sim/runs', createMetricsRouter(ctx));
   app.use('/api/sim/runs', createConformanceRouter(ctx));
   app.use('/api/sim/runs', createStreamRouter(ctx));
+  app.use('/api/sim/runs', createLayoutRouter(ctx));
   app.use('/api/sim/runs', createRunsRouter(ctx));
   app.use('/api/sim', createAdminRouter(ctx));
 
