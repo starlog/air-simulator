@@ -91,6 +91,12 @@ export function createRunsRouter(ctx) {
     if (!canControl(req.user, run)) throw new HttpError(403, 'forbidden', `you cannot control run ${runId}`);
     return run;
   };
+  /** Imported archives are read-only (M3 §S12): control operations answer 409 run-archived. */
+  const requireNotArchived = (run) => {
+    if (run?.archived === true) {
+      throw new HttpError(409, 'run-archived', `Run ${run._id} is a read-only archive`);
+    }
+  };
   /** Secrets masking of a run response (M3 §S11); without a secrets service the run is returned as is. */
   const maskRun = async (req, run) => (run ? ((await ctx.secrets?.maskRun?.(run, req.user)) ?? run) : run);
   const isPlainObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -206,6 +212,7 @@ export function createRunsRouter(ctx) {
 
   router.post('/:runId/stop', wrap(async (req, res) => {
     const run = await controlledRun(req);
+    requireNotArchived(run);
     touch(run._id);
     const out = await ctx.controller.stopRun(req.params.runId);
     await audit(req, 'run.stop', { kind: 'run', id: run._id });
@@ -218,13 +225,30 @@ export function createRunsRouter(ctx) {
       throw new HttpError(409, 'run-active', `Run ${run._id} is ${run.status}; stop it first`);
     }
     touch(run._id);
+    // Archive before the data goes away (M3 §S12); an imported (archived) run already is an archive.
+    // Deleting an imported run only drops the restored copy, its archive file stays.
+    if (!run.archived && run.config?.run?.archive !== false && ctx.archives) {
+      const ensure = ctx.archives.ensureArchived ?? ctx.archives.archiveRun;
+      try {
+        if (typeof ensure === 'function') await ensure.call(ctx.archives, run._id);
+      } catch (err) {
+        ctx.log?.warn?.({ err: err?.message, runId: run._id }, 'archive before delete failed');
+      }
+    }
     const out = await ctx.controller.deleteRun(req.params.runId);
+    // Full bodies (GridFS event_bodies) of the run.
+    try {
+      await ctx.bodies?.remove?.(run._id);
+    } catch (err) {
+      ctx.log?.warn?.({ err: err?.message, runId: run._id }, 'body removal failed');
+    }
     await audit(req, 'run.delete', { kind: 'run', id: run._id });
     res.json(out);
   }));
 
   router.post('/:runId/services/:serviceId/restart', wrap(async (req, res) => {
     const run = await controlledRun(req);
+    requireNotArchived(run);
     touch(run._id);
     const out = await ctx.controller.restartService(req.params.runId, req.params.serviceId);
     await audit(req, 'run.restart', { kind: 'run', id: run._id }, { serviceId: req.params.serviceId });
