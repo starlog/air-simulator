@@ -1,11 +1,16 @@
 // airsim export command.
+import { parseKeyValues } from '../args.js';
 
-/**
- * Runs the "export" command.
- * @param {{ command: string | null, positionals: string[], options: Record<string, unknown> }} args Parsed arguments.
- * @param {{ api: object, stdout: NodeJS.WritableStream, stderr: NodeJS.WritableStream, cwd: string, env: Record<string, string | undefined> }} ctx
- * @returns {Promise<number>} Process exit code.
- */
+/** Runs "export <runId> --format ndjson|har [--filter k=v] [-o file]". */
 export async function run(args, ctx) {
-  throw new Error('not implemented: export');
+  const id = args.positionals[0];
+  const format = args.options.format || 'ndjson';
+  if (!id) { ctx.stderr.write('오류: runId 가 필요합니다\n'); return 2; }
+  if (!['ndjson', 'har'].includes(format)) { ctx.stderr.write('오류: --format 은 ndjson 또는 har\n'); return 2; }
+  let query;
+  try { query = { ...parseKeyValues(args.options.filter), format }; } catch (e) { ctx.stderr.write(`오류: ${e.message}\n`); return 2; }
+  const file = args.options.out ?? args.options.o ?? `air-${id}.${format}`;
+  await ctx.api.download(`/api/sim/runs/${id}/export`, file, query);
+  ctx.stdout.write(`저장: ${file}\n`);
+  return 0;
 }

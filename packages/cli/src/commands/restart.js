@@ -1,11 +1,10 @@
 // airsim restart command.
 
-/**
- * Runs the "restart" command.
- * @param {{ command: string | null, positionals: string[], options: Record<string, unknown> }} args Parsed arguments.
- * @param {{ api: object, stdout: NodeJS.WritableStream, stderr: NodeJS.WritableStream, cwd: string, env: Record<string, string | undefined> }} ctx
- * @returns {Promise<number>} Process exit code.
- */
+/** Runs "restart <runId> <svc>". */
 export async function run(args, ctx) {
-  throw new Error('not implemented: restart');
+  const [id, svc] = args.positionals;
+  if (!id || !svc) { ctx.stderr.write('오류: restart <runId> <service>\n'); return 2; }
+  await ctx.api.post(`/api/sim/runs/${id}/services/${svc}/restart`, {});
+  ctx.stdout.write(`재시작 요청: ${id}/${svc}\n`);
+  return 0;
 }
