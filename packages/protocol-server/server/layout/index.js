@@ -150,18 +150,33 @@ function hasEgress(cfg) {
 
 /**
  * Builds the Layout document content of a run (pure; no revision / generatedAt).
- * @param {{ run: object, services?: object[], plans?: object[]|Map<string, object>|Record<string, object> }} input
+ * @param {{ run: object, services?: object[], plans?: object[]|Map<string, object>|Record<string, object>,
+ *   overrides?: { cards?: object }|null }} input
  *   run: run document (config.services); services: service documents (status, image, serves, virtual);
- *   plans: latest plan per service.
+ *   plans: latest plan per service; overrides: reusable per-config-name overrides (run.layoutOverrides win).
  * @returns {{ runId: string, kpis: Array<{ type: string }>, topology: object, mode: 'cards'|'compact', groups: object[] }}
  */
-export function buildLayout({ run, services = [], plans = [] } = {}) {
+export function buildLayout({ run, services = [], plans = [], overrides = null } = {}) {
   const runId = run?.runId ?? run?._id ?? null;
   const docs = new Map(arr(services).filter((d) => d && d.serviceId && d.role !== 'driver' && d.serviceId !== 'driver').map((d) => [d.serviceId, d]));
   const planBy = planMap(plans);
 
   // Service list: run config order, falling back to the service documents.
   let configs = arr(run?.config?.services).filter((s) => s && typeof s.id === 'string');
+  // Layout overrides (§S13) apply after the config `ui` values; the run's own win over the reused ones.
+  const cardOverrides = { ...(isObj(overrides?.cards) ? overrides.cards : {}) };
+  if (isObj(run?.layoutOverrides?.cards)) {
+    for (const [id, o] of Object.entries(run.layoutOverrides.cards)) cardOverrides[id] = { ...cardOverrides[id], ...o };
+  }
+  configs = configs.map((c) => {
+    const o = cardOverrides[c.id];
+    if (!isObj(o)) return c;
+    const patch = {};
+    if (o.size === 's' || o.size === 'm' || o.size === 'l') patch.size = o.size;
+    if (typeof o.order === 'number' && Number.isFinite(o.order)) patch.order = o.order;
+    if (typeof o.hidden === 'boolean') patch.hidden = o.hidden;
+    return Object.keys(patch).length ? { ...c, ui: { ...c.ui, ...patch } } : c;
+  });
   if (!configs.length) {
     configs = [...docs.values()].map((d) => ({ id: d.serviceId, virtual: !!d.virtual, serves: arr(d.serves) }));
   }
@@ -259,6 +274,8 @@ function buildCard(e) {
       widgets: types.map((type) => ({ type })),
     });
   }
+  const widgets = arr(cfg?.ui?.widgets).filter((x) => typeof x === 'string' && x !== '');
+  if (widgets.length && tabs.length) tabs[0].widgets = widgets.map((type) => ({ type }));
   const pinned = arr(cfg?.ui?.pinnedOperations).filter((x) => typeof x === 'string');
   if (pinned.length && tabs.length) tabs[0].widgets.unshift({ type: 'pinnedOperations', params: { operations: pinned } });
   if (hasEgress(cfg) && !keys.has('egress')) {
@@ -311,7 +328,38 @@ export function createLayoutService(ctx) {
       const p = await ctx.store.plans.latest(runId, id);
       if (p) plans.set(id, p);
     }
-    return { run, services, plans };
+    let overrides = null;
+    const name = run.config?.name ?? run.name;
+    if (typeof name === 'string' && name && overridesCol()) {
+      try {
+        overrides = await overridesCol().findOne({ _id: name });
+      } catch (err) {
+        log.warn?.({ err: err?.message }, 'layout overrides lookup failed');
+      }
+    }
+    return { run, services, plans, overrides };
+  }
+
+  const overridesCol = () => (ctx.db && typeof ctx.db.collection === 'function' ? ctx.db.collection('layout_overrides') : null);
+
+  /**
+   * Stores the overrides on the run (and per config name with reuseForName) and recomputes the layout.
+   * @returns {Promise<{ layoutOverrides: object, layout: object }>}
+   */
+  async function setOverrides(runId, { cards, reuseForName = false } = {}) {
+    const run = await ctx.store.runs.get(runId);
+    if (!run) throw new HttpError(404, 'run-not-found', `Run ${runId} not found`);
+    const layoutOverrides = { cards: cards || {}, reuseForName: reuseForName === true };
+    await ctx.store.runs.update(runId, { layoutOverrides });
+    const name = run.config?.name ?? run.name;
+    if (reuseForName === true) {
+      const col = overridesCol();
+      if (!col) throw new HttpError(500, 'overrides-unavailable', 'layout_overrides collection unavailable');
+      if (typeof name !== 'string' || !name) throw new HttpError(400, 'invalid-request', 'run has no config name to reuse overrides for');
+      await col.replaceOne({ _id: name }, { _id: name, cards: layoutOverrides.cards, updatedAt: new Date() }, { upsert: true });
+    }
+    await recompute(runId);
+    return { layoutOverrides, layout: await get(runId) };
   }
 
   /** Computes the layout and bumps the revision when its content changed. */
@@ -421,5 +469,5 @@ export function createLayoutService(ctx) {
     state.delete(runId);
   }
 
-  return { get, recompute, attach, detach, idle, forget };
+  return { get, recompute, setOverrides, attach, detach, idle, forget };
 }
