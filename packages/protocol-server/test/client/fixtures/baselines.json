@@ -1,0 +1,21 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.912Z",
+    "request": "GET /api/sim/baselines"
+  },
+  "body": {
+    "items": [
+      {
+        "name": "store-v2",
+        "description": "Online Store API 2.0.0 golden run",
+        "maintainers": [
+          "alice@team.test"
+        ],
+        "latestRevision": 2,
+        "createdBy": "alice@team.test",
+        "createdAt": "2026-10-29T11:29:28.824Z",
+        "updatedAt": "2026-10-29T11:29:28.855Z"
+      }
+    ]
+  }
+}

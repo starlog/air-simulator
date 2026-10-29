@@ -1,0 +1,407 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.899Z",
+    "request": "GET /api/sim/runs/r-20261029-zs2t/coverage"
+  },
+  "body": {
+    "runId": "r-20261029-zs2t",
+    "items": [
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "GET /categories",
+        "classification": "unchanged",
+        "decision": "bypass",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 0,
+          "cosmetic": 0,
+          "serverImpact": 0,
+          "summary": []
+        },
+        "calls": 1,
+        "errorRate": 0,
+        "p95": 48.5,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "GET /products",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 15,
+          "cosmetic": 1,
+          "serverImpact": 6,
+          "summary": [
+            "optionalField",
+            "requiredField",
+            "optionalField",
+            "removed",
+            "type"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "POST /products",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 8,
+          "cosmetic": 0,
+          "serverImpact": 5,
+          "summary": [
+            "optionalField",
+            "requiredField",
+            "optionalField",
+            "removed",
+            "type"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "GET /products/{productId}",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 5,
+          "cosmetic": 0,
+          "serverImpact": 2,
+          "summary": [
+            "optionalField",
+            "requiredField",
+            "optionalField",
+            "removed",
+            "type"
+          ]
+        },
+        "calls": 1,
+        "errorRate": 0,
+        "p95": 19.5,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "PUT /products/{productId}",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 8,
+          "cosmetic": 0,
+          "serverImpact": 5,
+          "summary": [
+            "optionalField",
+            "requiredField",
+            "optionalField",
+            "removed",
+            "type"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "POST /customers",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 7,
+          "cosmetic": 0,
+          "serverImpact": 6,
+          "summary": [
+            "requiredField",
+            "requiredField",
+            "removed",
+            "requiredField",
+            "requiredField"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "GET /customers/{customerId}",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 3,
+          "cosmetic": 0,
+          "serverImpact": 2,
+          "summary": [
+            "requiredField",
+            "requiredField",
+            "removed"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "GET /orders",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 22,
+          "cosmetic": 1,
+          "serverImpact": 11,
+          "summary": [
+            "optionalField",
+            "requiredField",
+            "type",
+            "requiredField",
+            "requiredField"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "POST /orders",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 16,
+          "cosmetic": 2,
+          "serverImpact": 9,
+          "summary": [
+            "removed",
+            "optionalField",
+            "requiredField",
+            "type",
+            "requiredField"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "GET /orders/{orderId}",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 10,
+          "cosmetic": 0,
+          "serverImpact": 6,
+          "summary": [
+            "optionalField",
+            "requiredField",
+            "type",
+            "requiredField",
+            "requiredField"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "POST /orders/{orderId}/cancel",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 12,
+          "cosmetic": 1,
+          "serverImpact": 7,
+          "summary": [
+            "optionalField",
+            "requiredField",
+            "type",
+            "requiredField",
+            "requiredField"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "GET /products/{productId}/reviews",
+        "classification": "unchanged",
+        "decision": "bypass",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 0,
+          "cosmetic": 0,
+          "serverImpact": 0,
+          "summary": []
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "POST /products/{productId}/reviews",
+        "classification": "unchanged",
+        "decision": "bypass",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 0,
+          "cosmetic": 0,
+          "serverImpact": 0,
+          "summary": []
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "PATCH /customers/{customerId}",
+        "classification": "changed",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 6,
+          "cosmetic": 0,
+          "serverImpact": 4,
+          "summary": [
+            "requiredField",
+            "requiredField",
+            "removed",
+            "optionalField",
+            "optionalField"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "POST /products/{productId}/archive",
+        "classification": "added",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 1,
+          "cosmetic": 0,
+          "serverImpact": 1,
+          "summary": [
+            "added"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "POST /orders/{orderId}/payments",
+        "classification": "added",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 1,
+          "cosmetic": 0,
+          "serverImpact": 1,
+          "summary": [
+            "added"
+          ]
+        },
+        "calls": 1,
+        "errorRate": 0,
+        "p95": 19.5,
+        "violations": 1
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "GET /orders/{orderId}/payments",
+        "classification": "added",
+        "decision": "simulate",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 1,
+          "cosmetic": 0,
+          "serverImpact": 1,
+          "summary": [
+            "added"
+          ]
+        },
+        "calls": 0,
+        "errorRate": 0,
+        "p95": 0,
+        "violations": 0
+      },
+      {
+        "serviceId": "store-api",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "operationKey": "DELETE /products/{productId}",
+        "classification": "removed",
+        "decision": "reject",
+        "decidedBy": "classification",
+        "causes": {
+          "count": 1,
+          "cosmetic": 0,
+          "serverImpact": 1,
+          "summary": [
+            "removed"
+          ]
+        },
+        "calls": 1,
+        "errorRate": 0,
+        "p95": 0.95,
+        "violations": 0
+      }
+    ]
+  }
+}

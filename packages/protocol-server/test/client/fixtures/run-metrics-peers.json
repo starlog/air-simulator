@@ -1,0 +1,131 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.892Z",
+    "request": "GET /api/sim/runs/r-20261029-zs2t/metrics?step=5s&groupBy=serviceId,peer,direction"
+  },
+  "body": {
+    "runId": "r-20261029-zs2t",
+    "step": "5s",
+    "groupBy": [
+      "serviceId",
+      "peer",
+      "direction"
+    ],
+    "series": [
+      {
+        "group": {
+          "serviceId": "store-api",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "direction": "ingress"
+        },
+        "count": 4,
+        "errors": 0,
+        "bytesIn": 13,
+        "bytesOut": 865,
+        "latency": [
+          1,
+          0,
+          0,
+          0,
+          2,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 1,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 15,
+        "p95": 43.99999999999999,
+        "p99": 48.8,
+        "errorRate": 0
+      },
+      {
+        "group": {
+          "serviceId": "store-web",
+          "peer": {
+            "from": "host",
+            "to": "store-web"
+          },
+          "direction": "ingress"
+        },
+        "count": 4,
+        "errors": 0,
+        "bytesIn": 0,
+        "bytesOut": 1927,
+        "latency": [
+          0,
+          0,
+          1,
+          0,
+          1,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 0,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 20,
+        "p95": 47,
+        "p99": 49.4,
+        "errorRate": 0
+      },
+      {
+        "group": {
+          "serviceId": "store-web",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "direction": "egress"
+        },
+        "count": 4,
+        "errors": 0,
+        "bytesIn": 13,
+        "bytesOut": 865,
+        "latency": [
+          1,
+          0,
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 0,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 10,
+        "p95": 43.99999999999999,
+        "p99": 48.8,
+        "errorRate": 0
+      }
+    ]
+  }
+}

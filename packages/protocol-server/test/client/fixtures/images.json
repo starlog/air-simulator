@@ -1,0 +1,61 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.907Z",
+    "request": "GET /api/sim/images"
+  },
+  "body": {
+    "items": [
+      {
+        "_id": "sha256:f34fe657ff317a0fe599c6bd23e30d31abeec50dedf3d1ba438dbd8e50cf89df",
+        "lastUsedAt": null,
+        "metadata": {
+          "serverName": "store-api",
+          "releaseVersion": "3.6.0-dev.2",
+          "protocols": [
+            {
+              "name": "Online Store API",
+              "version": "1.1.0",
+              "featuresVersion": "2.0.0",
+              "extraFeatures": [
+                "POST /orders/*/payments",
+                "GET /orders/*/payments"
+              ]
+            }
+          ],
+          "metaEndpoint": null,
+          "sources": {
+            "serverName": "label",
+            "releaseVersion": "label",
+            "protocols": "label"
+          },
+          "unverified": false,
+          "platform": "linux/arm64",
+          "imageId": "sha256:f34fe657ff317a0fe599c6bd23e30d31abeec50dedf3d1ba438dbd8e50cf89df"
+        },
+        "platform": "linux/arm64",
+        "refs": [
+          {
+            "ref": "aircode/store-api:rec-dfab37",
+            "taggedAt": "2026-10-29T11:29:28.774Z",
+            "taggedBy": "alice@team.test"
+          }
+        ],
+        "sizeBytes": 234473024,
+        "tagHistory": [
+          {
+            "ref": "aircode/store-api:rec-dfab37",
+            "previousId": "sha256:7d1f29bb6188d44cbfa615a9cdebbc194850688c9012d4d1faaaa475d7dceabe",
+            "at": "2026-10-29T11:29:28.774Z",
+            "by": "alice@team.test"
+          }
+        ],
+        "uploadedAt": "2026-10-29T11:29:28.754Z",
+        "uploadedBy": {
+          "id": "092536f6-1047-411e-8c3d-629bc3f57e81",
+          "email": "alice@team.test"
+        },
+        "id": "sha256:f34fe657ff317a0fe599c6bd23e30d31abeec50dedf3d1ba438dbd8e50cf89df"
+      }
+    ]
+  }
+}

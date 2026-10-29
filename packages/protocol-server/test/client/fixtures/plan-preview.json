@@ -1,0 +1,286 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.965Z",
+    "request": "POST /api/sim/plans/preview",
+    "requestBody": "examples/golden-store/sim-rest.yaml (compat inlined)"
+  },
+  "body": {
+    "services": [
+      {
+        "serviceId": "store-api",
+        "virtual": false,
+        "image": {
+          "ref": "aircode/store-api:3.4.1",
+          "id": "sha256:7d1f29bb6188d44cbfa615a9cdebbc194850688c9012d4d1faaaa475d7dceabe",
+          "platform": "linux/arm64",
+          "labels": {
+            "io.aircode.sim.server.name": "store-api",
+            "io.aircode.sim.server.version": "3.4.1"
+          },
+          "healthcheck": false
+        },
+        "metadata": {
+          "serverName": "store-api",
+          "releaseVersion": "3.4.1",
+          "protocols": [],
+          "metaEndpoint": null,
+          "sources": {
+            "serverName": "label",
+            "releaseVersion": "label",
+            "protocols": null
+          },
+          "unverified": false,
+          "platform": "linux/arm64",
+          "imageId": "sha256:7d1f29bb6188d44cbfa615a9cdebbc194850688c9012d4d1faaaa475d7dceabe"
+        },
+        "serves": [
+          {
+            "protocol": "Online Store API",
+            "name": "Online Store API",
+            "type": "rest",
+            "port": 8080,
+            "S": "1.1.0",
+            "T": "2.0.0",
+            "resolvedBy": "compat:0"
+          }
+        ],
+        "operations": [
+          {
+            "protocol": "Online Store API",
+            "key": "GET /categories",
+            "classification": "unchanged",
+            "decision": "bypass",
+            "decidedBy": "classification",
+            "causes": ""
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "GET /products",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "optionalField; requiredField; optionalField; removed; type; text; requiredField; removed; removed; removed; optionalField; optionalField; optionalField; removed; removed"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "POST /products",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "optionalField; requiredField; optionalField; removed; type; optionalField; removed; type"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "GET /products/{productId}",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "optionalField; requiredField; optionalField; removed; type"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "PUT /products/{productId}",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "optionalField; requiredField; optionalField; removed; type; optionalField; removed; type"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "POST /customers",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "requiredField; requiredField; removed; requiredField; requiredField; optionalField; removed"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "GET /customers/{customerId}",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "requiredField; requiredField; removed"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "GET /orders",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "optionalField; requiredField; type; requiredField; requiredField; optionalField; removed; enum; enum; type; text; requiredField; removed; removed; removed; optionalField; optionalField; optionalField; removed; removed; enum; enum"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "POST /orders",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "removed; optionalField; requiredField; type; requiredField; requiredField; optionalField; removed; enum; enum; type; text; requiredField; type; added; text"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "GET /orders/{orderId}",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "optionalField; requiredField; type; requiredField; requiredField; optionalField; removed; enum; enum; type"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "POST /orders/{orderId}/cancel",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "optionalField; requiredField; type; requiredField; requiredField; optionalField; removed; enum; enum; type; text; added"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "GET /products/{productId}/reviews",
+            "classification": "unchanged",
+            "decision": "bypass",
+            "decidedBy": "classification",
+            "causes": ""
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "POST /products/{productId}/reviews",
+            "classification": "unchanged",
+            "decision": "bypass",
+            "decidedBy": "classification",
+            "causes": ""
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "PATCH /customers/{customerId}",
+            "classification": "changed",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "requiredField; requiredField; removed; optionalField; optionalField; removed"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "POST /products/{productId}/archive",
+            "classification": "added",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "added"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "POST /orders/{orderId}/payments",
+            "classification": "added",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "added"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "GET /orders/{orderId}/payments",
+            "classification": "added",
+            "decision": "simulate",
+            "decidedBy": "classification",
+            "causes": "added"
+          },
+          {
+            "protocol": "Online Store API",
+            "key": "DELETE /products/{productId}",
+            "classification": "removed",
+            "decision": "reject",
+            "decidedBy": "classification",
+            "causes": "removed"
+          }
+        ],
+        "warnings": []
+      },
+      {
+        "serviceId": "store-db",
+        "virtual": false,
+        "image": {
+          "ref": "mongo:7",
+          "id": "sha256:9650758f83af117fc96699f030a44f9300bed839734e67012f56df05b2fd6290",
+          "platform": "linux/arm64",
+          "labels": {
+            "org.opencontainers.image.version": "22.04"
+          },
+          "healthcheck": false
+        },
+        "metadata": {
+          "serverName": "mongo",
+          "releaseVersion": "7.0.0",
+          "protocols": [],
+          "metaEndpoint": null,
+          "sources": {
+            "serverName": "config",
+            "releaseVersion": "config",
+            "protocols": null
+          },
+          "unverified": true,
+          "platform": "linux/arm64",
+          "imageId": "sha256:9650758f83af117fc96699f030a44f9300bed839734e67012f56df05b2fd6290"
+        },
+        "serves": [
+          {
+            "protocol": "tcp",
+            "type": "tcp",
+            "port": 27017,
+            "S": null,
+            "T": null,
+            "resolvedBy": null
+          }
+        ],
+        "operations": [],
+        "warnings": []
+      },
+      {
+        "serviceId": "store-web",
+        "virtual": false,
+        "image": {
+          "ref": "aircode/store-web:5.0.0-rc.2",
+          "id": "sha256:36c4ec0a2382528875cb55c591863821bac3461e9120c7eb9385868af348b3e5",
+          "platform": "linux/arm64",
+          "labels": {
+            "io.aircode.sim.server.name": "store-web",
+            "io.aircode.sim.server.version": "5.0.0-rc.2"
+          },
+          "healthcheck": false
+        },
+        "metadata": {
+          "serverName": "store-web",
+          "releaseVersion": "5.0.0-rc.2",
+          "protocols": [],
+          "metaEndpoint": null,
+          "sources": {
+            "serverName": "label",
+            "releaseVersion": "label",
+            "protocols": null
+          },
+          "unverified": false,
+          "platform": "linux/arm64",
+          "imageId": "sha256:36c4ec0a2382528875cb55c591863821bac3461e9120c7eb9385868af348b3e5"
+        },
+        "serves": [
+          {
+            "protocol": "http",
+            "type": "http",
+            "port": 3000,
+            "S": null,
+            "T": null,
+            "resolvedBy": null
+          }
+        ],
+        "operations": [],
+        "warnings": []
+      }
+    ],
+    "protocols": [
+      {
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "name": "Online Store API",
+        "type": "rest",
+        "targetVersion": "2.0.0",
+        "versionDocId": "486d1026-3015-47be-a6f8-8d93d87b0ea3"
+      }
+    ],
+    "warnings": []
+  }
+}

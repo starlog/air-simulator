@@ -1,0 +1,234 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.889Z",
+    "request": "GET /api/sim/runs/r-20261029-zs2t/metrics?step=5s&groupBy=serviceId,operationKey,decision,statusClass"
+  },
+  "body": {
+    "runId": "r-20261029-zs2t",
+    "step": "5s",
+    "groupBy": [
+      "serviceId",
+      "operationKey",
+      "decision",
+      "statusClass"
+    ],
+    "series": [
+      {
+        "group": {
+          "serviceId": "store-web",
+          "operationKey": null,
+          "decision": "passthrough",
+          "statusClass": "2xx"
+        },
+        "count": 6,
+        "errors": 0,
+        "bytesIn": 0,
+        "bytesOut": 2371,
+        "latency": [
+          0,
+          0,
+          1,
+          1,
+          1,
+          3,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 0,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 20,
+        "p95": 46.99999999999999,
+        "p99": 49.39999999999999,
+        "errorRate": 0
+      },
+      {
+        "group": {
+          "serviceId": "store-web",
+          "operationKey": null,
+          "decision": "passthrough",
+          "statusClass": "4xx"
+        },
+        "count": 2,
+        "errors": 0,
+        "bytesIn": 13,
+        "bytesOut": 421,
+        "latency": [
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 0,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 1,
+        "p95": 19,
+        "p99": 19.8,
+        "errorRate": 0
+      },
+      {
+        "group": {
+          "serviceId": "store-api",
+          "operationKey": "GET /products/{productId}",
+          "decision": "simulate",
+          "statusClass": "2xx"
+        },
+        "count": 1,
+        "errors": 0,
+        "bytesIn": 0,
+        "bytesOut": 382,
+        "latency": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 0,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 15,
+        "p95": 19.5,
+        "p99": 19.9,
+        "errorRate": 0
+      },
+      {
+        "group": {
+          "serviceId": "store-api",
+          "operationKey": "GET /categories",
+          "decision": "bypass",
+          "statusClass": "2xx"
+        },
+        "count": 1,
+        "errors": 0,
+        "bytesIn": 0,
+        "bytesOut": 62,
+        "latency": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 0,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 35,
+        "p95": 48.5,
+        "p99": 49.7,
+        "errorRate": 0
+      },
+      {
+        "group": {
+          "serviceId": "store-api",
+          "operationKey": "POST /orders/{orderId}/payments",
+          "decision": "simulate",
+          "statusClass": "4xx"
+        },
+        "count": 1,
+        "errors": 0,
+        "bytesIn": 13,
+        "bytesOut": 334,
+        "latency": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 1,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 15,
+        "p95": 19.5,
+        "p99": 19.9,
+        "errorRate": 0
+      },
+      {
+        "group": {
+          "serviceId": "store-api",
+          "operationKey": "DELETE /products/{productId}",
+          "decision": "reject",
+          "statusClass": "4xx"
+        },
+        "count": 1,
+        "errors": 0,
+        "bytesIn": 0,
+        "bytesOut": 87,
+        "latency": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 0,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 0.5,
+        "p95": 0.95,
+        "p99": 0.99,
+        "errorRate": 0
+      }
+    ]
+  }
+}

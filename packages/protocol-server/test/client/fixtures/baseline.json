@@ -1,0 +1,23 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.914Z",
+    "request": "GET /api/sim/baselines/store-v2"
+  },
+  "body": {
+    "name": "store-v2",
+    "description": "Online Store API 2.0.0 golden run",
+    "maintainers": [
+      "alice@team.test"
+    ],
+    "revision": 2,
+    "latestRevision": 2,
+    "config": "# revision 2\napiVersion: airsim/v1\nname: store-v2-rest\nprotocols:\n  - ref: Online Store API\n    version: 2.0.0\nconformance:\n  fixtures:\n    - operation: POST /orders/*\n      request:\n        path: /orders\n        headers:\n          Idempotency-Key: golden-0001\n        body:\n          items:\n            - productId: p-1001\n              quantity: 1\n  auth:\n    headers:\n      Authorization: Bearer test-token\nservices:\n  - id: store-api\n    image: ${STORE_API_IMAGE:-aircode/store-api:3.4.1}\n    serves:\n      - protocol: Online Store API\n        port: 8080\n        systemPaths:\n          - /health\n    healthcheck:\n      http:\n        port: 8080\n        path: /health\n    dependsOn:\n      - service: store-db\n        condition: healthy\n    env:\n      DB_URL: mongodb://store-db:27017/store\n    simulation:\n      stubs:\n        - operation: POST /orders/{orderId}/payments\n          respond:\n            status: 201\n            body:\n              status: succeeded\n  - id: store-db\n    image: mongo:7\n    serves:\n      - protocol: tcp\n        port: 27017\n    healthcheck:\n      tcp:\n        port: 27017\n    metadataOverride: true\n    metadata:\n      serverName: mongo\n      releaseVersion: 7.0.0\n  - id: store-web\n    image: aircode/store-web:5.0.0-rc.2\n    serves:\n      - protocol: http\n        port: 3000\n    expose:\n      - port: 3000\n    consumes:\n      - store-api\ncompat:\n  - serverName: store-api\n    releaseRange: \">=3.2.0 <3.6.0\"\n    protocol: Online Store API\n    protocolVersion: 1.1.0\n  - serverName: store-api\n    releaseRange: \">=3.6.0-0\"\n    protocol: Online Store API\n    protocolVersion: 2.0.0\n",
+    "note": "second",
+    "author": "alice@team.test",
+    "createdAt": "2026-10-29T11:29:28.856Z",
+    "imageIds": {
+      "mongo:7": "sha256:9650758f83af117fc96699f030a44f9300bed839734e67012f56df05b2fd6290",
+      "aircode/store-web:5.0.0-rc.2": "sha256:36c4ec0a2382528875cb55c591863821bac3461e9120c7eb9385868af348b3e5"
+    }
+  }
+}

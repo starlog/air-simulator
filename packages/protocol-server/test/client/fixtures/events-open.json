@@ -1,0 +1,10 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.905Z",
+    "request": "GET /api/sim/runs/r-20261029-zs2t/events?phase=open"
+  },
+  "body": {
+    "items": [],
+    "nextCursor": null
+  }
+}

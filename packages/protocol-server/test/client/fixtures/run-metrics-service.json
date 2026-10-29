@@ -1,0 +1,81 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.886Z",
+    "request": "GET /api/sim/runs/r-20261029-zs2t/metrics?step=5s&groupBy=serviceId"
+  },
+  "body": {
+    "runId": "r-20261029-zs2t",
+    "step": "5s",
+    "groupBy": [
+      "serviceId"
+    ],
+    "series": [
+      {
+        "group": {
+          "serviceId": "store-web"
+        },
+        "count": 8,
+        "errors": 0,
+        "bytesIn": 13,
+        "bytesOut": 2792,
+        "latency": [
+          1,
+          0,
+          1,
+          1,
+          2,
+          3,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 0,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 15,
+        "p95": 46,
+        "p99": 49.2,
+        "errorRate": 0
+      },
+      {
+        "group": {
+          "serviceId": "store-api"
+        },
+        "count": 4,
+        "errors": 0,
+        "bytesIn": 13,
+        "bytesOut": 865,
+        "latency": [
+          1,
+          0,
+          0,
+          0,
+          2,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "violations": {
+          "request": 1,
+          "response": 0
+        },
+        "t": "2026-10-29T11:29:25.000Z",
+        "p50": 15,
+        "p95": 43.99999999999999,
+        "p99": 48.8,
+        "errorRate": 0
+      }
+    ]
+  }
+}

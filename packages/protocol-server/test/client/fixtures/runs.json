@@ -1,0 +1,654 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.876Z",
+    "request": "GET /api/sim/runs"
+  },
+  "body": {
+    "items": [
+      {
+        "runId": "r-20261029-zs2t",
+        "name": "store-v2-rest",
+        "description": "",
+        "config": {
+          "apiVersion": "airsim/v1",
+          "name": "store-v2-rest",
+          "protocols": [
+            {
+              "ref": "Online Store API",
+              "version": "2.0.0"
+            }
+          ],
+          "compat": [
+            {
+              "serverName": "store-api",
+              "releaseRange": ">=3.2.0 <3.6.0",
+              "protocol": "Online Store API",
+              "protocolVersion": "1.1.0"
+            },
+            {
+              "serverName": "store-api",
+              "releaseRange": ">=3.6.0-0",
+              "protocol": "Online Store API",
+              "protocolVersion": "2.0.0"
+            }
+          ],
+          "conformance": {
+            "timeout": 10000,
+            "fixtures": [
+              {
+                "operation": "POST /orders/*",
+                "request": {
+                  "path": "/orders",
+                  "headers": {
+                    "Idempotency-Key": "golden-0001"
+                  },
+                  "body": {
+                    "items": [
+                      {
+                        "productId": "p-1001",
+                        "quantity": 1
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "auth": {
+              "headers": {
+                "Authorization": "Bearer test-token"
+              }
+            }
+          },
+          "services": [
+            {
+              "id": "store-api",
+              "image": "aircode/store-api:3.4.1",
+              "env": {
+                "DB_URL": "mongodb://store-db:27017/store"
+              },
+              "serves": [
+                {
+                  "protocol": "Online Store API",
+                  "port": 8080,
+                  "systemPaths": [
+                    "/health"
+                  ]
+                }
+              ],
+              "dependsOn": [
+                {
+                  "service": "store-db",
+                  "condition": "healthy"
+                }
+              ],
+              "healthcheck": {
+                "interval": 2000,
+                "timeout": 1000,
+                "retries": 3,
+                "http": {
+                  "port": 8080,
+                  "path": "/health"
+                }
+              },
+              "simulation": {
+                "changeSensitivity": "any",
+                "addedPolicy": "simulate",
+                "changedPolicy": "simulate",
+                "removedPolicy": "reject",
+                "unknownPolicy": "bypass",
+                "legacyPathPolicy": "bypass",
+                "pendingPolicy": "simulate",
+                "validateRequests": "log",
+                "rejectResponse": {
+                  "rest": {
+                    "status": 410
+                  },
+                  "jsonrpc": {
+                    "code": -32601
+                  },
+                  "wsHandshake": {
+                    "status": 404
+                  }
+                },
+                "changedClientPolicy": "forward",
+                "changedPushPolicy": "synthesize",
+                "strictTransform": false,
+                "enumMap": {},
+                "wsRejectClose": null,
+                "overrides": [],
+                "stubs": [
+                  {
+                    "operation": "POST /orders/{orderId}/payments",
+                    "respond": {
+                      "status": 201,
+                      "body": {
+                        "status": "succeeded"
+                      }
+                    }
+                  }
+                ],
+                "triggers": []
+              },
+              "resources": {
+                "cpus": 2,
+                "memory": 2147483648,
+                "memoryReservation": 268435456
+              },
+              "pidsLimit": 1024,
+              "startupTimeout": 120000,
+              "failFast": true,
+              "restart": "no",
+              "stopGracePeriod": 10000,
+              "proxy": {
+                "decisionHeader": true,
+                "upstreamTimeout": 30000
+              },
+              "capture": {
+                "maxBodyBytes": 65536,
+                "redact": [],
+                "redactDefaults": true
+              },
+              "strictMetadata": false,
+              "virtual": false,
+              "files": [],
+              "expose": [],
+              "consumes": [],
+              "metadataOverride": false
+            },
+            {
+              "id": "store-db",
+              "image": "mongo:7",
+              "serves": [
+                {
+                  "protocol": "tcp",
+                  "port": 27017
+                }
+              ],
+              "metadata": {
+                "serverName": "mongo",
+                "releaseVersion": "7.0.0"
+              },
+              "metadataOverride": true,
+              "healthcheck": {
+                "interval": 2000,
+                "timeout": 1000,
+                "retries": 3,
+                "tcp": {
+                  "port": 27017
+                }
+              },
+              "resources": {
+                "cpus": 2,
+                "memory": 2147483648,
+                "memoryReservation": 268435456
+              },
+              "pidsLimit": 1024,
+              "startupTimeout": 120000,
+              "failFast": true,
+              "restart": "no",
+              "stopGracePeriod": 10000,
+              "proxy": {
+                "decisionHeader": true,
+                "upstreamTimeout": 30000
+              },
+              "simulation": {
+                "changeSensitivity": "any",
+                "addedPolicy": "simulate",
+                "changedPolicy": "simulate",
+                "removedPolicy": "reject",
+                "unknownPolicy": "bypass",
+                "legacyPathPolicy": "bypass",
+                "pendingPolicy": "simulate",
+                "validateRequests": "log",
+                "rejectResponse": {
+                  "rest": {
+                    "status": 410
+                  },
+                  "jsonrpc": {
+                    "code": -32601
+                  },
+                  "wsHandshake": {
+                    "status": 404
+                  }
+                },
+                "changedClientPolicy": "forward",
+                "changedPushPolicy": "synthesize",
+                "strictTransform": false,
+                "enumMap": {},
+                "wsRejectClose": null,
+                "overrides": [],
+                "stubs": [],
+                "triggers": []
+              },
+              "capture": {
+                "maxBodyBytes": 65536,
+                "redact": [],
+                "redactDefaults": true
+              },
+              "strictMetadata": false,
+              "virtual": false,
+              "env": {},
+              "files": [],
+              "dependsOn": [],
+              "expose": [],
+              "consumes": []
+            },
+            {
+              "id": "store-web",
+              "image": "aircode/store-web:5.0.0-rc.2",
+              "serves": [
+                {
+                  "protocol": "http",
+                  "port": 3000
+                }
+              ],
+              "expose": [
+                {
+                  "port": 3000
+                }
+              ],
+              "consumes": [
+                "store-api"
+              ],
+              "resources": {
+                "cpus": 2,
+                "memory": 2147483648,
+                "memoryReservation": 268435456
+              },
+              "pidsLimit": 1024,
+              "healthcheck": {
+                "interval": 2000,
+                "timeout": 1000,
+                "retries": 3
+              },
+              "startupTimeout": 120000,
+              "failFast": true,
+              "restart": "no",
+              "stopGracePeriod": 10000,
+              "proxy": {
+                "decisionHeader": true,
+                "upstreamTimeout": 30000
+              },
+              "simulation": {
+                "changeSensitivity": "any",
+                "addedPolicy": "simulate",
+                "changedPolicy": "simulate",
+                "removedPolicy": "reject",
+                "unknownPolicy": "bypass",
+                "legacyPathPolicy": "bypass",
+                "pendingPolicy": "simulate",
+                "validateRequests": "log",
+                "rejectResponse": {
+                  "rest": {
+                    "status": 410
+                  },
+                  "jsonrpc": {
+                    "code": -32601
+                  },
+                  "wsHandshake": {
+                    "status": 404
+                  }
+                },
+                "changedClientPolicy": "forward",
+                "changedPushPolicy": "synthesize",
+                "strictTransform": false,
+                "enumMap": {},
+                "wsRejectClose": null,
+                "overrides": [],
+                "stubs": [],
+                "triggers": []
+              },
+              "capture": {
+                "maxBodyBytes": 65536,
+                "redact": [],
+                "redactDefaults": true
+              },
+              "strictMetadata": false,
+              "virtual": false,
+              "env": {},
+              "files": [],
+              "dependsOn": [],
+              "metadataOverride": false
+            }
+          ],
+          "run": {
+            "audit": {
+              "onViolation": "stop"
+            },
+            "cleanupOnFailure": true,
+            "keepContainers": false,
+            "allowUnsafe": false,
+            "ttl": 28800000,
+            "idleTimeout": 7200000
+          }
+        },
+        "configHash": "7cc4e8c7749de324a0704358f77c8c9ec5c2c4f4b9ec2bec28650e2f7beda09c",
+        "status": "running",
+        "cleanup": null,
+        "protocols": [
+          {
+            "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+            "name": "Online Store API",
+            "type": "rest",
+            "targetVersion": "2.0.0",
+            "versionDocId": "486d1026-3015-47be-a6f8-8d93d87b0ea3"
+          }
+        ],
+        "eventCount": 25,
+        "swaps": [],
+        "expose": [
+          {
+            "serviceId": "store-web",
+            "port": 3000,
+            "hostPort": 22400,
+            "url": "http://127.0.0.1:22400"
+          }
+        ],
+        "owner": {
+          "kind": "user",
+          "id": "092536f6-1047-411e-8c3d-629bc3f57e81",
+          "email": "alice@team.test"
+        },
+        "lastActivityAt": "2026-10-29T11:29:25.083Z",
+        "createdAt": "2026-10-29T11:29:13.594Z",
+        "updatedAt": "2026-10-29T11:29:25.083Z",
+        "statusHistory": [
+          {
+            "status": "pending",
+            "at": "2026-10-29T11:29:13.594Z",
+            "reason": null
+          },
+          {
+            "status": "preparing",
+            "at": "2026-10-29T11:29:13.596Z",
+            "reason": null
+          },
+          {
+            "status": "starting",
+            "at": "2026-10-29T11:29:13.661Z",
+            "reason": null
+          },
+          {
+            "status": "running",
+            "at": "2026-10-29T11:29:24.550Z",
+            "reason": null
+          }
+        ],
+        "network": {
+          "subnet": "10.231.0.0/20",
+          "ctl": "10.231.0.0/26",
+          "sim": "10.231.0.64/26",
+          "services": {
+            "store-api": "10.231.0.128/26",
+            "store-db": "10.231.0.192/26",
+            "store-web": "10.231.1.0/26"
+          }
+        },
+        "proxyImage": {
+          "ref": "aircode/air-proxy:0.1.0",
+          "id": "sha256:2f597ae405db79aad28338391b4199f9b420e493c85a98d4310690f379ab70df"
+        },
+        "topology": {
+          "runId": "r-20261029-zs2t",
+          "subnet": "10.231.0.0/20",
+          "ctlGateway": "10.231.0.1",
+          "simGateway": "10.231.0.65",
+          "networks": [
+            {
+              "kind": "ctl",
+              "name": "airsim_r-20261029-zs2t_ctl",
+              "subnet": "10.231.0.0/26",
+              "gateway": "10.231.0.1"
+            },
+            {
+              "kind": "sim",
+              "name": "airsim_r-20261029-zs2t_sim",
+              "subnet": "10.231.0.64/26",
+              "gateway": "10.231.0.65"
+            },
+            {
+              "kind": "svc",
+              "serviceId": "store-api",
+              "name": "airsim_r-20261029-zs2t_svc_store-api",
+              "subnet": "10.231.0.128/26",
+              "gateway": "10.231.0.129",
+              "proxyIp": "10.231.0.130",
+              "targetIp": "10.231.0.131"
+            },
+            {
+              "kind": "svc",
+              "serviceId": "store-db",
+              "name": "airsim_r-20261029-zs2t_svc_store-db",
+              "subnet": "10.231.0.192/26",
+              "gateway": "10.231.0.193",
+              "proxyIp": "10.231.0.194",
+              "targetIp": "10.231.0.195"
+            },
+            {
+              "kind": "svc",
+              "serviceId": "store-web",
+              "name": "airsim_r-20261029-zs2t_svc_store-web",
+              "subnet": "10.231.1.0/26",
+              "gateway": "10.231.1.1",
+              "proxyIp": "10.231.1.2",
+              "targetIp": "10.231.1.3"
+            }
+          ],
+          "driver": {
+            "container": "airsim_r-20261029-zs2t_driver",
+            "ctl": {
+              "name": "airsim_r-20261029-zs2t_ctl",
+              "ip": "10.231.0.13"
+            },
+            "sim": {
+              "name": "airsim_r-20261029-zs2t_sim",
+              "ip": "10.231.0.77"
+            }
+          },
+          "services": [
+            {
+              "serviceId": "store-api",
+              "virtual": false,
+              "containers": {
+                "target": "airsim_r-20261029-zs2t_store-api",
+                "proxy": "airsim_r-20261029-zs2t_store-api_proxy"
+              },
+              "networks": {
+                "ctl": {
+                  "name": "airsim_r-20261029-zs2t_ctl",
+                  "ip": "10.231.0.10"
+                },
+                "sim": {
+                  "name": "airsim_r-20261029-zs2t_sim",
+                  "ip": "10.231.0.74"
+                },
+                "svc": {
+                  "name": "airsim_r-20261029-zs2t_svc_store-api",
+                  "proxyIp": "10.231.0.130",
+                  "targetIp": "10.231.0.131"
+                }
+              },
+              "proxyAliasesOnSvc": [
+                "store-db",
+                "store-web"
+              ],
+              "targetAlias": "target",
+              "ingress": [
+                {
+                  "port": 8080,
+                  "mode": "protocol"
+                }
+              ],
+              "egress": [
+                {
+                  "port": 3000,
+                  "mode": "http",
+                  "destinations": [
+                    {
+                      "serviceId": "store-web",
+                      "simIp": "10.231.0.76",
+                      "port": 3000
+                    }
+                  ]
+                },
+                {
+                  "port": 27017,
+                  "mode": "tcp",
+                  "destinations": [
+                    {
+                      "serviceId": "store-db",
+                      "simIp": "10.231.0.75",
+                      "port": 27017
+                    }
+                  ]
+                }
+              ],
+              "peers": {
+                "10.231.0.75": "store-db",
+                "10.231.0.76": "store-web",
+                "10.231.0.77": "driver"
+              },
+              "ctlGateway": "10.231.0.1"
+            },
+            {
+              "serviceId": "store-db",
+              "virtual": false,
+              "containers": {
+                "target": "airsim_r-20261029-zs2t_store-db",
+                "proxy": "airsim_r-20261029-zs2t_store-db_proxy"
+              },
+              "networks": {
+                "ctl": {
+                  "name": "airsim_r-20261029-zs2t_ctl",
+                  "ip": "10.231.0.11"
+                },
+                "sim": {
+                  "name": "airsim_r-20261029-zs2t_sim",
+                  "ip": "10.231.0.75"
+                },
+                "svc": {
+                  "name": "airsim_r-20261029-zs2t_svc_store-db",
+                  "proxyIp": "10.231.0.194",
+                  "targetIp": "10.231.0.195"
+                }
+              },
+              "proxyAliasesOnSvc": [
+                "store-api",
+                "store-web"
+              ],
+              "targetAlias": "target",
+              "ingress": [
+                {
+                  "port": 27017,
+                  "mode": "tcp"
+                }
+              ],
+              "egress": [
+                {
+                  "port": 3000,
+                  "mode": "http",
+                  "destinations": [
+                    {
+                      "serviceId": "store-web",
+                      "simIp": "10.231.0.76",
+                      "port": 3000
+                    }
+                  ]
+                },
+                {
+                  "port": 8080,
+                  "mode": "protocol",
+                  "destinations": [
+                    {
+                      "serviceId": "store-api",
+                      "simIp": "10.231.0.74",
+                      "port": 8080
+                    }
+                  ]
+                }
+              ],
+              "peers": {
+                "10.231.0.74": "store-api",
+                "10.231.0.76": "store-web",
+                "10.231.0.77": "driver"
+              },
+              "ctlGateway": "10.231.0.1"
+            },
+            {
+              "serviceId": "store-web",
+              "virtual": false,
+              "containers": {
+                "target": "airsim_r-20261029-zs2t_store-web",
+                "proxy": "airsim_r-20261029-zs2t_store-web_proxy"
+              },
+              "networks": {
+                "ctl": {
+                  "name": "airsim_r-20261029-zs2t_ctl",
+                  "ip": "10.231.0.12"
+                },
+                "sim": {
+                  "name": "airsim_r-20261029-zs2t_sim",
+                  "ip": "10.231.0.76"
+                },
+                "svc": {
+                  "name": "airsim_r-20261029-zs2t_svc_store-web",
+                  "proxyIp": "10.231.1.2",
+                  "targetIp": "10.231.1.3"
+                }
+              },
+              "proxyAliasesOnSvc": [
+                "store-api",
+                "store-db"
+              ],
+              "targetAlias": "target",
+              "ingress": [
+                {
+                  "port": 3000,
+                  "mode": "http"
+                }
+              ],
+              "egress": [
+                {
+                  "port": 8080,
+                  "mode": "protocol",
+                  "destinations": [
+                    {
+                      "serviceId": "store-api",
+                      "simIp": "10.231.0.74",
+                      "port": 8080
+                    }
+                  ]
+                },
+                {
+                  "port": 27017,
+                  "mode": "tcp",
+                  "destinations": [
+                    {
+                      "serviceId": "store-db",
+                      "simIp": "10.231.0.75",
+                      "port": 27017
+                    }
+                  ]
+                }
+              ],
+              "peers": {
+                "10.231.0.74": "store-api",
+                "10.231.0.75": "store-db",
+                "10.231.0.77": "driver"
+              },
+              "ctlGateway": "10.231.0.1"
+            }
+          ]
+        },
+        "warnings": [],
+        "startedAt": "2026-10-29T11:29:24.549Z",
+        "expiresAt": null,
+        "serviceCount": 3,
+        "targetVersions": [
+          "Online Store API@2.0.0"
+        ]
+      }
+    ],
+    "nextCursor": null
+  }
+}

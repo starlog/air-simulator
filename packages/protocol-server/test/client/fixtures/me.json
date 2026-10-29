@@ -1,0 +1,22 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T11:29:40.873Z",
+    "request": "GET /api/sim/me"
+  },
+  "body": {
+    "user": {
+      "id": "092536f6-1047-411e-8c3d-629bc3f57e81",
+      "email": "alice@team.test",
+      "name": "Alice",
+      "role": "member"
+    },
+    "quota": {
+      "maxRuns": 2,
+      "activeRuns": 1
+    },
+    "server": {
+      "authMode": "google",
+      "platform": "linux/arm64"
+    }
+  }
+}
