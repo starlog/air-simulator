@@ -24,12 +24,12 @@ test('parseArgs: M3 options', () => {
   assert.equal(a.options.protocol, 'http');
 });
 
-test('stub commands print not-implemented and exit 1', async () => {
+test('M3 commands are registered and their modules export run()', async () => {
+  // The command tasks replace the stubs, so only the wiring is asserted here.
   for (const c of ['swap', 'assert', 'scenario', 'archive']) {
-    let err = '';
-    const code = await main([c, 'r1'], { out: { write() {} }, err: { write: (s) => { err += s; } }, api: {} });
-    assert.equal(code, 1);
-    assert.match(err, /명령이 아직 구현되지 않았습니다/);
+    assert.ok(COMMANDS.includes(c), c);
+    const mod = await import(`../src/commands/${c}.js`);
+    assert.equal(typeof mod.run, 'function', c);
   }
 });
 
