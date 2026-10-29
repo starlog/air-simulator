@@ -1,0 +1,61 @@
+/* Dashboard card widgets. Uses the theme variables of styles.css (light/dark); fits s/m/l card widths. */
+.wg { container-type: inline-size; min-width: 0; max-width: 100%; font-size: 12px; color: var(--fg); }
+.wg-unknown, .wg-empty { color: var(--fg-muted); padding: 8px 0; font-size: 12px; }
+.wg-table-wrap { overflow-x: auto; max-width: 100%; }
+.wg-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.wg-table th { font-weight: 500; color: var(--fg-muted); padding: 2px 4px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.wg-table td { padding: 3px 4px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-table tr:last-child td { border-bottom: 0; }
+.wg-table th:first-child, .wg-table td:first-child { width: 46%; }
+.wg-l { text-align: left; }
+.wg-r { text-align: right; }
+.wg-key { font-family: var(--mono); font-size: 11px; }
+
+.wg-bars { display: flex; flex-direction: column; gap: 4px; }
+.wg-bar-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
+.wg-bar-label { font-family: var(--mono); font-size: 11px; color: var(--fg-muted); }
+.wg-bar { height: 8px; border-radius: 4px; background: var(--surface); overflow: hidden; display: block; }
+.wg-bar-fill { display: block; height: 100%; border-radius: 4px; }
+.wg-bar-value { font-variant-numeric: tabular-nums; min-width: 28px; text-align: right; }
+.wg-bar-sub { color: var(--fg-muted); font-size: 11px; min-width: 38px; text-align: right; }
+.wg-foot { color: var(--fg-muted); font-size: 11px; text-align: right; margin-top: 2px; }
+
+.wg-tone-ok, .wg-fill-ok { background: var(--ok); fill: var(--ok); }
+.wg-tone-warn, .wg-fill-warn { background: var(--warn); fill: var(--warn); }
+.wg-tone-bad, .wg-fill-bad, .wg-fill-reject { background: var(--error); fill: var(--error); }
+.wg-tone-accent, .wg-fill-accent { background: var(--accent); fill: var(--accent); }
+.wg-tone-muted, .wg-fill-muted { background: var(--muted); fill: var(--muted); }
+.wg-fill-bypass { fill: var(--decision-bypass); }
+.wg-fill-simulate { fill: var(--decision-simulate); }
+.wg-fill-adapt { fill: var(--decision-adapt); }
+.wg-fill-passthrough { fill: var(--decision-passthrough); }
+.wg-bg-ok { background: var(--ok); }
+.wg-bg-bad { background: var(--error); }
+.wg-bg-muted { background: var(--muted); }
+.wg-bg-bypass { background: var(--decision-bypass); }
+.wg-bg-simulate { background: var(--decision-simulate); }
+.wg-bg-reject { background: var(--decision-reject); }
+.wg-bg-adapt { background: var(--decision-adapt); }
+.wg-bg-passthrough { background: var(--decision-passthrough); }
+.wg-slice { stroke: var(--bg); stroke-width: 0.5; }
+
+.wg-donut-box { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wg-donut { width: 96px; height: 96px; flex: none; }
+.wg-donut-text { fill: var(--fg); font-size: 13px; font-weight: 600; }
+.wg-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; flex: 1 1 100px; min-width: 0; }
+.wg-legend li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wg-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.wg-legend-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-legend-value { color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.wg-stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.wg-stat { min-width: 64px; }
+.wg-stat-value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.wg-gauge { color: var(--accent); }
+.wg-stat-label { color: var(--fg-muted); font-size: 11px; }
+
+@container (max-width: 220px) {
+  .wg-donut { width: 72px; height: 72px; }
+  .wg-stat-value { font-size: 16px; }
+  .wg-table th:first-child, .wg-table td:first-child { width: 40%; }
+}
