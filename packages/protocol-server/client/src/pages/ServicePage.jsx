@@ -54,6 +54,31 @@ export const messages = {
     'svc.noPlan': 'Plan이 없습니다.',
     'svc.logs': '로그',
     'svc.restart': '재시작',
+    'svc.col.protocol': '프로토콜',
+    'svc.filter.decision': '결정: 전체',
+    'svc.filter.classification': '분류: 전체',
+    'svc.dir.client': '클라이언트 → 서버',
+    'svc.dir.server': '서버 → 클라이언트',
+    'svc.planRevision': 'Plan 리비전',
+    'svc.src.metadata': '출처',
+    'svc.runtime': '런타임 메타데이터 검증',
+    'svc.runtime.none': '런타임 메타데이터가 아직 수신되지 않았습니다.',
+    'svc.runtime.ok': '준비 단계 메타데이터와 일치합니다.',
+    'svc.runtime.error': '런타임 메타데이터 오류',
+    'svc.mismatch.title': '메타데이터 불일치',
+    'svc.mismatch.recompiled': '런타임 메타데이터로 Plan을 다시 컴파일했습니다 (리비전 {rev}).',
+    'svc.mismatch.failed': '엄격 모드로 서비스가 실패 처리되었습니다 (리비전 {rev}).',
+    'svc.mismatch.field': '필드',
+    'svc.mismatch.prepared': '준비 시',
+    'svc.mismatch.runtime': '런타임',
+    'svc.basis.none': '없음',
+    'svc.conn': '열린 연결',
+    'svc.conn.empty': '열린 연결이 없습니다.',
+    'svc.conn.peer': '피어',
+    'svc.conn.target': '경로 / 포트',
+    'svc.conn.opened': '연결 시각',
+    'svc.conn.traffic': '메시지 / 바이트',
+    'svc.conn.kind': '종류',
   },
   en: {
     'svc.back': '← Dashboard',
@@ -103,6 +128,31 @@ export const messages = {
     'svc.noPlan': 'No plan.',
     'svc.logs': 'Logs',
     'svc.restart': 'Restart',
+    'svc.col.protocol': 'Protocol',
+    'svc.filter.decision': 'Decision: all',
+    'svc.filter.classification': 'Classification: all',
+    'svc.dir.client': 'client → server',
+    'svc.dir.server': 'server → client',
+    'svc.planRevision': 'Plan revision',
+    'svc.src.metadata': 'Source',
+    'svc.runtime': 'Runtime metadata check',
+    'svc.runtime.none': 'No runtime metadata received yet.',
+    'svc.runtime.ok': 'Matches the metadata prepared before start.',
+    'svc.runtime.error': 'Runtime metadata error',
+    'svc.mismatch.title': 'Metadata mismatch',
+    'svc.mismatch.recompiled': 'The plan was recompiled from the runtime metadata (revision {rev}).',
+    'svc.mismatch.failed': 'The service was failed by strict metadata mode (revision {rev}).',
+    'svc.mismatch.field': 'Field',
+    'svc.mismatch.prepared': 'Prepared',
+    'svc.mismatch.runtime': 'Runtime',
+    'svc.basis.none': 'none',
+    'svc.conn': 'Open connections',
+    'svc.conn.empty': 'No open connections.',
+    'svc.conn.peer': 'Peer',
+    'svc.conn.target': 'Path / port',
+    'svc.conn.opened': 'Opened at',
+    'svc.conn.traffic': 'Messages / bytes',
+    'svc.conn.kind': 'Kind',
   },
 };
 addMessages(messages);
@@ -112,7 +162,8 @@ const fmtPct = (v) => `${((v || 0) * 100).toFixed(1)}%`;
 const fmtMs = (v) => (Number.isFinite(v) && v > 0 ? `${v >= 100 ? Math.round(v) : v.toFixed(1)} ms` : '—');
 
 const COLS = [
-  { key: 'operationKey', label: 'svc.col.operation', num: false },
+  { key: 'operationKey', label: 'svc.col.operation' },
+  { key: 'protocolName', label: 'svc.col.protocol' },
   { key: 'classification', label: 'svc.col.classification' },
   { key: 'decision', label: 'svc.col.decision' },
   { key: 'decidedBy', label: 'svc.col.decidedBy' },
@@ -122,24 +173,68 @@ const COLS = [
   { key: 'p95', label: 'svc.col.p95', num: true },
   { key: 'violations', label: 'svc.col.violations', num: true },
 ];
-const GRID = { gridTemplateColumns: 'minmax(220px,3fr) 100px 100px 110px minmax(160px,2fr) 70px 80px 80px 70px' };
+const GRID = { gridTemplateColumns: 'minmax(220px,3fr) minmax(90px,1fr) 100px 100px 110px minmax(140px,2fr) 70px 80px 80px 70px' };
+const WS_SEP = ' › ';
+
+/** Plain text for any server value (never an object as a React child). */
+function text(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return '—';
+  }
+}
 
 function causeText(c) {
   const s = (c?.summary || []).filter(Boolean).join('; ');
   return c?.count ? `${c.count}${s ? ` · ${s}` : ''}` : '';
 }
 
-function CoverageTable({ items }) {
+/** Operation index of the plan: protocolId -> name/type, `${protocolId}\u0000${key}` -> direction. */
+function indexPlan(plan) {
+  const protocols = new Map();
+  const directions = new Map();
+  for (const p of plan?.protocols || []) {
+    protocols.set(p.protocolId, { name: p.name, type: p.type });
+    for (const op of p.operations || []) {
+      const dir = op.direction ?? op.match?.direction;
+      if (dir) directions.set(`${p.protocolId}\u0000${op.key}`, dir);
+    }
+  }
+  return { protocols, directions };
+}
+
+function CoverageTable({ items, plan }) {
   useLang();
   const [filter, setFilter] = useState('');
+  const [decision, setDecision] = useState('');
+  const [classification, setClassification] = useState('');
   const [sort, setSort] = useState({ key: 'operationKey', dir: 1 });
   const scrollRef = useRef(null);
+  const index = useMemo(() => indexPlan(plan), [plan]);
+
+  const all = useMemo(
+    () => items.map((r) => ({
+      ...r,
+      protocolName: index.protocols.get(r.protocolId)?.name ?? '',
+      direction: r.direction ?? index.directions.get(`${r.protocolId}\u0000${r.operationKey}`) ?? null,
+    })),
+    [items, index],
+  );
+  const decisions = useMemo(() => [...new Set(items.map((r) => r.decision).filter(Boolean))].sort(), [items]);
+  const classes = useMemo(() => [...new Set(items.map((r) => r.classification).filter(Boolean))].sort(), [items]);
 
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    const list = q
-      ? items.filter((r) => [r.operationKey, r.classification, r.decision, r.decidedBy].some((v) => String(v ?? '').toLowerCase().includes(q)))
-      : [...items];
+    const list = all.filter((r) => {
+      if (decision && r.decision !== decision) return false;
+      if (classification && r.classification !== classification) return false;
+      if (!q) return true;
+      return [r.operationKey, r.protocolName, r.classification, r.decision, r.decidedBy, r.direction, causeText(r.causes)]
+        .some((v) => String(v ?? '').toLowerCase().includes(q));
+    });
     const val = (r) => (sort.key === 'causes' ? r.causes?.count ?? 0 : r[sort.key]);
     list.sort((a, b) => {
       const x = val(a);
@@ -148,19 +243,27 @@ function CoverageTable({ items }) {
       return c * sort.dir;
     });
     return list;
-  }, [items, filter, sort]);
+  }, [all, filter, decision, classification, sort]);
 
   const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scrollRef.current, estimateSize: () => 30, overscan: 12 });
 
   return (
     <div>
       <div className="toolbar">
-        <input className="dash-input" value={filter} placeholder={t('svc.filter')} onChange={(e) => setFilter(e.target.value)} />
+        <input className="dash-input" aria-label={t('svc.filter')} value={filter} placeholder={t('svc.filter')} onChange={(e) => setFilter(e.target.value)} />
+        <select className="dash-input" aria-label="decision" value={decision} onChange={(e) => setDecision(e.target.value)}>
+          <option value="">{t('svc.filter.decision')}</option>
+          {decisions.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <select className="dash-input" aria-label="classification" value={classification} onChange={(e) => setClassification(e.target.value)}>
+          <option value="">{t('svc.filter.classification')}</option>
+          {classes.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
         <span className="muted">{rows.length} / {items.length}</span>
       </div>
       {items.length === 0 ? <EmptyState /> : (
         <div className="dash-grid dash-scroll" ref={scrollRef}>
-          <div className="gr gh" style={GRID}>
+          <div className="gr gh" style={{ ...GRID, minWidth: 1000 }}>
             {COLS.map((c) => (
               <span key={c.key} className={c.num ? 'num' : ''}>
                 <button type="button" onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? -s.dir : 1 }))}>
@@ -169,16 +272,23 @@ function CoverageTable({ items }) {
               </span>
             ))}
           </div>
-          <div style={{ height: virt.getTotalSize(), position: 'relative', minWidth: 900 }}>
+          <div style={{ height: virt.getTotalSize(), position: 'relative', minWidth: 1000 }}>
             {virt.getVirtualItems().map((v) => {
               const r = rows[v.index];
+              const isWs = r.operationKey.includes(WS_SEP);
               return (
                 <div
                   key={`${r.protocolId}:${r.operationKey}`}
-                  className="gr"
-                  style={{ ...GRID, position: 'absolute', top: 0, left: 0, right: 0, height: v.size, transform: `translateY(${v.start}px)` }}
+                  className="gr cov-row"
+                  style={{ ...GRID, minWidth: 1000, position: 'absolute', top: 0, left: 0, right: 0, height: v.size, transform: `translateY(${v.start}px)` }}
                 >
-                  <span className="mono" title={r.operationKey}>{r.operationKey}</span>
+                  <span className="mono" title={r.operationKey}>
+                    {isWs && r.direction && (
+                      <span className="badge" title={t(`svc.dir.${r.direction}`)}>{r.direction === 'client' ? '→' : '←'} {r.direction}</span>
+                    )}{' '}
+                    {r.operationKey}
+                  </span>
+                  <span title={r.protocolName}>{r.protocolName}</span>
                   <span><Pill value={r.classification ?? 'unknown'}>{r.classification ?? 'unknown'}</Pill></span>
                   <span><Pill value={r.decision ?? 'unknown'}>{r.decision ?? '—'}</Pill></span>
                   <span>{r.decidedBy ?? '—'}</span>
@@ -359,7 +469,115 @@ function PlanTab({ runId, serviceId, refreshKey }) {
   );
 }
 
-function Overview({ svc }) {
+function RuntimeCheck({ svc }) {
+  useLang();
+  const mm = svc.metadataMismatch;
+  const rt = svc.runtimeMetadata;
+  return (
+    <div className="dash-sec" style={{ gridColumn: '1 / -1' }}>
+      <h2>{t('svc.runtime')}</h2>
+      {svc.runtimeMetadataError && (
+        <div className="error-banner" role="alert">
+          <span className="grow">{t('svc.runtime.error')}: {text(svc.runtimeMetadataError)}</span>
+        </div>
+      )}
+      {mm && Array.isArray(mm.fields) && mm.fields.length > 0 ? (
+        <div className="error-banner mismatch-box" role="alert" style={{ borderColor: 'var(--warn)', flexDirection: 'column' }}>
+          <strong>{t('svc.mismatch.title')}</strong>
+          <span>{t(mm.action === 'failed' ? 'svc.mismatch.failed' : 'svc.mismatch.recompiled', { rev: text(mm.planRevision) })}</span>
+          <div className="table-wrap" style={{ width: '100%' }}>
+            <table className="table">
+              <thead>
+                <tr><th>{t('svc.mismatch.field')}</th><th>{t('svc.mismatch.prepared')}</th><th>{t('svc.mismatch.runtime')}</th></tr>
+              </thead>
+              <tbody>
+                {mm.fields.map((f, i) => (
+                  <tr key={`${text(f.field)}-${i}`}>
+                    <td className="mono">{text(f.field)}</td>
+                    <td className="mono">{text(f.prepared)}</td>
+                    <td className="mono">{text(f.runtime)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : rt ? (
+        <p className="muted">{t('svc.runtime.ok')}</p>
+      ) : !svc.runtimeMetadataError && <p className="muted">{t('svc.runtime.none')}</p>}
+      {rt && (
+        <KeyValue
+          items={[
+            [t('svc.serverName'), <span className="mono">{text(rt.serverName)}</span>],
+            [t('svc.releaseVersion'), <span className="mono">{text(rt.releaseVersion ?? rt.version)}</span>],
+            [t('svc.protocols'), <span className="mono">{(Array.isArray(rt.protocols) ? rt.protocols : []).map((p) => `${text(p?.name)}@${text(p?.version)}`).join(', ') || '—'}</span>],
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+const fmtTime = (v) => {
+  const d = v ? new Date(v) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleString() : '—';
+};
+
+function peerText(e) {
+  const p = e.peer;
+  if (!p) return '—';
+  if (typeof p === 'string') return p;
+  return text(p.from ?? p.to ?? null);
+}
+
+function OpenConnections({ runId, serviceId, refreshKey }) {
+  useLang();
+  const [state, setState] = useState({ items: [], error: null, loaded: false });
+  useEffect(() => {
+    let alive = true;
+    getJSON(`/runs/${enc(runId)}/events`, { serviceId, phase: 'open', limit: 200 })
+      .then((r) => alive && setState({ items: (r?.items || []).filter((e) => e.kind === 'ws-connection' || e.kind === 'tcp'), error: null, loaded: true }))
+      .catch((error) => alive && setState((s) => ({ ...s, error, loaded: true })));
+    return () => { alive = false; };
+  }, [runId, serviceId, refreshKey]);
+  const rows = state.items;
+  return (
+    <div className="dash-sec" style={{ gridColumn: '1 / -1' }}>
+      <h2>{t('svc.conn')} ({rows.length})</h2>
+      <ErrorBanner error={state.error} />
+      {state.loaded && !state.error && rows.length === 0 && <EmptyState title={t('svc.conn.empty')} />}
+      {rows.length > 0 && (
+        <div className="table-wrap">
+          <table className="table open-connections">
+            <thead>
+              <tr>
+                <th>{t('svc.conn.kind')}</th><th>{t('svc.conn.peer')}</th><th>{t('svc.conn.target')}</th>
+                <th>{t('svc.conn.opened')}</th><th>{t('svc.conn.traffic')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((e, i) => (
+                <tr key={text(e._id ?? e.id ?? i)}>
+                  <td>{e.kind === 'tcp' ? 'tcp' : 'ws'}</td>
+                  <td>{peerText(e)}</td>
+                  <td className="mono">{text(e.request?.path ?? e.operationKey ?? e.tcp?.port)}</td>
+                  <td>{fmtTime(e.ts)}</td>
+                  <td className="num">
+                    {e.kind === 'tcp'
+                      ? `${e.tcp?.bytesIn ?? 0} B ↓ / ${e.tcp?.bytesOut ?? 0} B ↑`
+                      : `${e.ws?.messagesIn ?? 0} ↓ / ${e.ws?.messagesOut ?? 0} ↑`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Overview({ svc, runId, connKey }) {
   useLang();
   const md = svc.metadata || {};
   const src = md.sources || {};
@@ -371,10 +589,11 @@ function Overview({ svc }) {
         <h2>{t('svc.container')}</h2>
         <KeyValue
           items={[
-            [t('svc.imageRef'), <span className="mono">{image.ref || '—'}</span>],
-            [t('svc.imageId'), <span className="mono">{image.id || md.imageId || '—'}</span>],
+            [t('svc.imageRef'), <span className="mono">{text(image.ref)}</span>],
+            [t('svc.imageId'), <span className="mono">{text(image.id || md.imageId)}</span>],
             [t('svc.status'), <Pill value={svc.status || 'unknown'}>{svc.status || 'unknown'}</Pill>],
-            [t('svc.restarts'), restarts],
+            [t('svc.restarts'), text(restarts)],
+            [t('svc.planRevision'), text(svc.planRevision ?? svc.plan?.revision)],
           ]}
         />
       </div>
@@ -385,14 +604,15 @@ function Overview({ svc }) {
         {svc.metadata ? (
           <KeyValue
             items={[
-              [t('svc.serverName'), <>{md.serverName} <SourceBadge source={src.serverName} /></>],
-              [t('svc.releaseVersion'), <>{md.releaseVersion} <SourceBadge source={src.releaseVersion} /></>],
+              [t('svc.serverName'), <>{text(md.serverName)} <SourceBadge source={src.serverName} /></>],
+              [t('svc.releaseVersion'), <>{text(md.releaseVersion)} <SourceBadge source={src.releaseVersion} /></>],
               [t('svc.protocols'), <>{(md.protocols || []).map((p) => (typeof p === 'string' ? p : `${p.name || p.protocol}@${p.version ?? p.supportedVersion ?? '?'}`)).join(', ') || '—'} <SourceBadge source={src.protocols} /></>],
-              [t('svc.metaEndpoint'), <>{md.metaEndpoint ? <span className="mono">{typeof md.metaEndpoint === 'string' ? md.metaEndpoint : JSON.stringify(md.metaEndpoint)}</span> : '—'} {md.metaEndpoint && <SourceBadge source="endpoint" />}</>],
+              [t('svc.metaEndpoint'), <>{md.metaEndpoint ? <span className="mono">{typeof md.metaEndpoint === 'string' ? md.metaEndpoint : JSON.stringify(md.metaEndpoint)}</span> : '—'} {md.metaEndpoint && <SourceBadge source={src.metaEndpoint || 'endpoint'} />}</>],
             ]}
           />
         ) : <EmptyState />}
       </div>
+      <RuntimeCheck svc={svc} />
       <div className="dash-sec" style={{ gridColumn: '1 / -1' }}>
         <h2>{t('svc.resolution')}</h2>
         {(svc.serves || []).length === 0 ? <EmptyState /> : (
@@ -406,10 +626,10 @@ function Overview({ svc }) {
               <tbody>
                 {svc.serves.map((s, i) => (
                   <tr key={`${s.protocolId || s.protocol}-${i}`}>
-                    <td>{s.name || s.protocol}</td>
-                    <td className="mono">{s.supportedVersion ?? '—'}{s.floorOf ? ` (floor of ${s.floorOf})` : ''}</td>
-                    <td className="mono">{s.targetVersion ?? '—'}{s.targetSpecified === false ? ' *' : ''}</td>
-                    <td><span className="badge">{s.supportedResolvedBy ?? '—'}</span></td>
+                    <td>{text(s.name || s.protocol)}</td>
+                    <td className="mono">{text(s.supportedVersion)}{s.floorOf ? ` (floor of ${text(s.floorOf)})` : ''}</td>
+                    <td className="mono">{text(s.targetVersion)}{s.targetSpecified === false ? ' *' : ''}</td>
+                    <td><span className="badge">{s.supportedResolvedBy ? text(s.supportedResolvedBy) : t('svc.basis.none')}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -417,6 +637,7 @@ function Overview({ svc }) {
           </div>
         )}
       </div>
+      <OpenConnections runId={runId} serviceId={svc.serviceId} refreshKey={connKey} />
     </div>
   );
 }
@@ -428,6 +649,8 @@ export default function ServicePage({ runId, serviceId, me }) {
   const [coverage, setCoverage] = useState([]);
   const [error, setError] = useState(null);
   const [planKey, setPlanKey] = useState(0);
+  const [connKey, setConnKey] = useState(0);
+  const [plan, setPlan] = useState(null);
   const [busy, setBusy] = useState(false);
   const [owner, setOwner] = useState(null);
   // Same rule as the server (auth.canControlRun): admins and the run owner; local mode has no `me` limits.
@@ -455,21 +678,42 @@ export default function ServicePage({ runId, serviceId, me }) {
   useEffect(() => {
     loadRun();
     loadCoverage();
-    let timer = null;
-    const debounce = (fn) => () => {
-      clearTimeout(timer);
-      timer = setTimeout(fn, 500);
+    const timers = new Set();
+    const debounce = (fn) => {
+      let timer = null;
+      return () => {
+        clearTimeout(timer);
+        timers.delete(timer);
+        timer = setTimeout(fn, 500);
+        timers.add(timer);
+      };
     };
+    const debounceConn = debounce(() => setConnKey((k) => k + 1));
     const close = openStream(runId, {
       'service.status': debounce(loadRun),
-      'plan.updated': debounce(() => { loadCoverage(); setPlanKey((k) => k + 1); }),
+      'plan.updated': debounce(() => { loadRun(); loadCoverage(); setPlanKey((k) => k + 1); }),
+      alert: debounce(loadRun),
       'metrics.tick': debounce(loadCoverage),
+      'event.sample': (sample) => {
+        if (sample?.serviceId && sample.serviceId !== serviceId) return;
+        debounceConn();
+      },
     });
     return () => {
       close();
-      clearTimeout(timer);
+      for (const timer of timers) clearTimeout(timer);
     };
   }, [runId, serviceId, loadRun, loadCoverage]);
+
+  // The plan tells the direction of WebSocket messages and the protocol names for the coverage table.
+  useEffect(() => {
+    if (tab !== 'coverage') return undefined;
+    let alive = true;
+    getJSON(`/runs/${enc(runId)}/services/${enc(serviceId)}/plan`)
+      .then((p) => alive && setPlan(p))
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [runId, serviceId, tab, planKey]);
 
   const restart = async () => {
     setBusy(true);
@@ -505,8 +749,8 @@ export default function ServicePage({ runId, serviceId, me }) {
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadCoverage(); }} />
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
       <div style={{ paddingTop: 12 }}>
-        {tab === 'overview' && (svc ? <Overview svc={svc} /> : !error && <EmptyState title={t('common.loading')} />)}
-        {tab === 'coverage' && <CoverageTable items={coverage} />}
+        {tab === 'overview' && (svc ? <Overview svc={svc} runId={runId} connKey={connKey} /> : !error && <EmptyState title={t('common.loading')} />)}
+        {tab === 'coverage' && <CoverageTable items={coverage} plan={plan} />}
         {tab === 'sent' && <SentRequests runId={runId} serviceId={serviceId} />}
         {tab === 'conformance' && <ConformanceTab runId={runId} serviceId={serviceId} canControl={canControl} />}
         {tab === 'plan' && <PlanTab runId={runId} serviceId={serviceId} refreshKey={planKey} />}
