@@ -24,7 +24,8 @@ airsim plan examples/golden-store/sim-rest.yaml
 airsim up examples/golden-store/sim-rest.yaml
 # try another module build:
 STORE_API_IMAGE=aircode/store-api:3.6.0 airsim up examples/golden-store/sim-rest.yaml
-airsim conform examples/golden-store/sim-rest.yaml
+# conformance runs against a running Run (use the run id printed by `airsim up` / `airsim status`):
+airsim conform <runId> --service store-api
 ```
 
 `baseline.yaml` adds a `fleet-gw` service and is only used by overlay tests (`--only` virtualizes it).
@@ -32,3 +33,5 @@ airsim conform examples/golden-store/sim-rest.yaml
 `compatFile`, which the CLI inlines into `compat`).
 
 The stub exposes `GET /__requests` (recorded requests), `DELETE /__requests` and `GET /health`.
+Set `REQUIRE_BEARER=<token>` in a service's `env` to make its protocol routes answer `401` unless
+`Authorization: Bearer <token>` is sent (used to test conformance `failed(auth)`).

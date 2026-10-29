@@ -256,6 +256,8 @@ export function createStore(db) {
               errors: { $sum: { $ifNull: ['$errors', 0] } },
               bytesIn: { $sum: { $ifNull: ['$bytesIn', 0] } },
               bytesOut: { $sum: { $ifNull: ['$bytesOut', 0] } },
+              violationsRequest: { $sum: { $ifNull: ['$violations.request', 0] } },
+              violationsResponse: { $sum: { $ifNull: ['$violations.response', 0] } },
               latencyDocs: { $push: { $ifNull: ['$latency', []] } },
             },
           },
@@ -273,7 +275,10 @@ export function createStore(db) {
         fields.forEach((f, i) => {
           group[f] = r._id?.[`g${i}`] ?? null;
         });
-        const row = { group, count: r.count, errors: r.errors, bytesIn: r.bytesIn, bytesOut: r.bytesOut, latency };
+        const row = {
+          group, count: r.count, errors: r.errors, bytesIn: r.bytesIn, bytesOut: r.bytesOut, latency,
+          violations: { request: r.violationsRequest, response: r.violationsResponse },
+        };
         if (r._id?.t) row.t = r._id.t;
         return row;
       });

@@ -78,6 +78,13 @@ services:
       - { service: store-db, condition: healthy }
     env:
       DB_URL: mongodb://store-db:27017/store
+    simulation:
+      stubs:
+        - operation: "POST /orders/{orderId}/payments"
+          respond:
+            status: 201
+            body:
+              status: succeeded
   - id: store-db
     image: mongo:7
     serves:

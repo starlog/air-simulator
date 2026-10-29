@@ -377,6 +377,8 @@ export function createRunController(ctx) {
         AIRSIM_TOKEN: token,
         AIRSIM_INGEST_URL: ctx.config?.ingestUrlForProxies,
         AIRSIM_MODE: mode,
+        ...(ctx.config?.proxyRingSize ? { AIRSIM_RING_SIZE: String(ctx.config.proxyRingSize) } : {}),
+        ...(ctx.config?.proxyHeartbeatMs ? { AIRSIM_HEARTBEAT_MS: String(ctx.config.proxyHeartbeatMs) } : {}),
         ...subnetsEnv,
       },
       labels: labels(rt.runId, serviceId, role),

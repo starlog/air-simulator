@@ -8,6 +8,8 @@ import { sampleValue } from 'protocol-designer/wire';
 const here = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
 const MODE = process.env.FIXTURE_MODE || '';
+// When set, protocol routes answer 401 unless Authorization is "Bearer <REQUIRE_BEARER>".
+const REQUIRE_BEARER = process.env.REQUIRE_BEARER || '';
 
 function loadSnapshot(file) {
   const p = isAbsolute(file) ? file : resolve(here, 'snapshots', file);
@@ -125,6 +127,9 @@ const server = http.createServer((req, res) => {
   const rel = BASE_PATH && path.startsWith(BASE_PATH) ? path.slice(BASE_PATH.length) || '/' : BASE_PATH ? null : path;
   const route = rel === null ? null : routes.find((x) => x.method === method && x.re.test(rel.length > 1 ? rel.replace(/\/$/, '') : rel));
   if (!route) return send(res, 404, 'application/json', JSON.stringify({ code: 'not_found', message: `no route for ${method} ${path}` }));
+  if (REQUIRE_BEARER && req.headers.authorization !== `Bearer ${REQUIRE_BEARER}`) {
+    return send(res, 401, 'application/json', JSON.stringify({ code: 'unauthorized', message: 'missing or invalid bearer token' }));
+  }
   const out = buildResponse(route);
   send(res, out.status, out.type, out.body);
 });

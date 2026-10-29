@@ -111,12 +111,15 @@ test('metrics series groups by decision', async () => {
     mk(0, 'bypass', 3, 1, [1, 2]),
     mk(1000, 'bypass', 2, 0, [0, 1, 1]),
     mk(2000, 'simulate', 4, 2, [4]),
+    { ...mk(2500, 'bypass', 1, 0, []), violations: { request: 2, response: 3 } },
   ]);
   const rows = await store.metrics.series({ runId: 'rm', step: 0, groupBy: ['decision'] });
   const by = Object.fromEntries(rows.map((r) => [r.group.decision, r]));
-  assert.equal(by.bypass.count, 5);
+  assert.equal(by.bypass.count, 6);
+  assert.deepEqual(by.bypass.violations, { request: 2, response: 3 });
+  assert.deepEqual(by.simulate.violations, { request: 0, response: 0 });
   assert.equal(by.bypass.errors, 1);
-  assert.equal(by.bypass.bytesIn, 20);
+  assert.equal(by.bypass.bytesIn, 30);
   assert.deepEqual(by.bypass.latency, [1, 3, 1]);
   assert.equal(by.simulate.count, 4);
   const bucketed = await store.metrics.series({ runId: 'rm', step: 60, groupBy: 'decision' });

@@ -38,7 +38,8 @@ function portRange(env, name, fallback) {
  *   host: string, port: number, publicUrl: string, ingestHost: string, ingestPort: number,
  *   authMode: string, mongoUri: string, dbName: string, designerMongoUri: string, designerDbName: string,
  *   subnetPool: string, exposeHost: string, exposePortRange: [number, number], retentionDays: number,
- *   maxEventsPerRun: number, maxRuns: number, proxyImage: string, ingestUrlForProxies: string
+ *   maxEventsPerRun: number, maxRuns: number, proxyImage: string, ingestUrlForProxies: string,
+ *   proxyRingSize?: number, proxyHeartbeatMs?: number
  * }}
  * @throws {Error} when authMode is 'none' and host is not a loopback address, or a value is malformed.
  */
@@ -63,6 +64,9 @@ export function loadServerConfig(env = process.env) {
     maxRuns: int(env, 'SIM_MAX_RUNS', 10),
     proxyImage: str(env, 'SIM_PROXY_IMAGE', 'aircode/air-proxy:0.1.0'),
     ingestUrlForProxies: str(env, 'AIRSIM_INGEST_URL', 'http://host.docker.internal:4310'),
+    // Optional air-proxy tuning; unset keeps the proxy defaults (ring 10000 events, heartbeat 5 s).
+    proxyRingSize: int(env, 'SIM_PROXY_RING_SIZE', undefined),
+    proxyHeartbeatMs: int(env, 'SIM_PROXY_HEARTBEAT_MS', undefined),
   };
   if (cfg.authMode === 'none' && !isLoopback(cfg.host)) {
     throw new Error(`AUTH_MODE=none requires a loopback HOST (got "${cfg.host}")`);

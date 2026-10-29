@@ -69,7 +69,7 @@ export function loadGolden(name, overrides) {
 }
 
 /** Starts the Protocol Server in-process with a unique database and returns test helpers. */
-export async function startStack() {
+export async function startStack(serverOverrides = {}) {
   ensureImages();
   const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
   const suffix = randomBytes(5).toString('hex');
@@ -90,6 +90,7 @@ export async function startStack() {
     designerMongoUri: uri,
     designerDbName,
     ingestUrlForProxies: `http://host.docker.internal:${ingestPort}`,
+    ...serverOverrides,
   });
   const base = server.adminUrl;
   const runIds = new Set();
