@@ -1,0 +1,8 @@
+- serverName: store-api
+  releaseRange: ">=3.2.0 <3.6.0"
+  protocol: Online Store API
+  protocolVersion: 1.1.0
+- serverName: store-api
+  releaseRange: ">=3.6.0-0"
+  protocol: Online Store API
+  protocolVersion: 2.0.0
