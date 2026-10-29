@@ -17,7 +17,11 @@ export const DEFAULT_USER_MAX_RUNS = 2;
 export async function activeRunCount(ctx, userId) {
   const runs = ctx?.store?.runs;
   if (typeof runs?.countActiveByOwner === 'function') return runs.countActiveByOwner(userId);
-  return 0;
+  if (typeof runs?.list !== 'function') return 0;
+  // Stores without the counter: apply the same rule (active status, or failed/stopped with cleanup 'skipped').
+  const { items } = await runs.list({ owner: userId, status: [...QUOTA_ACTIVE_STATUSES, 'failed', 'stopped'], limit: 1000 });
+  return (items || []).filter((r) => (r.owner?.id === undefined || String(r.owner.id) === String(userId))
+    && (QUOTA_ACTIVE_STATUSES.includes(r.status) || (['failed', 'stopped'].includes(r.status) && r.cleanup === 'skipped'))).length;
 }
 
 /**

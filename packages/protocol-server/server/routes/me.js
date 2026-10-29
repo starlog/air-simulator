@@ -1,6 +1,7 @@
 // current user, quota and personal API tokens.
 import { Router } from 'express';
 import { HttpError } from '../errors.js';
+import { activeRunCount, maxRunsFor } from '../runs/quota.js';
 
 const ACTIVE = ['pending', 'preparing', 'starting', 'running', 'degraded', 'stopping'];
 const DAY_MS = 86400000;
@@ -59,11 +60,10 @@ export function createMeRouter(ctx) {
 
   router.get('/', wrap(async (req, res) => {
     const u = req.user;
-    const doc = await ctx.team?.users?.get?.(u.id);
-    const counts = await countActiveRunsByOwner(ctx);
+    // Same numbers the quota check enforces (runs/quota.js).
     res.json({
       user: { id: u.id, email: u.email, name: u.name, role: u.role },
-      quota: { maxRuns: doc?.quota?.maxRuns ?? ctx.config?.userMaxRuns ?? 2, activeRuns: counts.get(u.id) || 0 },
+      quota: { maxRuns: await maxRunsFor(ctx, u), activeRuns: await activeRunCount(ctx, u.id) },
       server: { authMode: ctx.config?.authMode ?? 'none', platform: await serverPlatform(ctx) },
     });
   }));

@@ -122,10 +122,13 @@ export function createStore(db) {
         { returnDocument: 'after' },
       );
     },
-    /** Adds stored events to the run's counter (used by the Run list). */
+    /**
+     * Adds stored events to the run's counter (used by the Run list). Activity for idle timeouts is
+     * tracked separately by the lifecycle (lastActivityAt), because system events must not count.
+     */
     async incEventCount(id, n) {
       if (!n) return null;
-      return col.runs.updateOne({ _id: id }, { $inc: { eventCount: n }, $set: { lastActivityAt: new Date() } });
+      return col.runs.updateOne({ _id: id }, { $inc: { eventCount: n } });
     },
     async setStatus(id, status, reason) {
       const at = new Date();

@@ -52,12 +52,11 @@ function fakeStore() {
         d.statusHistory.push({ status, at: new Date(), reason: reason ?? null });
         return clone(d);
       },
-      // Same behaviour as the MongoDB store: counting events also bumps lastActivityAt.
+      // Same behaviour as the MongoDB store: only the counter changes (activity is the lifecycle's job).
       async incEventCount(id, n) {
         const d = runs.get(id);
         if (!d || !n) return null;
         d.eventCount = (d.eventCount ?? 0) + n;
-        d.lastActivityAt = new Date();
         return { modifiedCount: 1 };
       },
       async delete(id) {

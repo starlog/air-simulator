@@ -178,3 +178,11 @@ test('control: send and ack, conform.run results, timeout', async () => {
   await ctx.ingest.revokeRun('r1');
   assert.equal((await call('/plans/a')).status, 401);
 });
+
+test('event counting does not touch lastActivityAt (idle activity comes from the lifecycle)', async () => {
+  await store.runs.create({ _id: 'r-act', status: 'running', lastActivityAt: new Date(0) });
+  await store.runs.incEventCount('r-act', 3);
+  const r = await store.runs.get('r-act');
+  assert.equal(r.eventCount, 3);
+  assert.equal(new Date(r.lastActivityAt).getTime(), 0);
+});
