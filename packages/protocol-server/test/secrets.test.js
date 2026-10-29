@@ -119,14 +119,11 @@ test('runs routes: config encrypted on create, masked on read', async () => {
       protocols: [],
       services: [{ id: 'api', image: 'x:1', env: { API_TOKEN: 'tok-1' }, secretEnv: { DB: 'pw1' } }],
     };
-    const res = await fetch(`${base}/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (res.status === 202) {
-      assert.ok(stored.get('r1').config.services[0].secretEnv.DB.startsWith(ENC_PREFIX));
-      assert.ok(stored.get('r1').config.services[0].env.API_TOKEN.startsWith(ENC_PREFIX));
-    } else {
-      // Config validation of this minimal config may differ; fall back to a stored run for the read checks.
-      stored.set('r1', { _id: 'r1', runId: 'r1', owner: { kind: 'user', id: 'u1' }, config: ctx.secrets.encryptConfig(body), status: 'running' });
-    }
+    const res = await fetch(`${base}/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ config: body }) });
+    assert.equal(res.status, 202, JSON.stringify(await res.clone().json()));
+    // Stored config is encrypted; the plain value never reaches the controller.
+    assert.ok(stored.get('r1').config.services[0].secretEnv.DB.startsWith(ENC_PREFIX));
+    assert.ok(stored.get('r1').config.services[0].env.API_TOKEN.startsWith(ENC_PREFIX));
     const get = async () => (await (await fetch(`${base}/runs/r1`)).json()).config.services[0];
     assert.equal((await get()).secretEnv.DB, 'pw1');
     user = { id: 'u2', role: 'member', email: 'u2@x.io' };
