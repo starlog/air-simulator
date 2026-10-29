@@ -286,7 +286,7 @@ function reportMatches(r, serviceId) {
   return Array.isArray(s) ? s.includes(serviceId) : s === serviceId;
 }
 
-function ConformanceTab({ runId, serviceId }) {
+function ConformanceTab({ runId, serviceId, canControl = true }) {
   useLang();
   const [reports, setReports] = useState([]);
   const [error, setError] = useState(null);
@@ -318,7 +318,7 @@ function ConformanceTab({ runId, serviceId }) {
   return (
     <div>
       <div className="toolbar">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={start}>{t('svc.conf.run')}</button>
+        {canControl && <button type="button" className="btn btn-primary" disabled={busy} onClick={start}>{t('svc.conf.run')}</button>}
         {note && <span className="muted">{note}</span>}
       </div>
       <ErrorBanner error={error} />
@@ -421,7 +421,7 @@ function Overview({ svc }) {
   );
 }
 
-export default function ServicePage({ runId, serviceId }) {
+export default function ServicePage({ runId, serviceId, me }) {
   useLang();
   const [tab, setTab] = useState('overview');
   const [svc, setSvc] = useState(null);
@@ -429,11 +429,15 @@ export default function ServicePage({ runId, serviceId }) {
   const [error, setError] = useState(null);
   const [planKey, setPlanKey] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [owner, setOwner] = useState(null);
+  // Same rule as the server (auth.canControlRun): admins and the run owner; local mode has no `me` limits.
+  const canControl = !me || me.role === 'admin' || (owner?.id !== undefined && owner.id === me.id);
 
   const loadRun = useCallback(async () => {
     try {
       const run = await getJSON(`/runs/${enc(runId)}`);
       setSvc((run?.services || []).find((s) => s.serviceId === serviceId) || null);
+      setOwner(run?.owner ?? null);
       setError(null);
     } catch (e) {
       setError(e);
@@ -496,7 +500,7 @@ export default function ServicePage({ runId, serviceId }) {
         {svc?.virtual && <span className="badge badge-virtual">virtual</span>}
         <span className="spacer" />
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs?service=${enc(serviceId)}`}>{t('svc.logs')}</a>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={restart}>{t('svc.restart')}</button>
+        {canControl && <button type="button" className="btn btn-sm" disabled={busy} onClick={restart}>{t('svc.restart')}</button>}
       </div>
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadCoverage(); }} />
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
@@ -504,7 +508,7 @@ export default function ServicePage({ runId, serviceId }) {
         {tab === 'overview' && (svc ? <Overview svc={svc} /> : !error && <EmptyState title={t('common.loading')} />)}
         {tab === 'coverage' && <CoverageTable items={coverage} />}
         {tab === 'sent' && <SentRequests runId={runId} serviceId={serviceId} />}
-        {tab === 'conformance' && <ConformanceTab runId={runId} serviceId={serviceId} />}
+        {tab === 'conformance' && <ConformanceTab runId={runId} serviceId={serviceId} canControl={canControl} />}
         {tab === 'plan' && <PlanTab runId={runId} serviceId={serviceId} refreshKey={planKey} />}
       </div>
     </section>

@@ -4,6 +4,9 @@ import { getLanguage, useLang } from '../i18n.js';
 import { getJSON, apiPut, apiDelete } from '../api.js';
 import { CopyButton, Drawer, EmptyState, ErrorBanner, JsonView, KeyValue, Toolbar } from '../components/ui.jsx';
 
+/** Uploader / actor shown as text: the server stores users as { id, email }. */
+const who = (u) => (u && typeof u === 'object' ? u.email ?? u.id ?? '' : u ?? '');
+
 const L = {
   ko: {
     title: '이미지', search: '이미지 검색 (ref, id, 플랫폼)', refs: '태그', id: 'ID', platform: '플랫폼', size: '크기',
@@ -117,7 +120,8 @@ function Drawerless({ image, ref0, l, onClose, onChanged }) {
 
   const d = detail || image;
   const meta = d.metadata;
-  const labelErrors = meta?.labelErrors || meta?.errors || [];
+  // Server metadata: a label read failure is { error: { code, message } } (readImageMetadata).
+  const labelErrors = meta?.error ? [meta.error] : meta?.labelErrors || meta?.errors || [];
   const usedBy = detail?.usedBy || { runs: [], baselines: [] };
   const repo = repoOf(refs[0] || selected);
 
@@ -134,7 +138,7 @@ function Drawerless({ image, ref0, l, onClose, onChanged }) {
         [l.id, <code key="i">{d._id}</code>],
         [l.platform, d.platform],
         [l.size, fmtSize(d.sizeBytes)],
-        [l.uploader, d.uploadedBy],
+        [l.uploader, who(d.uploadedBy)],
         [l.uploadedAt, fmtDate(d.uploadedAt)],
         [l.lastUsed, fmtDate(d.lastUsedAt)],
       ]} />
@@ -155,7 +159,7 @@ function Drawerless({ image, ref0, l, onClose, onChanged }) {
         <ul>
           {[...d.tagHistory].reverse().map((h, i) => (
             <li key={i}>
-              <code>{h.ref}</code> · {fmtDate(h.at)} · {l.by}: {h.by || '—'}
+              <code>{h.ref}</code> · {fmtDate(h.at)} · {l.by}: {who(h.by) || '—'}
               {h.previousId ? <> · {l.from}: <code>{shortId(h.previousId)}</code></> : null}
             </li>
           ))}
@@ -322,7 +326,7 @@ export default function ImagesPage() {
                       <span className="img-mono" title={img._id}>{shortId(img._id)}</span>
                       <span>{img.platform || '—'}</span>
                       <span>{fmtSize(img.sizeBytes)}</span>
-                      <span title={img.uploadedBy}>{img.uploadedBy || '—'}</span>
+                      <span title={who(img.uploadedBy)}>{who(img.uploadedBy) || '—'}</span>
                       <span>{fmtDate(img.uploadedAt)}</span>
                       <span title={metaSummary(img.metadata)}>{metaSummary(img.metadata)}</span>
                     </div>

@@ -183,7 +183,7 @@ function Kpi({ label, value, sub, children }) {
   );
 }
 
-function ServiceCard({ runId, svc, gap, counters, onRestart, busy }) {
+function ServiceCard({ runId, svc, gap, counters, onRestart, busy, canControl }) {
   const image = svc.image?.ref || svc.imageRef;
   const tag = image ? image.split('/').pop() : null;
   return (
@@ -211,15 +211,17 @@ function ServiceCard({ runId, svc, gap, counters, onRestart, busy }) {
       <div className="actions">
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/services/${enc(svc.serviceId)}`}>{t('dash.detail')}</a>
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs?service=${enc(svc.serviceId)}`}>{t('dash.logs')}</a>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onRestart(svc.serviceId)}>{t('dash.restart')}</button>
+        {canControl && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onRestart(svc.serviceId)}>{t('dash.restart')}</button>}
       </div>
     </article>
   );
 }
 
-export default function RunDashboardPage({ runId }) {
+export default function RunDashboardPage({ runId, me }) {
   useLang();
   const [run, setRun] = useState(null);
+  // Same rule as the server (auth.canControlRun): admins and the run owner; local mode has no `me` limits.
+  const canControl = !me || me.role === 'admin' || (run?.owner?.id !== undefined && run.owner.id === me.id);
   const [rows, setRows] = useState([]);
   const [coverage, setCoverage] = useState([]);
   const [error, setError] = useState(null);
@@ -386,12 +388,12 @@ export default function RunDashboardPage({ runId }) {
         {!finished && <span className={`badge${live ? '' : ' badge-warn'}`}>{live ? t('dash.live') : t('dash.offline')}</span>}
         <span className="spacer" />
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs`}>{t('dash.logs')}</a>
-        {run && ['running', 'starting', 'degraded'].includes(run.status) && (
+        {run && canControl && ['running', 'starting', 'degraded'].includes(run.status) && (
           <button type="button" className="btn btn-sm btn-danger" onClick={stop}>{t('dash.stop')}</button>
         )}
       </div>
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadMetrics(); }} />
-      {warnVisible && (
+      {warnVisible && canControl && (
         <div className="error-banner" role="alert" style={{ alignItems: 'center' }}>
           <div className="grow">
             {t(warnKind === 'idle-warning' && !nearExpiry ? 'dash.idleWarn' : 'dash.expiryWarn', {
@@ -460,6 +462,7 @@ export default function RunDashboardPage({ runId }) {
                 counters={summary.perService[svc.serviceId]}
                 onRestart={restart}
                 busy={busy === svc.serviceId}
+                canControl={canControl}
               />
             ))}
           </div>

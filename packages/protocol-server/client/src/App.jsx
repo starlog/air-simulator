@@ -114,10 +114,10 @@ export default function App() {
   let page;
   switch (route.name) {
     case 'run':
-      page = <RunDashboardPage runId={route.params.runId} />;
+      page = <RunDashboardPage runId={route.params.runId} me={me?.user} />;
       break;
     case 'service':
-      page = <ServicePage runId={route.params.runId} serviceId={route.params.serviceId} />;
+      page = <ServicePage runId={route.params.runId} serviceId={route.params.serviceId} me={me?.user} />;
       break;
     case 'logs':
       page = <LogsPage runId={route.params.runId} />;

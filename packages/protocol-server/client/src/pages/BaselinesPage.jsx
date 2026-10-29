@@ -189,7 +189,7 @@ function PreviewView({ data, l }) {
       {(data.warnings || []).map((w, i) => <div key={i} className="bl-warn">{w.message || String(w)}</div>)}
       {(data.services || []).map((s) => (
         <details key={s.serviceId}>
-          <summary><b>{s.serviceId}</b> {s.image ? <code>{s.image}</code> : null} · {l.decisions}: {(s.operations || []).length}</summary>
+          <summary><b>{s.serviceId}</b> {s.image ? <code>{typeof s.image === 'object' ? s.image.ref ?? s.image.id : s.image}</code> : null} · {l.decisions}: {(s.operations || []).length}</summary>
           <JsonView value={s} defaultOpen={1} />
         </details>
       ))}
