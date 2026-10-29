@@ -1,5 +1,11 @@
-// baselines (stub: answers 501 until implemented).
+// Server baselines API: list/get (name or name@rev), create, save a new revision, update metadata, delete.
 import { Router } from 'express';
+import { HttpError } from '../errors.js';
+import { createBaselines } from '../baselines/index.js';
+
+const wrap = (fn) => (req, res, next) => {
+  Promise.resolve(fn(req, res, next)).catch(next);
+};
 
 /**
  * Creates the baselines router. Mounted at /api/sim/baselines.
@@ -8,8 +14,66 @@ import { Router } from 'express';
  */
 export function createBaselinesRouter(ctx) {
   const router = Router({ mergeParams: true });
-  router.use((req, res) => {
-    res.status(501).json({ error: 'not implemented', code: 'not-implemented' });
-  });
+  let fallback = null;
+  const svc = () => ctx.baselines || (fallback ??= createBaselines(ctx));
+  const audit = (req, action, name, detail) => ctx.auth?.audit?.(req, action, { kind: 'baseline', id: name }, detail);
+
+  /** Loads the baseline doc (404) and checks admin-or-maintainer (403). */
+  async function requireMaintainer(req, name) {
+    svc().parseRef(name);
+    const doc = await ctx.team?.baselines?.get?.(name);
+    if (!doc) throw new HttpError(404, 'baseline-not-found', `baseline not found: ${name}`);
+    if (!svc().canMaintain(req.user, doc)) throw new HttpError(403, 'forbidden', 'only admins and baseline maintainers may modify this baseline');
+    return doc;
+  }
+
+  router.get('/', wrap(async (req, res) => {
+    res.json({ items: await svc().list() });
+  }));
+
+  router.post('/', wrap(async (req, res) => {
+    const body = req.body || {};
+    const out = await svc().create(
+      { name: body.name, description: body.description, config: body.config, note: body.note },
+      req.user || {},
+    );
+    await audit(req, 'baseline.create', out.name, { revision: out.revision, note: body.note ?? '' });
+    res.status(201).json(out);
+  }));
+
+  router.get('/:ref', wrap(async (req, res) => {
+    res.json(await svc().get(req.params.ref));
+  }));
+
+  router.put('/:name', wrap(async (req, res) => {
+    const { name } = req.params;
+    await requireMaintainer(req, name);
+    const body = req.body || {};
+    const out = await svc().save(name, { config: body.config, note: body.note }, req.user || {});
+    await audit(req, 'baseline.save', name, { revision: out.revision, note: body.note ?? '' });
+    res.json(out);
+  }));
+
+  router.patch('/:name', wrap(async (req, res) => {
+    const { name } = req.params;
+    await requireMaintainer(req, name);
+    const body = req.body || {};
+    const patch = {};
+    if (body.description !== undefined) patch.description = body.description;
+    if (body.maintainers !== undefined) patch.maintainers = body.maintainers;
+    const doc = await svc().update(name, patch);
+    await audit(req, 'baseline.update', name, patch);
+    res.json(doc);
+  }));
+
+  router.delete('/:name', wrap(async (req, res) => {
+    const { name } = req.params;
+    if (req.user?.role !== 'admin') throw new HttpError(403, 'forbidden', 'only admins may delete baselines');
+    svc().parseRef(name);
+    await svc().remove(name);
+    await audit(req, 'baseline.delete', name);
+    res.status(204).end();
+  }));
+
   return router;
 }
