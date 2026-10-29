@@ -85,6 +85,7 @@ export const messages = {
     'logs.dec.decision': '판정',
     'logs.dec.decidedBy': '판정 근거',
     'logs.dec.declared': '구현 선언',
+    'logs.dec.declaredYes': '선언된 기능으로 bypass',
     'logs.dec.reason': '사유',
     'logs.dec.stub': '적용된 stub',
     'logs.dec.plan': 'Plan revision',
@@ -176,6 +177,7 @@ export const messages = {
     'logs.dec.decision': 'Decision',
     'logs.dec.decidedBy': 'Decided by',
     'logs.dec.declared': 'Declared',
+    'logs.dec.declaredYes': 'Bypassed as a declared feature',
     'logs.dec.reason': 'Reason',
     'logs.dec.stub': 'Applied stub',
     'logs.dec.plan': 'Plan revision',
@@ -753,14 +755,55 @@ function MessagePane({ side, e, runId }) {
   );
 }
 
+// Plan revisions are immutable, so a fetched plan can be cached per (run, service, revision).
+const planCache = new Map();
+
+/** The plan operation an event was decided by (its causes are not stored on the event). */
+function usePlanOperation(e) {
+  const [op, setOp] = useState(null);
+  useEffect(() => {
+    setOp(null);
+    if (!e?.runId || !e.serviceId || !e.operationKey || !e.planRevision) return undefined;
+    const key = `${e.runId}|${e.serviceId}|${e.planRevision}`;
+    if (!planCache.has(key)) {
+      planCache.set(key, apiGet(
+        `/runs/${encodeURIComponent(e.runId)}/services/${encodeURIComponent(e.serviceId)}/plan`,
+        { revision: e.planRevision },
+      ).catch((err) => { planCache.delete(key); throw err; }));
+    }
+    let alive = true;
+    planCache.get(key).then((plan) => {
+      if (!alive) return;
+      for (const proto of plan?.protocols || []) {
+        if (e.protocolId && proto.protocolId !== e.protocolId) continue;
+        const found = (proto.operations || []).find((o) => o.key === e.operationKey);
+        if (found) { setOp(found); return; }
+      }
+    }, () => {});
+    return () => { alive = false; };
+  }, [e?.runId, e?.serviceId, e?.operationKey, e?.planRevision, e?.protocolId]);
+  return op;
+}
+
+function declaredText(e) {
+  const d = e.declared;
+  if (d && typeof d === 'object') {
+    const sel = Array.isArray(d.selectors) ? d.selectors.join(', ') : d.selector;
+    return `${d.kind ?? ''} · ${sel ?? ''}${d.source ? ` (${d.source})` : ''}`;
+  }
+  // Events carry a boolean; only a declaration-driven decision is worth calling out.
+  return e.decidedBy === 'declared' ? t('logs.dec.declaredYes') : null;
+}
+
 function DecisionPane({ e }) {
-  const causes = e.causes || e.decisionCauses || [];
+  const planOp = usePlanOperation(e);
+  const causes = e.causes || e.decisionCauses || planOp?.causes || [];
   const stub = e.stub ?? e.appliedStub;
   const items = [
     [t('logs.dec.classification'), e.classification ? <Pill value={e.classification}>{e.classification}</Pill> : null],
     [t('logs.dec.decision'), e.decision ? <Pill value={e.decision}>{e.decision}</Pill> : null],
     [t('logs.dec.decidedBy'), e.decidedBy],
-    [t('logs.dec.declared'), e.declared ? `${e.declared.kind} · ${e.declared.selector} (${e.declared.source})` : null],
+    [t('logs.dec.declared'), declaredText(e)],
     [t('logs.dec.reason'), e.decisionReason],
     [t('logs.dec.stub'), stub ? (typeof stub === 'object' ? <span className="mono">{JSON.stringify(stub)}</span> : String(stub)) : null],
     [t('logs.dec.plan'), e.planRevision],

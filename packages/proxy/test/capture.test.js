@@ -146,3 +146,29 @@ test('decisionReason summarizes plan causes when the matcher gives no reason', a
   r2.setDecision({ decision: 'reject', reason: 'method-not-allowed', operation: { key: 'x', causes: [{ location: 'y' }] } });
   assert.equal((await r2.finish()).decisionReason, 'method-not-allowed');
 });
+
+test('decisionReason summary is capped for operations with many causes', async () => {
+  const c = mk();
+  const r = c.startHttp({});
+  const causes = Array.from({ length: 12 }, (_, i) => ({ section: 'Models', location: `M.f${i}`, detail: 'x'.repeat(200) }));
+  r.setDecision({ decision: 'simulate', operation: { key: 'GET /x', causes } });
+  const reason = (await r.finish()).decisionReason;
+  assert.ok(reason.length < 340, reason.length);
+  assert.match(reason, /^Models › M\.f0: /);
+  assert.match(reason, /\(\+9 more\)$/);
+});
+
+test('decisionReason lists breaking, server-impacting causes first', async () => {
+  const c = mk();
+  const r = c.startHttp({});
+  r.setDecision({ decision: 'simulate', operation: { key: 'GET /products/{productId}', causes: [
+    { section: 'Models', location: 'Product.compareAtPrice', detail: 'optional', breaking: false, serverImpact: false },
+    { section: 'Models', location: 'Product.status', detail: 'required', breaking: false, serverImpact: true },
+    { section: 'Models', location: 'Product.updatedAt', detail: 'optional', breaking: false, serverImpact: false },
+    { section: 'Models', location: 'Product.currency', detail: 'removed', breaking: true, serverImpact: false },
+    { section: 'Models', location: 'Product.price', detail: 'type: number → Money', breaking: true, serverImpact: true },
+  ] } });
+  const reason = (await r.finish()).decisionReason;
+  assert.match(reason, /^Models › Product\.price: type: number → Money; Models › Product\.currency/);
+  assert.match(reason, /\(\+2 more\)$/);
+});

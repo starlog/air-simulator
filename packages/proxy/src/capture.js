@@ -170,12 +170,26 @@ function redactJsonPrefix(text, paths) {
 
 const BODY_OMITTED = '[body omitted: redaction could not be applied]';
 
-/** One-line summary of a plan operation's diff causes ("section › location: detail; …"), or null. */
+const REASON_CAUSES = 3;
+const REASON_MAX_CHARS = 300;
+
+/**
+ * Short summary of a plan operation's diff causes ("section › location: detail; …"), or null.
+ * Stored on every event, so it is capped; the full list stays on the plan operation.
+ * The most consequential causes come first (breaking, then server impact, cosmetic last).
+ */
 function causesSummary(causes) {
   if (!Array.isArray(causes) || !causes.length) return null;
-  return causes
+  const rank = (c) => (c.breaking ? 4 : 0) + (c.serverImpact ? 2 : 0) + (c.cosmetic ? 0 : 1);
+  let text = causes
+    .map((c, i) => ({ c, i, r: rank(c) }))
+    .sort((a, b) => b.r - a.r || a.i - b.i)
+    .slice(0, REASON_CAUSES)
+    .map(({ c }) => c)
     .map((c) => [c.section, c.location].filter(Boolean).join(' › ') + (c.detail ? `: ${c.detail}` : ''))
     .join('; ');
+  if (text.length > REASON_MAX_CHARS) text = `${text.slice(0, REASON_MAX_CHARS - 1)}…`;
+  return causes.length > REASON_CAUSES ? `${text} (+${causes.length - REASON_CAUSES} more)` : text;
 }
 
 function isTextual(ct) {

@@ -12,6 +12,7 @@ export const messages = {
     'dash.ratio': '결정 비율',
     'dash.dropped': '유실 이벤트',
     'dash.violations': '감사 위반',
+    'dash.validationViolations': '스키마 검증 위반 {n}건',
     'dash.bypass': '우회',
     'dash.simulate': '시뮬레이션',
     'dash.reject': '거부',
@@ -40,6 +41,7 @@ export const messages = {
     'dash.ratio': 'Decision ratio',
     'dash.dropped': 'Dropped events',
     'dash.violations': 'Audit violations',
+    'dash.validationViolations': '{n} schema validation violations',
     'dash.bypass': 'bypass',
     'dash.simulate': 'simulate',
     'dash.reject': 'reject',
@@ -65,6 +67,7 @@ export const messages = {
 addMessages(messages);
 
 const WINDOW_MS = 5 * 60 * 1000;
+const FINISHED = new Set(['stopped', 'failed']);
 const RATE_WINDOW_S = 30;
 const PASSTHROUGH_TYPES = new Set(['http', 'tcp']);
 
@@ -211,6 +214,9 @@ export default function RunDashboardPage({ runId }) {
   const [busy, setBusy] = useState(null);
   const [tickAt, setTickAt] = useState(0);
   const timers = useRef({});
+  const runRef = useRef(null);
+  runRef.current = run;
+  const finished = !!run && FINISHED.has(run.status);
 
   const loadRun = useCallback(async () => {
     try {
@@ -222,8 +228,17 @@ export default function RunDashboardPage({ runId }) {
   }, [runId]);
   const loadMetrics = useCallback(async () => {
     try {
-      const from = new Date(Date.now() - WINDOW_MS).toISOString();
-      const m = await getJSON(`/runs/${enc(runId)}/metrics`, { step: '5s', groupBy: 'service,decision', from });
+      // Active run: the last few minutes. Finished run: its whole lifetime, so the KPIs stay meaningful.
+      const r = runRef.current;
+      const params = { step: '5s', groupBy: 'service,decision', from: new Date(Date.now() - WINDOW_MS).toISOString() };
+      if (r && FINISHED.has(r.status)) {
+        const start = r.startedAt || r.createdAt;
+        const end = r.stoppedAt || r.updatedAt;
+        if (start) params.from = start;
+        if (end) params.to = end;
+        if (start && end && new Date(end) - new Date(start) > 30 * 60 * 1000) params.step = '1m';
+      }
+      const m = await getJSON(`/runs/${enc(runId)}/metrics`, params);
       setRows(m?.series || []);
     } catch (e) {
       setError(e);
@@ -280,7 +295,10 @@ export default function RunDashboardPage({ runId }) {
   const groups = useMemo(() => buildGroups(run), [run]);
 
   const dropped = (run?.services || []).reduce((n, s) => n + (s.proxy?.dropped || 0), 0);
-  const violations = Object.values(gaps).reduce((n, g) => n + g.violations, 0);
+  // Audit = network-isolation audit (services stopped in 'violation'); schema-validation
+  // violations from coverage are a different thing and are shown as the tile's sub line.
+  const auditViolations = (run?.services || []).filter((s) => s.status === 'violation').length;
+  const validationViolations = Object.values(gaps).reduce((n, g) => n + g.violations, 0);
   const total = summary.decisionTotal || 1;
 
   const restart = async (sid) => {
@@ -304,13 +322,18 @@ export default function RunDashboardPage({ runId }) {
     }
   };
 
+  // Reload KPIs over the full run window once the run has finished.
+  useEffect(() => {
+    if (finished) loadMetrics();
+  }, [finished, loadMetrics]);
+
   const history = run?.statusHistory || [];
   return (
     <section className="page">
       <div className="toolbar">
         <h1 className="page-title">{run?.name || runId}</h1>
         {run && <Pill value={run.status}>{run.status}</Pill>}
-        <span className={`badge${live ? '' : ' badge-warn'}`}>{live ? t('dash.live') : t('dash.offline')}</span>
+        {!finished && <span className={`badge${live ? '' : ' badge-warn'}`}>{live ? t('dash.live') : t('dash.offline')}</span>}
         <span className="spacer" />
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs`}>{t('dash.logs')}</a>
         {run && ['running', 'starting', 'degraded'].includes(run.status) && (
@@ -320,13 +343,13 @@ export default function RunDashboardPage({ runId }) {
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadMetrics(); }} />
 
       <div className="dash-kpis">
-        <Kpi label={t('dash.rps')} value={summary.rps.toFixed(1)} />
+        <Kpi label={t('dash.rps')} value={finished ? '—' : summary.rps.toFixed(1)} />
         <Kpi label={t('dash.errorRate')} value={fmtPct(summary.errorRate)} />
         <Kpi label={t('dash.p95')} value={fmtMs(summary.p95)} />
         <Kpi
           label={t('dash.ratio')}
           value={`${Math.round((summary.decisions.bypass / total) * 100)} / ${Math.round((summary.decisions.simulate / total) * 100)} / ${Math.round((summary.decisions.reject / total) * 100)}`}
-          sub={`${t('dash.bypass')} / ${t('dash.simulate')} / ${t('dash.reject')}`}
+          sub={`${t('dash.bypass')} / ${t('dash.simulate')} / ${t('dash.reject')} (%)`}
         >
           <div className="dash-ratio" aria-hidden="true">
             <span className="r-bypass" style={{ width: `${(summary.decisions.bypass / total) * 100}%` }} />
@@ -335,7 +358,7 @@ export default function RunDashboardPage({ runId }) {
           </div>
         </Kpi>
         <Kpi label={t('dash.dropped')} value={dropped} />
-        <Kpi label={t('dash.violations')} value={violations} />
+        <Kpi label={t('dash.violations')} value={auditViolations} sub={t('dash.validationViolations', { n: validationViolations })} />
       </div>
 
       {history.length > 0 && (
