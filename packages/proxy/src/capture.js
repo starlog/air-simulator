@@ -399,6 +399,10 @@ export function createCapture(plan, options = {}) {
       setError(code, message) {
         event.error = { code, message };
       },
+      setTransform(list) {
+        if (Array.isArray(list) && list.length) event.transform = list;
+        else delete event.transform;
+      },
       setValidation(v) {
         if (v && typeof v.then === 'function') validationPromise = v;
         else validation = v;

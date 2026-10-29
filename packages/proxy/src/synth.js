@@ -1,5 +1,6 @@
 // Response synthesis for simulated operations and reject responses.
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { sampleValue } from 'protocol-designer/wire';
 
 let seqCounter = 0;
@@ -42,6 +43,7 @@ function normalizeRequest(request) {
     method: String(r.method || '').toUpperCase(),
     pathParams: r.pathParams || r.params || {},
     query,
+    headers: r.headers || {},
     body: parseBody(r.body),
   };
 }
@@ -149,10 +151,213 @@ function toBuffer(body) {
   return Buffer.from(JSON.stringify(body));
 }
 
+// ── Stub choice (docs/m3-contracts.md §X1) ──────────────────────────────────────
+
+/** Parses a JSON path ('$', '$.a.b', '$.items[0].id', "$['a b']") into segments, or null when invalid. */
+function parseJsonPath(path) {
+  const s = String(path ?? '');
+  if (!s.startsWith('$')) return null;
+  const segs = [];
+  let i = 1;
+  while (i < s.length) {
+    if (s[i] === '.') {
+      const m = /^[^.[\]]+/.exec(s.slice(i + 1));
+      if (!m) return null;
+      segs.push(m[0]);
+      i += 1 + m[0].length;
+    } else if (s[i] === '[') {
+      const rest = s.slice(i);
+      const num = /^\[\s*(-?\d+)\s*\]/.exec(rest);
+      const quoted = /^\[\s*(['"])((?:\\.|(?!\1).)*)\1\s*\]/.exec(rest);
+      if (num) {
+        segs.push(Number(num[1]));
+        i += num[0].length;
+      } else if (quoted) {
+        segs.push(quoted[2].replace(/\\(.)/g, '$1'));
+        i += quoted[0].length;
+      } else {
+        return null;
+      }
+    } else {
+      return null;
+    }
+  }
+  return segs;
+}
+
+/** Value at a JSON path in doc ({ found: false } when absent or the path is invalid). */
+function valueAtPath(doc, path) {
+  const segs = parseJsonPath(path);
+  if (!segs) return { found: false };
+  let cur = doc;
+  for (const seg of segs) {
+    if (cur === null || cur === undefined || typeof cur !== 'object') return { found: false };
+    if (typeof seg === 'number') {
+      if (!Array.isArray(cur)) return { found: false };
+      const idx = seg < 0 ? cur.length + seg : seg;
+      if (idx < 0 || idx >= cur.length) return { found: false };
+      cur = cur[idx];
+    } else {
+      if (!Object.prototype.hasOwnProperty.call(cur, seg)) return { found: false };
+      cur = cur[seg];
+    }
+  }
+  return { found: true, value: cur };
+}
+
+/** Header value by case-insensitive name (undefined when absent). */
+function headerOf(headers, name) {
+  if (!headers || typeof headers !== 'object') return undefined;
+  const want = String(name).toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === want) return v;
+  }
+  return undefined;
+}
+
+/** True when a header / query value (string or list of strings) equals the expected scalar. */
+function scalarMatches(actual, expected) {
+  if (actual === undefined || actual === null) return false;
+  const want = String(expected);
+  if (Array.isArray(actual)) return actual.some((v) => String(v) === want) || actual.join(', ') === want;
+  return String(actual) === want;
+}
+
+function queryObject(query) {
+  if (!query) return {};
+  if (typeof URLSearchParams !== 'undefined' && query instanceof URLSearchParams) {
+    const out = {};
+    for (const [k, v] of query) out[k] = Object.prototype.hasOwnProperty.call(out, k) ? [].concat(out[k], v) : v;
+    return out;
+  }
+  if (typeof query === 'string') return queryObject(new URLSearchParams(query.startsWith('?') ? query.slice(1) : query));
+  return query;
+}
+
+/** True when every entry of a stub `match` passes for the request (a stub without `match` always passes). */
+export function stubMatches(match, request = {}) {
+  if (!match || typeof match !== 'object') return true;
+  const headers = request.headers || {};
+  for (const [name, value] of Object.entries(match.headers || {})) {
+    if (!scalarMatches(headerOf(headers, name), value)) return false;
+  }
+  const query = queryObject(request.query);
+  for (const [name, value] of Object.entries(match.query || {})) {
+    const actual = Object.prototype.hasOwnProperty.call(query, name) ? query[name] : undefined;
+    if (!scalarMatches(actual, value)) return false;
+  }
+  const bodyMatch = match.body && typeof match.body === 'object' ? Object.entries(match.body) : [];
+  if (bodyMatch.length) {
+    const body = parseBody(request.body);
+    if (body === undefined) return false;
+    for (const [path, value] of bodyMatch) {
+      const hit = valueAtPath(body, path);
+      if (!hit.found || !isDeepStrictEqual(hit.value, value)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Picks the stub answering a request (docs/m3-contracts.md §X1): the first stub whose `match`
+ * passes (all listed headers / query / body JSON-path entries equal; header names are
+ * case-insensitive); a stub without `match` matches everything.
+ * @param {object[]} stubs Plan operation stubs in configuration order.
+ * @param {{ headers?: object, query?: object|URLSearchParams|string, body?: any }} request
+ *   body may be parsed JSON, a JSON string or a Buffer.
+ * @returns {object|null} The chosen stub (as configured, with `respond`) or null.
+ */
+export function chooseStub(stubs, request = {}) {
+  if (!Array.isArray(stubs)) return null;
+  for (const stub of stubs) {
+    if (stub && stubMatches(stub.match, request || {})) return stub;
+  }
+  return null;
+}
+
+// ── Latency / faults (docs/m3-contracts.md §X2) ────────────────────────────────
+
+/**
+ * Deterministic pseudo-random generator (mulberry32) for tests and reproducible runs.
+ * @param {number} seed
+ * @returns {() => number} Values in [0, 1).
+ */
+export function seededRandom(seed) {
+  let a = (Number(seed) >>> 0) || 0x9e3779b9;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const randomOf = (random) => (typeof random === 'function' ? random : Math.random);
+const nonNegative = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+/**
+ * Simulated delay of an operation in ms: `latency.fixedMs`, or uniform in [minMs, maxMs]
+ * (integers, both ends included); 0 without latency settings.
+ * @param {object} op Plan operation ({ latency?: { fixedMs } | { minMs, maxMs } }).
+ * @param {() => number} [random] Source of [0, 1) values (default Math.random).
+ * @returns {number}
+ */
+export function delayFor(op, random) {
+  const lat = op?.latency;
+  if (!lat || typeof lat !== 'object') return 0;
+  const fixed = nonNegative(lat.fixedMs);
+  if (fixed !== null) return fixed;
+  const min = nonNegative(lat.minMs);
+  const max = nonNegative(lat.maxMs);
+  if (min === null || max === null) return 0;
+  if (max <= min) return min;
+  const lo = Math.ceil(min);
+  const hi = Math.floor(max);
+  if (hi < lo) return min;
+  const r = randomOf(random)();
+  return Math.min(hi, lo + Math.floor(r * (hi - lo + 1)));
+}
+
+const FAULT_STATUS = 503;
+const FAULT_RPC_ERROR = Object.freeze({ code: -32000, message: 'injected fault' });
+
+/**
+ * Injected fault of an operation: with probability `faults.rate` the answer is replaced.
+ * @param {object} op Plan operation ({ faults?: { rate, status?, rpcError? } }).
+ * @param {string} protocolType 'rest' | 'jsonrpc' (other types never fault).
+ * @param {() => number} [random] Source of [0, 1) values (default Math.random).
+ * @returns {null | { status, headers, body: Buffer, error: { code: 'injected-fault', message } }
+ *   | { rpcError: { code, message }, error: { code: 'injected-fault', message } }}
+ *   REST: `status` (default 503) + JSON body `{ code: 'injected-fault' }`; JSON-RPC: the element
+ *   error `rpcError` (default { code: -32000, message: 'injected fault' }). `error` is the event error.
+ */
+export function faultFor(op, protocolType, random) {
+  const f = op?.faults;
+  if (!f || typeof f !== 'object') return null;
+  const rate = typeof f.rate === 'number' && Number.isFinite(f.rate) ? f.rate : 0;
+  if (rate <= 0) return null;
+  if (protocolType !== 'rest' && protocolType !== 'jsonrpc') return null;
+  if (rate < 1 && !(randomOf(random)() < rate)) return null;
+  const error = { code: 'injected-fault', message: 'injected fault' };
+  if (protocolType === 'jsonrpc') {
+    const e = f.rpcError && Number.isInteger(f.rpcError.code) ? f.rpcError : FAULT_RPC_ERROR;
+    return { rpcError: { code: e.code, message: String(e.message ?? FAULT_RPC_ERROR.message) }, error };
+  }
+  const status = parseStatus(f.status, FAULT_STATUS);
+  return {
+    status,
+    headers: { 'content-type': 'application/json' },
+    body: toBuffer({ code: 'injected-fault', message: 'injected fault' }),
+    error,
+  };
+}
+
 /**
  * Synthesizes a response for a simulated REST operation from the T schema.
  * @param {object} operation Plan operation (decision 'simulate'): { target: endpoint, stubs? }.
- * @param {object} request { method, pathParams, query, body } (body parsed or raw).
+ * @param {object} request { method, pathParams, query, headers?, body } (body parsed or raw);
+ *   headers / query / body select the stub (chooseStub, §X1).
  * @param {object} ctx { models (T models), protocol, policies }.
  * @returns {{status:number, headers:object, body:(Buffer|undefined), stub?:number}}
  */
@@ -163,7 +368,8 @@ export function synthesize(operation, request, ctx = {}) {
   const models = modelList(ctx.models);
   const chosen = pickResponse(target.responses);
   const stubs = operation?.stubs || [];
-  const stub = stubs.length ? (stubs[0].respond || stubs[0]) : null;
+  const picked = chooseStub(stubs, req);
+  const stub = picked ? (picked.respond || picked) : null;
   const resolve = makeResolver(req);
 
   const status = parseStatus(stub?.status ?? chosen?.status);
@@ -204,7 +410,7 @@ export function synthesize(operation, request, ctx = {}) {
     const hasCt = Object.keys(headers).some((h) => h.toLowerCase() === 'content-type');
     if (!hasCt) headers['content-type'] = (hasSchema && chosen.contentType) || (raw ? 'text/plain' : 'application/json');
   }
-  if (stub) out.stub = 0;
+  if (stub) out.stub = stubs.indexOf(picked);
   return out;
 }
 
@@ -212,7 +418,8 @@ export function synthesize(operation, request, ctx = {}) {
  * Synthesizes a JSON-RPC single-call response for a simulated method.
  * @param {object} method Designer method { name, result: { schema }, stubs? }.
  * @param {object} requestObject JSON-RPC request object.
- * @param {object} ctx { models, stubs? }.
+ * @param {object} ctx { models, stubs?, headers?, query? } (headers / query of the HTTP request
+ *   select the stub together with the params; chooseStub, §X1).
  * @returns {object|null} JSON-RPC response object, or null for notifications.
  */
 export function synthesizeRpc(method, requestObject, ctx = {}) {
@@ -220,8 +427,10 @@ export function synthesizeRpc(method, requestObject, ctx = {}) {
   if (!('id' in reqObj) || reqObj.id === undefined) return null;
   const models = modelList(ctx.models);
   const stubs = method?.stubs || ctx.stubs || [];
-  const stub = stubs.length ? (stubs[0].respond || stubs[0]) : null;
   const params = reqObj.params;
+  // Stub match `body` paths address the params of the call (like the request.body.* templates).
+  const picked = chooseStub(stubs, { headers: ctx.headers || {}, query: ctx.query || {}, body: params });
+  const stub = picked ? (picked.respond || picked) : null;
   const req = { pathParams: {}, query: {}, body: isPlainObject(params) ? params : undefined };
   const resolve = makeResolver(req);
   const base = { jsonrpc: '2.0', id: reqObj.id };

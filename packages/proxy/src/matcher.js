@@ -1,4 +1,5 @@
 // Operation matcher: maps incoming requests/messages to plan operations.
+import { pathPattern } from '@airsim/shared/opkey';
 
 const METHODS_WITH_BODY_OMITTED = new Set(['HEAD']);
 
@@ -59,6 +60,8 @@ function trimSlash(p) {
 
 /**
  * Operation matcher: maps incoming requests/messages to plan operations.
+ * Keys listed in a protocol's `scope.outOfScope` (§P2) match with reason 'out-of-scope' and the
+ * decision of policies.scopePolicy ('reject' → reject with status 404, 'unknown' → unknownPolicy).
  * @param {object} plan Compiled service plan.
  * @returns {object} { matchRest(method, url, headers), selectProtocol(req), selectProtocolByBody(body, candidates),
  *   matchRpc(protocol, methodName), matchChannel(protocol, path), matchWsMessage(protocol, channel, direction, message) }
@@ -100,8 +103,51 @@ export function createMatcher(plan) {
         order: order++,
       });
     }
+    // Out-of-scope operations (§P2) are not in `operations`; their keys still claim their paths.
+    const inPlan = new Set((proto.operations || []).map((op) => op.key));
+    for (const key of outOfScopeKeys(proto)) {
+      if (inPlan.has(key)) continue;
+      const route = outOfScopeRoute(key);
+      if (route) routes.push({ ...route, order: order++ });
+    }
     routes.sort((a, b) => b.literal - a.literal || a.order - b.order);
     protocols.push({ proto, tBase, sBase, routes });
+  }
+
+  function outOfScopeKeys(proto) {
+    const list = proto && proto.scope && proto.scope.outOfScope;
+    return Array.isArray(list) ? list.filter((k) => typeof k === 'string') : [];
+  }
+
+  /** Route of an out-of-scope REST key ('METHOD /path'), or null when the key is not an endpoint key. */
+  function outOfScopeRoute(key) {
+    const m = /^([A-Za-z]+)\s+(\/\S*)$/.exec(key.trim());
+    if (!m) return null;
+    try {
+      const pp = pathPattern(m[2]);
+      return { op: null, outOfScope: true, key, method: m[1].toUpperCase(), re: pp.regex, names: pp.params, literal: pp.literalSegments };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Answer for an operation removed by serves[].scope (§P2): scopePolicy 'reject' rejects it with
+   * 404 { code: 'out-of-scope' } (JSON-RPC -32601); 'unknown' treats it as an unknown operation.
+   */
+  function outOfScopeResult(extra = {}) {
+    const scopePolicy = policies.scopePolicy || 'reject';
+    return {
+      operation: null,
+      decision: scopePolicy === 'unknown' ? policies.unknownPolicy || 'reject' : 'reject',
+      classification: 'unknown',
+      reason: 'out-of-scope',
+      decidedBy: 'policy',
+      outOfScope: true,
+      scopePolicy,
+      status: 404,
+      ...extra,
+    };
   }
 
   function extractParams(route, m) {
@@ -199,6 +245,19 @@ export function createMatcher(plan) {
 
     const lookup = m === 'HEAD' ? 'GET' : m;
     const hit = pathMatches.find((x) => x.route.method === lookup);
+
+    const scoped = (x) => outOfScopeResult({
+      key: x.route.key,
+      protocol: x.p.proto,
+      mode: x.bm.mode,
+      params: extractParams(x.route, x.rm),
+      ...(METHODS_WITH_BODY_OMITTED.has(m) && { headOnly: true }),
+    });
+    if (hit && hit.route.outOfScope) return scoped(hit);
+    const inScope = pathMatches.filter((x) => !x.route.outOfScope);
+    // Paths claimed only by out-of-scope operations answer like them (any method).
+    if (!inScope.length) return scoped(hit || pathMatches[0]);
+    pathMatches.splice(0, pathMatches.length, ...inScope);
 
     if (m === 'OPTIONS') {
       const anyBypass = pathMatches.some((x) => x.route.op.decision === 'bypass');
@@ -438,6 +497,8 @@ export function createMatcher(plan) {
 
   /**
    * Matches a JSON-RPC method name to a plan operation.
+   * Methods listed in protocol.scope.outOfScope answer per scopePolicy (reason 'out-of-scope',
+   * outOfScope: true, rpcCode -32601).
    * @returns {{ key: string, operation: object|null, protocol: object|null, decision: string,
    *   classification: string, decidedBy: string, reason?: string }}
    */
@@ -445,6 +506,9 @@ export function createMatcher(plan) {
     const p = infoOf(protocol);
     const key = methodName === undefined || methodName === null ? '' : String(methodName);
     const op = p ? rpcIndex(p.proto).get(key) || null : null;
+    if (!op && p && outOfScopeKeys(p.proto).includes(key)) {
+      return { key, protocol: p.proto, ...outOfScopeResult({ rpcCode: -32601 }) };
+    }
     if (!op) {
       return { key, operation: null, protocol: p ? p.proto : null, ...unknown() };
     }
