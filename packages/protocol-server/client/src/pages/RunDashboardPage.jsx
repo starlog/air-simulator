@@ -33,6 +33,10 @@ export const messages = {
     'dash.noServices': '서비스가 없습니다.',
     'dash.live': '실시간',
     'dash.offline': '연결 끊김',
+    'dash.expiryWarn': '이 Run은 {time} 후 만료됩니다.',
+    'dash.idleWarn': '활동이 없어 {time} 후 자동 중지될 수 있습니다.',
+    'dash.extend': '연장',
+    'dash.expired': '만료 임박',
   },
   en: {
     'dash.rps': 'Total RPS',
@@ -62,6 +66,10 @@ export const messages = {
     'dash.noServices': 'No services.',
     'dash.live': 'Live',
     'dash.offline': 'Disconnected',
+    'dash.expiryWarn': 'This run expires in {time}.',
+    'dash.idleWarn': 'Due to inactivity this run may be stopped in {time}.',
+    'dash.extend': 'Extend',
+    'dash.expired': 'about to expire',
   },
 };
 addMessages(messages);
@@ -71,7 +79,12 @@ const FINISHED = new Set(['stopped', 'failed']);
 const RATE_WINDOW_S = 30;
 const PASSTHROUGH_TYPES = new Set(['http', 'tcp']);
 
+const WARN_MS = 15 * 60 * 1000;
 const enc = encodeURIComponent;
+const fmtRemaining = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 const fmtPct = (v) => `${((v || 0) * 100).toFixed(v > 0 && v < 0.001 ? 2 : 1)}%`;
 const fmtMs = (v) => (Number.isFinite(v) && v > 0 ? `${v >= 100 ? Math.round(v) : v.toFixed(1)} ms` : '—');
 const fmtTime = (v) => (v ? new Date(v).toLocaleTimeString() : '');
@@ -213,6 +226,9 @@ export default function RunDashboardPage({ runId }) {
   const [live, setLive] = useState(false);
   const [busy, setBusy] = useState(null);
   const [tickAt, setTickAt] = useState(0);
+  const [warnKind, setWarnKind] = useState(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [extending, setExtending] = useState(false);
   const timers = useRef({});
   const runRef = useRef(null);
   runRef.current = run;
@@ -272,7 +288,13 @@ export default function RunDashboardPage({ runId }) {
       'run.status': () => later('r', loadRun, 300),
       'service.status': () => later('r', loadRun, 300),
       'plan.updated': () => later('c', loadCoverage, 500),
-      alert: () => later('r', loadRun, 300),
+      alert: (data) => {
+        if (data?.kind === 'ttl-warning' || data?.kind === 'idle-warning') {
+          setWarnKind(data.kind);
+          if (data.expiresAt) setRun((r) => (r ? { ...r, expiresAt: data.expiresAt } : r));
+        }
+        later('r', loadRun, 300);
+      },
     });
     const timersRef = timers.current;
     return () => {
@@ -322,6 +344,33 @@ export default function RunDashboardPage({ runId }) {
     }
   };
 
+  const expiresMs = run?.expiresAt ? new Date(run.expiresAt).getTime() : null;
+  const active = !!run && !finished;
+  const nearExpiry = active && expiresMs !== null && expiresMs - now <= WARN_MS;
+  const showWarn = active && (nearExpiry || !!warnKind);
+  useEffect(() => {
+    if (!showWarn) return undefined;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [showWarn]);
+  const extend = async () => {
+    setExtending(true);
+    try {
+      const res = await postJSON(`/runs/${enc(runId)}/extend`, {});
+      if (res?.expiresAt) setRun((r) => (r ? { ...r, expiresAt: res.expiresAt } : r));
+      setWarnKind(null);
+      setNow(Date.now());
+      setError(null);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setExtending(false);
+    }
+  };
+  // A successful extension beyond the warning window clears the banner.
+  const warnVisible = showWarn && (nearExpiry || (warnKind && (expiresMs === null || expiresMs - now <= WARN_MS)));
+
   // Reload KPIs over the full run window once the run has finished.
   useEffect(() => {
     if (finished) loadMetrics();
@@ -333,6 +382,7 @@ export default function RunDashboardPage({ runId }) {
       <div className="toolbar">
         <h1 className="page-title">{run?.name || runId}</h1>
         {run && <Pill value={run.status}>{run.status}</Pill>}
+        {run?.owner?.email && <span className="muted" title={run.owner.email}>{run.owner.email}</span>}
         {!finished && <span className={`badge${live ? '' : ' badge-warn'}`}>{live ? t('dash.live') : t('dash.offline')}</span>}
         <span className="spacer" />
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs`}>{t('dash.logs')}</a>
@@ -341,6 +391,16 @@ export default function RunDashboardPage({ runId }) {
         )}
       </div>
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadMetrics(); }} />
+      {warnVisible && (
+        <div className="error-banner" role="alert" style={{ alignItems: 'center' }}>
+          <div className="grow">
+            {t(warnKind === 'idle-warning' && !nearExpiry ? 'dash.idleWarn' : 'dash.expiryWarn', {
+              time: expiresMs !== null ? fmtRemaining(expiresMs - now) : t('dash.expired'),
+            })}
+          </div>
+          <button type="button" className="btn btn-sm btn-primary" disabled={extending} onClick={extend}>{t('dash.extend')}</button>
+        </div>
+      )}
 
       <div className="dash-kpis">
         <Kpi label={t('dash.rps')} value={finished ? '—' : summary.rps.toFixed(1)} />

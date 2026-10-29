@@ -18,6 +18,8 @@ export const messages = {
     'runs.op.key': '오퍼레이션', 'runs.op.class': '분류', 'runs.op.decision': '결정', 'runs.op.by': '결정 근거',
     'runs.busy': '처리 중…', 'runs.editorLabel': 'YAML 구성',
     'runs.hint': '상대 파일 참조(compatFile, files.from, 로컬 extends)는 서버에서 거부됩니다.',
+    'runs.mine': '내 Run', 'runs.all': '전체', 'runs.col.owner': '소유자', 'runs.col.expires': '만료',
+    'runs.expired': '만료됨', 'runs.forbidden': '이 Run을 제어할 권한이 없습니다.',
   },
   en: {
     'runs.col.name': 'Name', 'runs.col.status': 'Status', 'runs.col.started': 'Started', 'runs.col.stopped': 'Stopped',
@@ -31,6 +33,8 @@ export const messages = {
     'runs.op.key': 'Operation', 'runs.op.class': 'Classification', 'runs.op.decision': 'Decision', 'runs.op.by': 'Decided by',
     'runs.busy': 'Working…', 'runs.editorLabel': 'YAML configuration',
     'runs.hint': 'Relative file references (compatFile, files.from, local extends) are rejected by the server.',
+    'runs.mine': 'My runs', 'runs.all': 'All', 'runs.col.owner': 'Owner', 'runs.col.expires': 'Expires',
+    'runs.expired': 'Expired', 'runs.forbidden': 'You are not allowed to control this run.',
   },
 };
 addMessages(messages);
@@ -112,6 +116,31 @@ function fmtTime(v) {
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
 }
 
+const GRID = 'minmax(140px, 2fr) 90px minmax(120px, 1.2fr) 110px 150px 150px 70px 120px 70px 80px 110px 230px';
+const GRID_STYLE = { gridTemplateColumns: GRID, minWidth: 1500 };
+const FILTER_KEY = 'airsim.runs.owner';
+
+function loadFilter() {
+  try {
+    const v = window.localStorage.getItem(FILTER_KEY);
+    return v === 'all' || v === 'me' ? v : null;
+  } catch { return null; }
+}
+function saveFilter(v) {
+  try { window.localStorage.setItem(FILTER_KEY, v); } catch { /* ignore */ }
+}
+
+function fmtRelative(v, now = Date.now()) {
+  if (!v) return '—';
+  const ms = new Date(v).getTime() - now;
+  if (Number.isNaN(ms)) return String(v);
+  if (ms <= 0) return t('runs.expired');
+  const m = Math.round(ms / 60000);
+  if (m < 60) return `${Math.max(m, 1)}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
 function runId(r) { return r.id ?? r.runId ?? r._id; }
 
 function targetsOf(r) {
@@ -142,16 +171,18 @@ function cleanupOf(r) {
   return c.status ?? c.result ?? (c.ok === false ? 'failed' : c.ok ? 'ok' : JSON.stringify(c));
 }
 
-function RunRow({ run, style, onStop, onDelete, busy }) {
+function RunRow({ run, style, onStop, onDelete, busy, canControl }) {
   const [confirm, setConfirm] = useState(false);
   const id = runId(run);
   const status = String(run.status ?? 'unknown');
-  const canStop = ['running', 'starting', 'degraded', 'pending'].includes(status);
-  const canDelete = status === 'stopped' || status === 'failed';
+  const canStop = canControl && ['running', 'starting', 'degraded', 'pending'].includes(status);
+  const canDelete = canControl && (status === 'stopped' || status === 'failed');
   return (
-    <div className="runs-row" style={style}>
+    <div className="runs-row" style={{ ...GRID_STYLE, ...style }}>
       <div className="mono" title={id}>{run.name ?? id}</div>
       <div><Pill value={status}>{status}</Pill></div>
+      <div title={run.owner?.email ?? ''} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{run.owner?.email ?? '—'}</div>
+      <div title={fmtTime(run.expiresAt)}>{canStop || !canDelete ? fmtRelative(run.expiresAt) : '—'}</div>
       <div>{fmtTime(run.startedAt)}</div>
       <div>{fmtTime(run.stoppedAt)}</div>
       <div>{servicesCount(run)}</div>
@@ -184,11 +215,25 @@ function RunList() {
   const [runs, setRuns] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [me, setMe] = useState(null);
+  const [filter, setFilter] = useState(() => loadFilter() ?? 'me');
   const scrollRef = useRef(null);
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+
+  useEffect(() => {
+    let alive = true;
+    getJSON('/me').then((d) => {
+      if (!alive) return;
+      setMe(d?.user ?? null);
+      if (loadFilter() === null && d?.server?.authMode !== 'google') setFilter('all');
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const load = useCallback(async () => {
     try {
-      const data = await getJSON('/runs');
+      const data = await getJSON('/runs', { owner: filterRef.current });
       setRuns(Array.isArray(data) ? data : data?.runs ?? data?.items ?? []);
       setError(null);
     } catch (e) {
@@ -212,6 +257,11 @@ function RunList() {
     });
   }, [load]);
 
+  useEffect(() => { load(); }, [filter, load]);
+
+  const chooseFilter = (v) => { saveFilter(v); setFilter(v); };
+  const canControl = (r) => !me || me.role === 'admin' || r.owner?.id === me.id;
+
   const act = async (fn) => {
     setBusy(true);
     try { await fn(); setError(null); } catch (e) { setError(e); }
@@ -233,26 +283,32 @@ function RunList() {
     <div>
       <Toolbar>
         <h1 className="page-title">{t('runs.title')}</h1>
+        <div role="group" style={{ display: 'inline-flex', gap: 4 }}>
+          <button type="button" className={`btn btn-sm${filter === 'me' ? ' btn-primary' : ''}`} aria-pressed={filter === 'me'} onClick={() => chooseFilter('me')}>{t('runs.mine')}</button>
+          <button type="button" className={`btn btn-sm${filter === 'all' ? ' btn-primary' : ''}`} aria-pressed={filter === 'all'} onClick={() => chooseFilter('all')}>{t('runs.all')}</button>
+        </div>
         <span className="spacer" />
         <button type="button" className="btn btn-sm" onClick={load}>{t('runs.refresh')}</button>
       </Toolbar>
-      <ErrorBanner error={error} onRetry={load} />
+      <ErrorBanner error={error?.status === 403 ? { ...error, message: t('runs.forbidden') } : error} onRetry={load} />
       {runs && rows.length === 0 && <EmptyState />}
       {rows.length > 0 && (
         <div className="runs-scroll" ref={scrollRef}>
-          <div className="runs-grid-head" role="row">
+          <div className="runs-grid-head" role="row" style={GRID_STYLE}>
             <div>{t('runs.col.name')}</div><div>{t('runs.col.status')}</div>
+            <div>{t('runs.col.owner')}</div><div>{t('runs.col.expires')}</div>
             <div>{t('runs.col.started')}</div><div>{t('runs.col.stopped')}</div>
             <div>{t('runs.col.services')}</div><div>{t('runs.col.targets')}</div>
             <div>{t('runs.col.events')}</div><div>{t('runs.col.errorRate')}</div>
             <div>{t('runs.col.cleanup')}</div><div>{t('runs.col.actions')}</div>
           </div>
-          <div className="runs-inner" style={{ height: virt.getTotalSize() }}>
+          <div className="runs-inner" style={{ height: virt.getTotalSize(), minWidth: 1500 }}>
             {virt.getVirtualItems().map((v) => (
               <RunRow
                 key={runId(rows[v.index]) ?? v.index}
                 run={rows[v.index]}
                 busy={busy}
+                canControl={canControl(rows[v.index])}
                 onStop={onStop}
                 onDelete={onDelete}
                 style={{ height: v.size, transform: `translateY(${v.start}px)` }}
