@@ -2,6 +2,19 @@
 
 const DUP = 11000;
 
+/** Run statuses that count against a user's quota (plus failed/stopped runs whose cleanup was 'skipped'). */
+export const QUOTA_ACTIVE_STATUSES = Object.freeze(['pending', 'preparing', 'starting', 'running', 'degraded', 'stopping']);
+
+/** MongoDB filter matching the runs that occupy resources for quota purposes. */
+export function quotaActiveFilter() {
+  return {
+    $or: [
+      { status: { $in: [...QUOTA_ACTIVE_STATUSES] } },
+      { status: { $in: ['failed', 'stopped'] }, cleanup: 'skipped' },
+    ],
+  };
+}
+
 function encodeCursor(obj) {
   return Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
 }
@@ -87,10 +100,20 @@ export function createStore(db) {
     get(id) {
       return col.runs.findOne({ _id: id });
     },
-    list({ status, limit, cursor } = {}) {
+    /**
+     * Lists runs newest first.
+     * @param {{ status?: string|string[], owner?: string, limit?: number, cursor?: string }} [q]
+     *   owner filters on owner.id.
+     */
+    list({ status, owner, limit, cursor } = {}) {
       const filter = {};
       if (status) filter.status = Array.isArray(status) ? { $in: status } : status;
+      if (owner !== undefined && owner !== null && owner !== '') filter['owner.id'] = String(owner);
       return page(col.runs, filter, { limit, cursor, field: 'createdAt' });
+    },
+    /** Counts the runs of a user that count against the quota (see quotaActiveFilter). */
+    countActiveByOwner(userId) {
+      return col.runs.countDocuments({ 'owner.id': String(userId), ...quotaActiveFilter() });
     },
     async update(id, patch) {
       return col.runs.findOneAndUpdate(
@@ -341,7 +364,7 @@ export function createStore(db) {
         ]),
         col.services.createIndexes([{ key: { runId: 1 } }, { key: { tokenHash: 1 }, sparse: true }]),
         col.plans.createIndex({ runId: 1, serviceId: 1, revision: -1 }, { unique: true }),
-        col.runs.createIndex({ createdAt: -1 }),
+        col.runs.createIndexes([{ key: { createdAt: -1 } }, { key: { 'owner.id': 1, createdAt: -1 } }]),
         col.metrics.createIndex({ 'meta.runId': 1, ts: -1 }).catch(() => {}),
       ]);
     },

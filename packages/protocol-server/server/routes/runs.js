@@ -2,54 +2,151 @@
 import { Router } from 'express';
 import { HttpError } from '../errors.js';
 import { requireValidConfig } from './configs.js';
+import { checkQuota, restrictedFieldErrors } from '../runs/quota.js';
+
+/**
+ * Returns a copy of a run config without services[].files[].content (path, size and mode kept).
+ * @param {object} config
+ * @returns {object}
+ */
+export function redactConfigFiles(config) {
+  if (!config || typeof config !== 'object' || !Array.isArray(config.services)) return config;
+  return {
+    ...config,
+    services: config.services.map((s) => {
+      if (!s || !Array.isArray(s.files)) return s;
+      return {
+        ...s,
+        files: s.files.map((f) => {
+          if (!f || typeof f !== 'object') return f;
+          const { content, ...rest } = f;
+          const size = rest.size ?? (typeof content === 'string' ? Buffer.byteLength(content, 'utf8') : undefined);
+          return { ...rest, ...(size !== undefined ? { size } : {}) };
+        }),
+      };
+    }),
+  };
+}
 
 /**
  * Creates the runs router. Mounted at /api/sim/runs (shared with events, metrics, conformance, stream).
- * @param {object} ctx Application context (config, store, catalog, controller, ...).
+ * @param {object} ctx Application context (config, store, catalog, controller, auth, baselines, lifecycle, ...).
  * @returns {import('express').Router}
  */
 export function createRunsRouter(ctx) {
   const router = Router({ mergeParams: true });
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+  const isGoogle = () => ctx.config?.authMode === 'google';
+  const canControl = (user, run) => {
+    if (typeof ctx.auth?.canControlRun === 'function') return ctx.auth.canControlRun(user, run);
+    if (!user) return false;
+    return user.role === 'admin' || (run?.owner?.id !== undefined && run.owner.id === user.id);
+  };
+  const audit = async (req, action, target, detail) => {
+    try {
+      await ctx.auth?.audit?.(req, action, target, detail);
+    } catch {
+      // audit failures never fail the request
+    }
+  };
+  const touch = (runId) => {
+    try {
+      Promise.resolve(ctx.lifecycle?.touch?.(runId)).catch(() => {});
+    } catch {
+      // ignore
+    }
+  };
+  /** Hides file contents from users who cannot control the run. */
+  const visibleConfig = (req, run) => (run?.config && !canControl(req.user, run) ? redactConfigFiles(run.config) : run?.config);
   const publicRun = (r) => {
     if (!r) return r;
     const { _id, ...rest } = r;
     return { runId: _id, ...rest };
   };
   // List rows also carry the summary columns shown in the Run list.
-  const listRun = (r) => {
+  const listRun = (req, r) => {
     const out = publicRun(r);
     if (!out) return out;
     const services = r.config?.services;
+    if (out.config !== undefined) out.config = visibleConfig(req, r);
     return {
       ...out,
+      owner: r.owner ?? null,
+      expiresAt: r.expiresAt ?? null,
       serviceCount: Array.isArray(services) ? services.length : null,
       targetVersions: (r.protocols || []).map((p) => `${p.name}@${p.targetVersion}`),
     };
   };
+  /** Loads a run and enforces canControlRun (404 run-not-found, 403 forbidden). */
+  const controlledRun = async (req) => {
+    const runId = req.params.runId;
+    const run = await ctx.store.runs.get(runId);
+    if (!run) throw new HttpError(404, 'run-not-found', `Run ${runId} not found`);
+    if (!canControl(req.user, run)) throw new HttpError(403, 'forbidden', `you cannot control run ${runId}`);
+    return run;
+  };
+  const isPlainObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
   router.post('/', wrap(async (req, res) => {
-    const config = requireValidConfig(req.body || {});
-    // CLI overlays (--image/--virtual/--only/--declare) are already applied to config; keep a record.
-    const overlay = req.body.overlay;
-    if (overlay && typeof overlay === 'object' && !Array.isArray(overlay)) {
-      const { images, virtual, only, declare, warnings } = overlay;
-      config.overlay = { images: images ?? {}, virtual: virtual ?? [], only: only ?? null, declare: declare ?? [], warnings: warnings ?? [] };
+    const body = req.body || {};
+    const user = req.user;
+    let config;
+    let baseline = null;
+    let warnings = [];
+    if (body.baseline !== undefined && body.baseline !== null) {
+      if (typeof body.baseline !== 'string' || !body.baseline.trim()) {
+        throw new HttpError(400, 'config-invalid', 'baseline must be "name" or "name@revision"', {
+          errors: [{ path: 'baseline', message: 'baseline must be "name" or "name@revision"' }],
+        });
+      }
+      if (!ctx.baselines?.resolveRunConfig) throw new HttpError(501, 'not-implemented', 'baselines are not available');
+      const resolved = await ctx.baselines.resolveRunConfig({
+        ref: body.baseline.trim(),
+        set: isPlainObject(body.set) ? body.set : undefined,
+        overlay: isPlainObject(body.overlay) ? body.overlay : undefined,
+        pin: body.pin === true,
+      });
+      config = resolved.config;
+      baseline = resolved.baseline ? { name: resolved.baseline.name, revision: resolved.baseline.revision } : null;
+      warnings = Array.isArray(resolved.warnings) ? resolved.warnings : [];
+    } else {
+      config = requireValidConfig(body);
     }
-    const name = typeof req.body.name === 'string' && req.body.name ? req.body.name : undefined;
-    const { runId } = await ctx.controller.createRun(config, { name });
-    res.status(202).json({ runId });
+    // CLI overlays (--image/--virtual/--only/--declare) are already applied to config; keep a record.
+    const overlay = body.overlay;
+    if (isPlainObject(overlay) && config && typeof config === 'object' && !(baseline && config.overlay)) {
+      const { images, virtual, only, declare, warnings: ow } = overlay;
+      config.overlay = { images: images ?? {}, virtual: virtual ?? [], only: only ?? null, declare: declare ?? [], warnings: ow ?? [] };
+    }
+    const restricted = restrictedFieldErrors(config, user);
+    if (restricted.length) {
+      throw new HttpError(400, 'config-invalid', 'Simulation config uses admin-only fields', { errors: restricted });
+    }
+    await checkQuota(ctx, user);
+    const name = typeof body.name === 'string' && body.name ? body.name : undefined;
+    const owner = user ? { kind: 'user', id: user.id, email: user.email } : null;
+    const { runId } = await ctx.controller.createRun(config, { name, owner, ...(baseline ? { baseline } : {}) });
+    if (baseline && typeof ctx.store?.runs?.update === 'function') {
+      await ctx.store.runs.update(runId, { baseline });
+    }
+    await audit(req, 'run.create', { kind: 'run', id: runId }, { name: name ?? config?.name ?? null, ...(baseline ? { baseline } : {}) });
+    res.status(202).json({ runId, warnings });
   }));
 
   router.get('/', wrap(async (req, res) => {
     const { status, limit, cursor } = req.query;
     const statuses = status ? String(status).split(',').filter(Boolean) : undefined;
+    const ownerParam = req.query.owner !== undefined && req.query.owner !== '' ? String(req.query.owner) : (isGoogle() ? 'me' : 'all');
+    let owner;
+    if (ownerParam === 'me') owner = req.user?.id;
+    else if (ownerParam !== 'all') owner = ownerParam;
     const { items, nextCursor } = await ctx.controller.listRuns({
       status: statuses && statuses.length === 1 ? statuses[0] : statuses,
+      ...(owner !== undefined ? { owner } : {}),
       limit: limit ? Number(limit) : undefined,
       cursor: cursor ? String(cursor) : undefined,
     });
-    res.json({ items: (items || []).map(listRun), nextCursor: nextCursor ?? null });
+    res.json({ items: (items || []).map((r) => listRun(req, r)), nextCursor: nextCursor ?? null });
   }));
 
   router.get('/:runId', wrap(async (req, res) => {
@@ -60,25 +157,36 @@ export function createRunsRouter(ctx) {
       services.push({ ...s, planRevision: plan?.revision ?? null, plan: plan ? { revision: plan.revision, savedAt: plan.savedAt } : null });
     }
     const { _id, ...rest } = run;
-    res.json({ ...rest, runId: run.runId ?? _id, services, expose: run.expose || [] });
+    const out = { ...rest, runId: run.runId ?? _id, services, expose: run.expose || [], owner: run.owner ?? null, expiresAt: run.expiresAt ?? null };
+    if (out.config !== undefined) out.config = visibleConfig(req, run);
+    res.json(out);
   }));
 
   router.post('/:runId/stop', wrap(async (req, res) => {
+    const run = await controlledRun(req);
+    touch(run._id);
     const out = await ctx.controller.stopRun(req.params.runId);
+    await audit(req, 'run.stop', { kind: 'run', id: run._id });
     res.json(out);
   }));
 
   router.delete('/:runId', wrap(async (req, res) => {
-    const run = await ctx.store.runs.get(req.params.runId);
-    if (!run) throw new HttpError(404, 'run-not-found', `Run ${req.params.runId} not found`);
+    const run = await controlledRun(req);
     if (!['stopped', 'failed'].includes(run.status)) {
       throw new HttpError(409, 'run-active', `Run ${run._id} is ${run.status}; stop it first`);
     }
-    res.json(await ctx.controller.deleteRun(req.params.runId));
+    touch(run._id);
+    const out = await ctx.controller.deleteRun(req.params.runId);
+    await audit(req, 'run.delete', { kind: 'run', id: run._id });
+    res.json(out);
   }));
 
   router.post('/:runId/services/:serviceId/restart', wrap(async (req, res) => {
-    res.json(await ctx.controller.restartService(req.params.runId, req.params.serviceId));
+    const run = await controlledRun(req);
+    touch(run._id);
+    const out = await ctx.controller.restartService(req.params.runId, req.params.serviceId);
+    await audit(req, 'run.restart', { kind: 'run', id: run._id }, { serviceId: req.params.serviceId });
+    res.json(out);
   }));
 
   router.get('/:runId/services/:serviceId/plan', wrap(async (req, res) => {

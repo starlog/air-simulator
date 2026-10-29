@@ -13,9 +13,32 @@ export function createConformanceRouter(ctx) {
   const svc = () => (ctx.conformance ||= createConformance(ctx));
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 
+  const canControl = (user, run) => {
+    if (typeof ctx.auth?.canControlRun === 'function') return ctx.auth.canControlRun(user, run);
+    if (!user) return false;
+    return user.role === 'admin' || (run?.owner?.id !== undefined && run.owner.id === user.id);
+  };
+
   router.post('/:runId/conformance', wrap(async (req, res) => {
-    const actor = req.user?.name ?? req.get?.('x-actor') ?? null;
-    const out = await svc().startJob(req.params.runId, req.body || {}, { actor });
+    const { runId } = req.params;
+    const run = await ctx.store.runs.get(runId);
+    if (!run) throw new HttpError(404, 'run-not-found', `Run ${runId} not found`);
+    if (!canControl(req.user, run)) throw new HttpError(403, 'forbidden', `you cannot control run ${runId}`);
+    try {
+      Promise.resolve(ctx.lifecycle?.touch?.(runId)).catch(() => {});
+    } catch {
+      // ignore
+    }
+    const actor = req.user?.email ?? null;
+    const out = await svc().startJob(runId, req.body || {}, { actor });
+    try {
+      await ctx.auth?.audit?.(req, 'conformance.run', { kind: 'run', id: runId }, {
+        reportId: out.reportId,
+        service: typeof req.body?.service === 'string' ? req.body.service : null,
+      });
+    } catch {
+      // audit failures never fail the request
+    }
     res.status(202).json({ reportId: out.reportId });
   }));
 
