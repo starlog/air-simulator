@@ -4,7 +4,7 @@
 // the other version and records one entry per field: { path, action, from?, to? } with action
 // copied | removed | filled | coerced | failed. Failed fields keep their original value; fillFailed()
 // replaces them with target samples (used when simulation.strictTransform is false).
-import { sampleValue } from 'protocol-designer/wire';
+import { sampleValue } from '@airsim/shared/sample';
 
 const MAX_DEPTH = 64;
 const NUMERIC_KEYS = ['amount', 'value'];

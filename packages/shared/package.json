@@ -10,7 +10,8 @@
     "./overlay": "./src/overlay.js",
     "./events": "./src/events.js",
     "./plan": "./src/plan.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./sample": "./src/sample.js"
   },
   "dependencies": {
     "semver": "^7.8.5",

@@ -222,7 +222,7 @@ test('order-payment.yaml: create order → pay → get order chained by the capt
   assert.equal(calls[2].path, `${BASE}/orders/${orderId}`);
   assert.equal(target.orders.get(orderId).status, 'paid');
   // Request parts: step headers, run auth, required headers sampled, step body merged over the T sample.
-  assert.equal(calls[0].headers['idempotency-key'], 'scenario-order-0001');
+  assert.equal(calls[0].headers['idempotency-key'], '9a5c2f4e-3b1d-4c8e-9f20-6d7a1b2c3e40');
   assert.ok(calls.every((c) => c.headers.authorization === TOKEN));
   assert.ok(calls[1].headers['idempotency-key'], 'required header of the payments call is sampled');
   assert.deepEqual(calls[0].body.items, [{ productId: 'p-1001', quantity: 1 }]);

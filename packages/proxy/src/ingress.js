@@ -6,7 +6,7 @@ import { createMatcher } from './matcher.js';
 import { synthesize, synthesizeRpc, rejectResponse, delayFor, faultFor } from './synth.js';
 import { createStatefulStore } from './stateful.js';
 import { transformValue, fillFailed } from './transform.js';
-import { sampleValue } from 'protocol-designer/wire';
+import { sampleValue } from '@airsim/shared/sample';
 import { handleJsonRpc } from './jsonrpc.js';
 import { handleWsUpgrade } from './ws.js';
 

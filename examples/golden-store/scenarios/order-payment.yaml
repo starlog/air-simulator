@@ -5,7 +5,7 @@ steps:
     service: store-api
     request:
       headers:
-        Idempotency-Key: scenario-order-0001
+        Idempotency-Key: 9a5c2f4e-3b1d-4c8e-9f20-6d7a1b2c3e40  # T 2.0.0 requires a uuid
       body:
         items:
           - productId: p-1001

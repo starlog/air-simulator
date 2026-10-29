@@ -1,7 +1,8 @@
 // Conformance and scenario driver: executes conformance jobs and scenario jobs (§S16) against target modules.
 import { uuidv7 } from '@airsim/shared/events';
 import { WebSocket } from 'ws';
-import { sampleValue, wrapEnvelope, DEFAULT_WIRE } from 'protocol-designer/wire';
+import { wrapEnvelope, DEFAULT_WIRE } from 'protocol-designer/wire';
+import { sampleValue } from '@airsim/shared/sample';
 import { createValidator, validateRpcResult } from './validate.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

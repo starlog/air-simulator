@@ -12,7 +12,8 @@
 // - Events (M2 contract section 4): 'ws-connection' open/closed and one 'ws-message' per message.
 // Each connection keeps the plan it started with (FR-5.5).
 import { WebSocketServer, WebSocket } from 'ws';
-import { sampleValue, wrapEnvelope, DEFAULT_WIRE } from 'protocol-designer/wire';
+import { wrapEnvelope, DEFAULT_WIRE } from 'protocol-designer/wire';
+import { sampleValue } from '@airsim/shared/sample';
 import { createMatcher } from './matcher.js';
 import { transformMessage, fillFailed } from './transform.js';
 import { validateRpcResult } from './validate.js';

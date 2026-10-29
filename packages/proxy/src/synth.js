@@ -1,7 +1,7 @@
 // Response synthesis for simulated operations and reject responses.
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { sampleValue } from 'protocol-designer/wire';
+import { sampleValue } from '@airsim/shared/sample';
 
 let seqCounter = 0;
 const ID_METHODS = new Set(['GET', 'PUT', 'PATCH', 'DELETE']);
@@ -83,7 +83,18 @@ function echoBody(target, source, depth) {
     if (isPlainObject(cur) && isPlainObject(v)) {
       if (depth < 3) echoBody(cur, v, depth + 1);
     } else if (Array.isArray(cur) && Array.isArray(v)) {
-      target[k] = clone(v);
+      // Echo the request elements onto the sample element shape so required response fields stay present
+      // (e.g. OrderInput.items[{productId, quantity}] -> Order.items[{productId, quantity, unitPrice, lineTotal}]).
+      const proto = cur.length ? cur[0] : undefined;
+      target[k] = v.map((el) => {
+        if (isPlainObject(proto) && isPlainObject(el)) {
+          const item = clone(proto);
+          if (depth < 3) echoBody(item, el, depth + 1);
+          return item;
+        }
+        if (proto !== undefined && proto !== null && typeof proto !== 'object' && typeof proto === typeof el) return el;
+        return proto === undefined ? clone(el) : clone(proto);
+      });
     } else if (cur !== null && typeof cur !== 'object' && typeof cur === typeof v) {
       target[k] = v;
     }
