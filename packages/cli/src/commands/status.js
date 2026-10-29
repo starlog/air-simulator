@@ -10,11 +10,11 @@ export async function run(args, ctx) {
   const out = ctx.stdout;
   const id = args.positionals[0];
   if (!id) {
-    const res = await ctx.api.get('/api/sim/runs');
+    const res = await ctx.api.get('/api/sim/runs', { owner: args.options.all ? 'all' : 'me' });
     if (args.options.json) { out.write(JSON.stringify(res, null, 2) + '\n'); return 0; }
-    const runs = Array.isArray(res) ? res : res?.runs || [];
+    const runs = Array.isArray(res) ? res : res?.items || res?.runs || [];
     if (!runs.length) out.write('Run이 없습니다\n');
-    for (const r of runs) out.write(`${r.id ?? r.runId}\t${r.status}\t${r.name ?? ''}\n`);
+    for (const r of runs) out.write(`${r.id ?? r.runId}\t${r.status}\t${r.name ?? ''}\t${r.owner?.email ?? ''}\t${r.expiresAt ?? ''}\n`);
     return 0;
   }
   const r = await ctx.api.get(`/api/sim/runs/${id}`);
