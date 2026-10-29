@@ -500,6 +500,56 @@ function rawPassthrough(ctx, h, capture, peer, traceId) {
   });
 }
 
+// ── Connection registry (§X8) ────────────────────────────────────────────────
+
+/** Open (accepted) WebSocket connections of this proxy process: connectionId -> { protocol, channel, matcher, sendSynthesized }. */
+const connections = new Map();
+
+function injectError(code, detail) {
+  // The control channel acks only err.message, so the message is the machine-readable code.
+  const err = new Error(code);
+  err.code = code;
+  err.detail = detail;
+  return err;
+}
+
+/**
+ * Sends a server message to the client of an open connection (control command 'ws.inject', §X8).
+ * The frame is recorded as a 'ws-message' event with decision 'simulate', decidedBy 'override',
+ * reason 'injected'.
+ * @param {object} cmd { connectionId, message: '<channel> › <message>' (or the bare message name), payload? }
+ *   payload replaces the T sample of the message when given.
+ * @returns {{ eventId: string }}
+ * @throws {Error} code 'connection-not-found' | 'message-not-server-direction' | 'message-not-found'
+ */
+export function injectMessage({ connectionId, message, payload } = {}) {
+  const entry = connectionId === undefined || connectionId === null ? null : connections.get(String(connectionId));
+  if (!entry) throw injectError('connection-not-found', `no open WebSocket connection ${connectionId}`);
+  const text = String(message ?? '').trim();
+  const at = text.lastIndexOf(SEP.trim());
+  const channelAddress = at >= 0 ? text.slice(0, at).trim() : entry.channel.address;
+  const name = at >= 0 ? text.slice(at + SEP.trim().length).trim() : text;
+  if (!name) throw injectError('message-not-found', 'message is required ("<channel> › <message>")');
+  if (channelAddress !== entry.channel.address) {
+    throw injectError('message-not-found', `connection ${connectionId} is on channel ${entry.channel.address}, not ${channelAddress}`);
+  }
+  const op = entry.matcher.matchWsMessage(entry.protocol, channelAddress, 'server', name);
+  if (!op) {
+    if (entry.matcher.matchWsMessage(entry.protocol, channelAddress, 'client', name)) {
+      throw injectError('message-not-server-direction', `${channelAddress}${SEP}${name} is sent by the client`);
+    }
+    throw injectError('message-not-found', `${channelAddress}${SEP}${name} is not a message of this channel`);
+  }
+  const eventId = entry.sendSynthesized(op, 'injected', undefined, { payload, decidedBy: 'override' });
+  if (!eventId) throw injectError('message-not-found', `${channelAddress}${SEP}${name} is not defined in the target version`);
+  return { eventId };
+}
+
+/** Ids of the open connections in the registry (diagnostics/tests). */
+export function openConnectionIds() {
+  return [...connections.keys()];
+}
+
 // ── Open connection ──────────────────────────────────────────────────────────
 
 function runConnection(s, client, upstream) {
@@ -560,17 +610,23 @@ function runConnection(s, client, upstream) {
     ...extra,
   });
 
-  /** Sends a synthesized server message (T sample, optional echo) and records its event. */
-  const sendSynthesized = (op, reason, echoFrom) => {
+  /**
+   * Sends a synthesized server message (T sample, optional echo) and records its event.
+   * opts { payload, decidedBy }: an explicit payload replaces the sample (ws.inject, §X8).
+   * @returns {string|false} The ws-message event id, or false when the op has no T message.
+   */
+  const sendSynthesized = (op, reason, echoFrom, opts = {}) => {
     const spec = op?.target;
     if (!spec) return false;
-    const payload = echoPayload(sampleValue(spec.payload, modelsOf(protocol, 'target'), spec.name), echoFrom);
+    const payload =
+      opts.payload !== undefined ? opts.payload : echoPayload(sampleValue(spec.payload, modelsOf(protocol, 'target'), spec.name), echoFrom);
     const text = JSON.stringify(wrapEnvelope(spec.name, payload, wire));
     const erec = startMsg('server', spec.name, text);
-    erec.setDecision(opDecision(op, { decision: 'simulate', decidedBy: op.decidedBy === 'override' ? 'override' : 'classification', reason }));
+    const decidedBy = opts.decidedBy || (op.decidedBy === 'override' ? 'override' : 'classification');
+    erec.setDecision(opDecision(op, { decision: 'simulate', decidedBy, reason }));
     if (!sendClient(text)) erec.setError('not-sent', 'client connection is not open');
     h.completeExchange(erec);
-    return true;
+    return erec.event._id;
   };
 
   const sendReply = (op, payload) => {
@@ -747,10 +803,14 @@ function runConnection(s, client, upstream) {
     h.completeExchange(erec);
   };
 
+  // ── connection registry (ws.inject, §X8) ──
+  connections.set(conn.connectionId, { protocol, channel, matcher, sendSynthesized });
+
   // ── close handling ──
   const finish = () => {
     if (closed) return;
     closed = true;
+    connections.delete(conn.connectionId);
     for (const t of timers) {
       clearTimeout(t);
       clearInterval(t);

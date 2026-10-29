@@ -14,6 +14,7 @@ import { startEgress } from './egress.js';
 import { startTcpRelay } from './tcp.js';
 import { createProber } from './probe.js';
 import { runConformance } from './driver.js';
+import { injectMessage } from './ws.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -123,6 +124,52 @@ function listenersOf(plan, ips) {
   return out;
 }
 
+/**
+ * Control command handlers keyed by command type (dispatched by connectControl).
+ * @param {object} ctx { cfg, ips, state (live { plan, validator, capture, prober }), planClient, ingest, metrics,
+ *   shutdown(code) }
+ * @returns {object} { 'plan.updated', flush, 'probe.meta', 'conform.run', 'ws.inject', shutdown }
+ */
+export function createControlHandlers(ctx) {
+  const { cfg, ips, state, planClient, ingest, metrics, shutdown } = ctx;
+  return {
+    'plan.updated': async () => {
+      const plan = await planClient.get();
+      return { revision: plan?.revision ?? null };
+    },
+    flush: async () => {
+      await ingest.flush();
+      return { queue: ingest.queueLength(), dropped: ingest.dropped() };
+    },
+    'probe.meta': async () => {
+      if (!state.prober?.probeMeta) throw new Error('prober not available');
+      return state.prober.probeMeta();
+    },
+    'conform.run': async (cmd) => {
+      const job = cmd.job ? { reportId: cmd.reportId, ...cmd.job } : cmd;
+      return runConformance(job, {
+        cfg,
+        ips,
+        plan: state.plan,
+        validator: state.validator,
+        capture: state.capture,
+        ingest,
+        metrics,
+      });
+    },
+    // §X8: ack result { ok: true, eventId }; errors are acked with the code as the error text
+    // ('connection-not-found' | 'message-not-server-direction' | 'message-not-found').
+    'ws.inject': async (cmd) => {
+      const { eventId } = injectMessage({ connectionId: cmd.connectionId, message: cmd.message, payload: cmd.payload });
+      return { ok: true, eventId };
+    },
+    shutdown: async () => {
+      setTimeout(() => shutdown(0), 50).unref?.();
+      return { ok: true };
+    },
+  };
+}
+
 let running = null;
 
 /**
@@ -213,36 +260,7 @@ async function start(options) {
   };
 
   // ---- control channel ----
-  const handlers = {
-    'plan.updated': async () => {
-      const plan = await planClient.get();
-      return { revision: plan?.revision ?? null };
-    },
-    flush: async () => {
-      await ingest.flush();
-      return { queue: ingest.queueLength(), dropped: ingest.dropped() };
-    },
-    'probe.meta': async () => {
-      if (!state.prober?.probeMeta) throw new Error('prober not available');
-      return state.prober.probeMeta();
-    },
-    'conform.run': async (cmd) => {
-      const job = cmd.job ? { reportId: cmd.reportId, ...cmd.job } : cmd;
-      return runConformance(job, {
-        cfg,
-        ips,
-        plan: state.plan,
-        validator: state.validator,
-        capture: state.capture,
-        ingest,
-        metrics,
-      });
-    },
-    shutdown: async () => {
-      setTimeout(() => shutdown(0), 50).unref?.();
-      return { ok: true };
-    },
-  };
+  const handlers = createControlHandlers({ cfg, ips, state, planClient, ingest, metrics, shutdown: (code) => shutdown(code) });
   control = connectControl(cfg, handlers, {
     onConnect: () => {
       // A plan.updated may have been missed while disconnected.
