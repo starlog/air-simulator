@@ -1,0 +1,409 @@
+{
+  "_recorded": {
+    "at": "2026-10-29T14:33:48.976Z",
+    "adminId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+    "devId": "62745143-423d-489e-b884-d60d6a913043",
+    "devEmail": "dev@example.com",
+    "revokedTokenId": "6656ace6-6a7d-4e5d-9462-b8c90543d3d5",
+    "activeTokenId": "58a43b07-d3f7-4e90-bdbd-35934fd1e253"
+  },
+  "responses": {
+    "POST /api/sim/admin/service-tokens#ci-bot": {
+      "status": 201,
+      "body": {
+        "id": "58a43b07-d3f7-4e90-bdbd-35934fd1e253",
+        "name": "ci-bot",
+        "maintainers": [
+          "dev@example.com"
+        ],
+        "token": "airsim_svc_QKGHJaewHu42vVA5cofPF8LK1ILmE44_MUWQHvcvx08"
+      }
+    },
+    "POST /api/sim/admin/service-tokens#old-bot": {
+      "status": 201,
+      "body": {
+        "id": "6656ace6-6a7d-4e5d-9462-b8c90543d3d5",
+        "name": "old-bot",
+        "maintainers": [],
+        "token": "airsim_svc_j1532SYLEn_OPrg72xABG9yO29u1fXowFx7ojeSFmZw"
+      }
+    },
+    "DELETE /api/sim/admin/service-tokens/:id": {
+      "status": 204
+    },
+    "PUT /api/sim/admin/users/:id": {
+      "status": 200,
+      "body": {
+        "id": "62745143-423d-489e-b884-d60d6a913043",
+        "email": "dev@example.com",
+        "name": "Dev",
+        "role": "member",
+        "quota": {
+          "maxRuns": 5
+        },
+        "createdAt": "2026-10-29T14:33:48.907Z",
+        "lastLoginAt": "2026-10-29T14:33:48.907Z",
+        "activeRuns": 2
+      }
+    },
+    "GET /api/sim/me": {
+      "status": 200,
+      "body": {
+        "user": {
+          "id": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+          "email": "boss@example.com",
+          "name": "Boss",
+          "role": "admin"
+        },
+        "quota": {
+          "maxRuns": 50,
+          "activeRuns": 0
+        },
+        "server": {
+          "authMode": "google",
+          "platform": "linux/amd64"
+        }
+      }
+    },
+    "GET /api/sim/admin/users": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "id": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+            "email": "boss@example.com",
+            "name": "Boss",
+            "role": "admin",
+            "quota": {},
+            "createdAt": "2026-10-29T14:33:48.906Z",
+            "lastLoginAt": "2026-10-29T14:33:48.906Z",
+            "activeRuns": 0
+          },
+          {
+            "id": "62745143-423d-489e-b884-d60d6a913043",
+            "email": "dev@example.com",
+            "name": "Dev",
+            "role": "member",
+            "quota": {
+              "maxRuns": 5
+            },
+            "createdAt": "2026-10-29T14:33:48.907Z",
+            "lastLoginAt": "2026-10-29T14:33:48.907Z",
+            "activeRuns": 2
+          }
+        ]
+      }
+    },
+    "GET /api/sim/orphans": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "runId": "r-20261028-9",
+            "containers": [
+              "c-old-1",
+              "c-old-2"
+            ],
+            "networks": [
+              "n-old"
+            ]
+          }
+        ]
+      }
+    },
+    "GET /api/sim/admin/capacity": {
+      "status": 200,
+      "body": {
+        "memTotal": 4294967296,
+        "limit": 3435973836,
+        "reserved": 1073741824,
+        "runs": [
+          {
+            "runId": "r-20261029-2",
+            "owner": {
+              "kind": "user",
+              "id": "62745143-423d-489e-b884-d60d6a913043",
+              "email": "dev@example.com"
+            },
+            "reservationBytes": 536870912,
+            "status": "running"
+          },
+          {
+            "runId": "r-20261029-1",
+            "owner": {
+              "kind": "user",
+              "id": "62745143-423d-489e-b884-d60d6a913043",
+              "email": "dev@example.com"
+            },
+            "reservationBytes": 536870912,
+            "status": "running"
+          }
+        ],
+        "usage": {
+          "memBytes": 419430400,
+          "cpuPercent": 50
+        }
+      }
+    },
+    "GET /api/sim/admin/service-tokens": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "id": "6656ace6-6a7d-4e5d-9462-b8c90543d3d5",
+            "name": "old-bot",
+            "maintainers": [],
+            "createdAt": "2026-10-29T14:33:48.952Z",
+            "createdBy": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "lastUsedAt": null,
+            "revokedAt": "2026-10-29T14:33:48.955Z"
+          },
+          {
+            "id": "58a43b07-d3f7-4e90-bdbd-35934fd1e253",
+            "name": "ci-bot",
+            "maintainers": [
+              "dev@example.com"
+            ],
+            "createdAt": "2026-10-29T14:33:48.949Z",
+            "createdBy": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "lastUsedAt": null,
+            "revokedAt": null
+          }
+        ]
+      }
+    },
+    "GET /api/sim/admin/audit?limit=50": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "_id": "6ae3594c3f28dcf7aeca9132",
+            "at": "2026-10-29T14:33:48.958Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "user.update",
+            "target": {
+              "kind": "user",
+              "id": "62745143-423d-489e-b884-d60d6a913043"
+            },
+            "detail": {
+              "quota": {
+                "maxRuns": 5
+              }
+            },
+            "ip": "127.0.0.1"
+          },
+          {
+            "_id": "6ae3594c3f28dcf7aeca9131",
+            "at": "2026-10-29T14:33:48.956Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "service-token.revoke",
+            "target": {
+              "kind": "service-token",
+              "id": "6656ace6-6a7d-4e5d-9462-b8c90543d3d5"
+            },
+            "detail": null,
+            "ip": "127.0.0.1"
+          },
+          {
+            "_id": "6ae3594c3f28dcf7aeca9130",
+            "at": "2026-10-29T14:33:48.953Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "service-token.create",
+            "target": {
+              "kind": "service-token",
+              "id": "6656ace6-6a7d-4e5d-9462-b8c90543d3d5"
+            },
+            "detail": {
+              "name": "old-bot",
+              "maintainers": []
+            },
+            "ip": "127.0.0.1"
+          },
+          {
+            "_id": "6ae3594c3f28dcf7aeca912f",
+            "at": "2026-10-29T14:33:48.950Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "service-token.create",
+            "target": {
+              "kind": "service-token",
+              "id": "58a43b07-d3f7-4e90-bdbd-35934fd1e253"
+            },
+            "detail": {
+              "name": "ci-bot",
+              "maintainers": [
+                "dev@example.com"
+              ]
+            },
+            "ip": "127.0.0.1"
+          },
+          {
+            "_id": "6ae3594c3f28dcf7aeca912e",
+            "at": "2026-10-29T14:33:48.946Z",
+            "actor": {
+              "userId": "62745143-423d-489e-b884-d60d6a913043",
+              "email": "dev@example.com"
+            },
+            "action": "run.create",
+            "target": {
+              "kind": "run",
+              "id": "r-20261029-2"
+            },
+            "detail": {
+              "name": "demo"
+            },
+            "ip": "127.0.0.1"
+          },
+          {
+            "_id": "6ae3594c3f28dcf7aeca912d",
+            "at": "2026-10-29T14:33:48.937Z",
+            "actor": {
+              "userId": "62745143-423d-489e-b884-d60d6a913043",
+              "email": "dev@example.com"
+            },
+            "action": "run.create",
+            "target": {
+              "kind": "run",
+              "id": "r-20261029-1"
+            },
+            "detail": {
+              "name": "demo"
+            },
+            "ip": "127.0.0.1"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/admin/audit?limit=50&actor=ab04cab7-05ec-4680-bd34-a27cef72eaea": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "_id": "6ae3594c3f28dcf7aeca9132",
+            "at": "2026-10-29T14:33:48.958Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "user.update",
+            "target": {
+              "kind": "user",
+              "id": "62745143-423d-489e-b884-d60d6a913043"
+            },
+            "detail": {
+              "quota": {
+                "maxRuns": 5
+              }
+            },
+            "ip": "127.0.0.1"
+          },
+          {
+            "_id": "6ae3594c3f28dcf7aeca9131",
+            "at": "2026-10-29T14:33:48.956Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "service-token.revoke",
+            "target": {
+              "kind": "service-token",
+              "id": "6656ace6-6a7d-4e5d-9462-b8c90543d3d5"
+            },
+            "detail": null,
+            "ip": "127.0.0.1"
+          },
+          {
+            "_id": "6ae3594c3f28dcf7aeca9130",
+            "at": "2026-10-29T14:33:48.953Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "service-token.create",
+            "target": {
+              "kind": "service-token",
+              "id": "6656ace6-6a7d-4e5d-9462-b8c90543d3d5"
+            },
+            "detail": {
+              "name": "old-bot",
+              "maintainers": []
+            },
+            "ip": "127.0.0.1"
+          },
+          {
+            "_id": "6ae3594c3f28dcf7aeca912f",
+            "at": "2026-10-29T14:33:48.950Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "service-token.create",
+            "target": {
+              "kind": "service-token",
+              "id": "58a43b07-d3f7-4e90-bdbd-35934fd1e253"
+            },
+            "detail": {
+              "name": "ci-bot",
+              "maintainers": [
+                "dev@example.com"
+              ]
+            },
+            "ip": "127.0.0.1"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/admin/audit?limit=50&action=service-token.revoke": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "_id": "6ae3594c3f28dcf7aeca9131",
+            "at": "2026-10-29T14:33:48.956Z",
+            "actor": {
+              "userId": "ab04cab7-05ec-4680-bd34-a27cef72eaea",
+              "email": "boss@example.com"
+            },
+            "action": "service-token.revoke",
+            "target": {
+              "kind": "service-token",
+              "id": "6656ace6-6a7d-4e5d-9462-b8c90543d3d5"
+            },
+            "detail": null,
+            "ip": "127.0.0.1"
+          }
+        ]
+      }
+    },
+    "GET /api/sim/admin/audit?limit=50&from=2999-01-01T00%3A00%3A00.000Z": {
+      "status": 200,
+      "body": {
+        "items": []
+      }
+    },
+    "GET /api/sim/admin/capacity (member)": {
+      "status": 403,
+      "body": {
+        "error": "admin role required",
+        "code": "forbidden"
+      }
+    }
+  }
+}
