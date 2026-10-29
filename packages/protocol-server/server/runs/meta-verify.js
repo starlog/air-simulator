@@ -8,7 +8,7 @@
 import { normalizeVersion } from '@airsim/shared/semver';
 import { readImageMetadata, resolveSupportedVersion } from '../metadata/index.js';
 import { compilePlan } from '../compiler/index.js';
-import { buildDeclaration, compatRules, isPassthrough } from './prepare.js';
+import { buildDeclaration, isPassthrough, resolveCompatRules, resolvedByLabel } from './prepare.js';
 
 const lower = (s) => String(s ?? '').toLowerCase();
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -129,7 +129,8 @@ export function createMetaVerifier(ctx) {
   async function recompile({ run, svcCfg, service, prevPlan, metadata, revision, fields }) {
     const { catalog } = ctx;
     const warnings = [];
-    const compat = compatRules(run.config);
+    // Config compat rules first, then the server registry rules (§S4).
+    const compat = await resolveCompatRules(ctx, run.config, (w) => warnings.push(w));
     const records = Array.isArray(service.serves) ? service.serves : [];
     const compilerServes = [];
     const serveRecords = [];
@@ -175,7 +176,7 @@ export function createMetaVerifier(ctx) {
       serveRecords.push({
         ...rest,
         supportedVersion: resolved.version,
-        supportedResolvedBy: resolved.version === 'none' ? 'none' : resolved.resolvedBy,
+        supportedResolvedBy: resolved.version === 'none' ? 'none' : resolvedByLabel(resolved, compat),
         ...(resolved.floorOf && { floorOf: resolved.floorOf }),
         supportedVersionDocId: S?.versionDocId ?? null,
         targetVersion: T.version,
@@ -206,6 +207,8 @@ export function createMetaVerifier(ctx) {
       },
       serves: compilerServes,
     });
+    // The DNS stub names (§P5, §S5) depend on the run topology, which a recompile does not change: keep them.
+    if (prevPlan?.system?.dnsStub) plan.system = { ...(plan.system || {}), dnsStub: prevPlan.system.dnsStub };
     plan.warnings = [
       ...warnings,
       ...(plan.warnings || []),

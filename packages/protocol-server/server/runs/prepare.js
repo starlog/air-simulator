@@ -33,6 +33,42 @@ export function compatRules(config) {
   }));
 }
 
+/**
+ * Compat rules for S resolution (§S4, FR-2-C): the config `compat:` rules first, then the registry rules of
+ * `ctx.compat.rulesFor()` (resolver format with `source: 'registry'`, `id`). The resolver picks the matching rule with
+ * the highest lower bound and keeps definition order on ties, so a config rule wins a tie with a registry rule.
+ * A registry failure is logged (and reported through `warn`) and resolution continues with the config rules only.
+ * @param {object} ctx { compat?, log? }
+ * @param {object} config Normalized run config.
+ * @param {(w: object) => void} [warn]
+ * @returns {Promise<object[]>}
+ */
+export async function resolveCompatRules(ctx, config, warn) {
+  const fromConfig = compatRules(config);
+  if (typeof ctx?.compat?.rulesFor !== 'function') return fromConfig;
+  let registry = [];
+  try {
+    registry = (await ctx.compat.rulesFor({})) || [];
+  } catch (err) {
+    ctx.log?.warn?.({ err: err?.message }, 'compat registry unavailable; using config compat rules only');
+    warn?.({ code: 'compat-registry-unavailable', message: `compat registry rules could not be loaded: ${err?.message || err}` });
+    registry = [];
+  }
+  return [...fromConfig, ...registry.map((r) => ({ ...r, source: 'registry' }))];
+}
+
+/**
+ * supportedResolvedBy of a resolution: `compat:<index>` of a registry rule becomes `compat:<registry rule id>`
+ * (config rules keep their index).
+ */
+export function resolvedByLabel(resolved, compat) {
+  const by = resolved?.resolvedBy;
+  const m = /^compat:(\d+)$/.exec(String(by ?? ''));
+  if (!m) return by;
+  const rule = compat?.[Number(m[1])];
+  return rule?.source === 'registry' && rule.id ? `compat:${rule.id}` : by;
+}
+
 const DOCKER_HUB = 'docker.io';
 
 /**
@@ -260,7 +296,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
   }
 
   // 3. Metadata, S / T snapshots and compiler inputs per service.
-  const compat = compatRules(config);
+  const compat = await resolveCompatRules(ctx, config, (w) => warnings.push(w));
   const releasedCache = new Map();
   const released = async (protocolId) => {
     if (!releasedCache.has(protocolId)) {
@@ -352,7 +388,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
           type: ident.type,
           port: serve.port,
           supportedVersion: svc.virtual ? 'none' : resolved.version,
-          supportedResolvedBy: svc.virtual ? 'none' : resolved.version === 'none' ? 'none' : resolved.resolvedBy,
+          supportedResolvedBy: svc.virtual ? 'none' : resolved.version === 'none' ? 'none' : resolvedByLabel(resolved, compat),
           ...(resolved?.floorOf && { floorOf: resolved.floorOf }),
           supportedVersionDocId: S?.versionDocId ?? null,
           targetVersion: T.version,
