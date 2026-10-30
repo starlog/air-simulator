@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { HttpError, errorMiddleware } from './errors.js';
 import { createHealthRouter } from './routes/health.js';
+import { createDocsRouter } from './routes/docs.js';
 import { createCatalogRouter } from './routes/catalog.js';
 import { createConfigsRouter } from './routes/configs.js';
 import { createPlansRouter } from './routes/plans.js';
@@ -63,6 +64,7 @@ export function createAdminApp(ctx = {}) {
   // Public endpoints.
   app.use('/api/sim/health', createHealthRouter(ctx));
   app.use('/api/sim/auth', createAuthRouter(ctx));
+  app.use('/api/sim/docs', createDocsRouter());
 
   // Everything else under /api/sim requires an identity (req.user).
   app.use('/api/sim', ctx.auth.middleware);

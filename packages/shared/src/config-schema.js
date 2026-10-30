@@ -815,3 +815,12 @@ export function parseConfig(input) {
   if (errors.length) return { ok: false, config: null, errors, warnings };
   return { ok: true, config, errors: [], warnings };
 }
+
+/**
+ * JSON Schema of the config as it is written (durations and memory sizes as strings), for tools and AI assistants.
+ * Cross-field rules (see crossValidate) are not part of it: parseConfig stays the authority.
+ * @returns {object}
+ */
+export function configJsonSchema() {
+  return z.toJSONSchema(topSchema, { io: 'input', unrepresentable: 'any' });
+}

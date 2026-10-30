@@ -2,6 +2,9 @@
 // taller row instead of overlapping the next one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import YAML from 'yaml';
+import { parseConfig } from '@airsim/shared/config-schema';
 import { assertNoErrors, clone, fixtureFetch, loadFixture, renderPage } from './harness.js';
 
 const me = loadFixture('me');
@@ -127,6 +130,121 @@ test('run list: a finished run can run again and the new run opens; an active on
     await r.waitFor(() => (r.window.location.hash === '#/runs/r-new' ? true : null));
     assert.deepEqual(posts, ['/api/sim/runs/r-0/rerun']);
     assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+// ---- Help of the New Run editor ----
+
+const DOC = readFileSync(new URL('../../server/docs/run-config.md', import.meta.url), 'utf8');
+
+async function renderHelp(extra = {}) {
+  const r = await renderPage('pages/RunsPage.jsx', {
+    fetch: fixtureFetch({
+      'GET /api/sim/me': me,
+      'GET /api/sim/runs?*': listOf([]),
+      'GET /api/sim/runs': listOf([]),
+      'GET /api/sim/docs/run-config.md': () => new Response(DOC, { status: 200, headers: { 'content-type': 'text/markdown' } }),
+      ...extra,
+    }),
+  });
+  await r.waitFor(() => r.query('[data-testid="run-config-help-open"]'));
+  return r;
+}
+const help = (r) => r.document.querySelector('[data-testid="run-config-help"]');
+const openHelp = async (r) => {
+  await r.click(r.query('[data-testid="run-config-help-open"]'));
+  await r.waitFor(() => help(r));
+};
+const inHelp = (r, label) => [...help(r).querySelectorAll('button')].find((b) => b.textContent === label) || null;
+
+test('help: the button opens a dialog that says it is not a Dockerfile, with the steps; ✕, Escape, the backdrop and 닫기 close it', async () => {
+  const r = await renderHelp();
+  try {
+    assert.equal(help(r), null);
+    await openHelp(r);
+    assert.equal(help(r).getAttribute('role'), 'dialog');
+    assert.equal(help(r).getAttribute('aria-modal'), 'true');
+    const text = help(r).textContent;
+    assert.ok(text.includes('Dockerfile이 아니라'));
+    for (const step of ['이미지 빌드', '프로토콜 릴리스', '설정 작성', '확인 후 시작']) assert.ok(text.includes(step), step);
+    for (const field of ['services[].image', 'services[].serves', 'services[].consumes']) assert.ok(text.includes(field), field);
+
+    await r.click(help(r).querySelector('.rch-x'));
+    assert.equal(help(r), null);
+    await openHelp(r);
+    await r.act(async () => r.document.dispatchEvent(new r.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.equal(help(r), null);
+    await openHelp(r);
+    await r.click(r.document.querySelector('.rch-backdrop'));
+    assert.equal(help(r), null);
+    await openHelp(r);
+    await r.click(inHelp(r, '닫기'));
+    assert.equal(help(r), null);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('help: the example is a valid config, the same as the first one of the document; it can replace the editor text', async () => {
+  const r = await renderHelp();
+  try {
+    await openHelp(r);
+    const example = help(r).querySelector('[data-testid="rch-example"]').textContent;
+    const parsed = YAML.parse(example);
+    assert.deepEqual(parseConfig(parsed).errors, []);
+    const first = /```yaml\n([\s\S]*?)```/.exec(DOC)[1];
+    assert.deepEqual(parsed, YAML.parse(first));
+
+    const editor = r.query('.new-run textarea');
+    assert.notEqual(editor.value, example);
+    await r.click(inHelp(r, '편집기에 넣기'));
+    assert.equal(help(r), null);
+    assert.equal(editor.value, example);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('help: the URLs for an AI are on this server and open in a new tab; URL, whole document and prompt can be copied', async () => {
+  const r = await renderHelp();
+  const copied = [];
+  Object.defineProperty(r.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied.push(t); } } });
+  try {
+    await openHelp(r);
+    const origin = r.window.location.origin;
+    const urls = [...help(r).querySelectorAll('[data-testid="rch-url"]')];
+    assert.deepEqual(urls.map((a) => a.getAttribute('href')), [`${origin}/api/sim/docs/run-config.md`, `${origin}/api/sim/docs/run-config.schema.json`]);
+    for (const a of urls) {
+      assert.equal(a.getAttribute('target'), '_blank');
+      assert.ok(a.getAttribute('rel').includes('noopener'));
+    }
+    await r.click(inHelp(r, 'URL 복사'));
+    await r.waitFor(() => (copied.length === 1 ? true : null));
+    assert.equal(copied[0], `${origin}/api/sim/docs/run-config.md`);
+    await r.click(inHelp(r, '요청문 복사'));
+    await r.waitFor(() => (copied.length === 2 ? true : null));
+    assert.ok(copied[1].includes(`${origin}/api/sim/docs/run-config.md`));
+    const whole = await r.waitFor(() => inHelp(r, '문서 전체 복사'));
+    await r.click(whole);
+    await r.waitFor(() => (copied.length === 3 ? true : null));
+    assert.equal(copied[2], DOC);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('help: without the document text the URLs stay, only the whole-document button is left out', async () => {
+  const r = await renderHelp({ 'GET /api/sim/docs/run-config.md': () => ({ status: 500, body: { error: 'x' } }) });
+  try {
+    await openHelp(r);
+    await r.flush(30);
+    assert.equal(inHelp(r, '문서 전체 복사'), null);
+    assert.equal(help(r).querySelectorAll('[data-testid="rch-url"]').length, 2);
   } finally {
     await r.unmount();
   }
