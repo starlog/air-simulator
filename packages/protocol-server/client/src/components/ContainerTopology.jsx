@@ -107,6 +107,17 @@ const str = (v) => (typeof v === 'string' ? v : v === null || v === undefined ? 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 /** Maps a container / proxy / service status to a CSS modifier. */
+/**
+ * State of the proxy CONTAINER: `proxy.status` is the proxy's health probe of its Target (e.g. 'starting' for a
+ * Target without a health check), so it must not colour the proxy card. Ready proxy = running.
+ */
+export function proxyState(doc) {
+  if (!doc) return '';
+  if (doc.proxy?.ready === true) return 'running';
+  if (doc.proxy?.ready === false) return 'starting';
+  return str(doc.status);
+}
+
 export function statusClass(status) {
   const s = String(status ?? 'pending').toLowerCase();
   if (['running', 'ready', 'healthy'].includes(s)) return 'ok';
@@ -219,7 +230,7 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
         simIp: str(t.networks?.sim?.ip ?? doc?.docker?.simIp ?? doc?.proxy?.ips?.sim),
         ctlIp: str(t.networks?.ctl?.ip ?? doc?.docker?.ctlIp ?? doc?.proxy?.ips?.ctl),
         svcIp: str(t.networks?.svc?.proxyIp ?? doc?.proxy?.ips?.svc),
-        status: str(doc?.proxy?.status || doc.status),
+        status: proxyState(doc),
         listeners: listenersOf(doc, t),
       },
       svcNet: net ? { name: str(net.name), subnet: str(net.subnet) } : null,
@@ -235,7 +246,7 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
         id: str(driverDoc?.docker?.proxyId),
         simIp: str(topo.driver.sim?.ip ?? driverDoc?.docker?.simIp),
         ctlIp: str(topo.driver.ctl?.ip ?? driverDoc?.docker?.ctlIp),
-        status: str(driverDoc?.proxy?.status || driverDoc?.status),
+        status: proxyState(driverDoc),
       }
     : null;
 

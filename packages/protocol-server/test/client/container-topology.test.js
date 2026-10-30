@@ -184,6 +184,34 @@ test('container view: lanes with network names/subnets, host and Protocol Server
   }
 });
 
+test('container view: a ready proxy is green even when its Target has no health check (proxy.status = probe state)', async () => {
+  const s = recorded();
+  const { run } = s;
+  // Recorded: order-web has no health check, so its proxy probe reports 'starting' while the proxy itself is ready.
+  const doc = run.services.find((x) => x.serviceId === 'order-web');
+  assert.equal(doc.proxy.ready, true);
+  assert.notEqual(doc.proxy.status, 'healthy');
+  const r = await view({ runId: RUN_ID, run, layout: s.layout, peers: s.peers.body.series });
+  try {
+    for (const id of ['order-web', 'inventory-api']) {
+      assert.ok(proxyEl(r, id).getAttribute('class').includes('ctopo-st-ok'), `${id}: ${proxyEl(r, id).getAttribute('class')}`);
+    }
+  } finally {
+    await r.unmount();
+  }
+  assertNoErrors(r);
+  // A proxy that has not reported ready yet is shown as starting.
+  const notReady = clone(run);
+  notReady.services.find((x) => x.serviceId === 'order-web').proxy.ready = false;
+  const r2 = await view({ runId: RUN_ID, run: notReady, layout: s.layout, peers: s.peers.body.series });
+  try {
+    assert.ok(proxyEl(r2, 'order-web').getAttribute('class').includes('ctopo-st-warn'));
+  } finally {
+    await r2.unmount();
+  }
+  assertNoErrors(r2);
+});
+
 test('container view: observed call chain with counts, host edge, control lines and navigation', async () => {
   const s = recorded();
   const { run } = s;
