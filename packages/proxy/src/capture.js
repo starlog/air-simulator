@@ -56,6 +56,38 @@ function replayOfInfo(info) {
   return s || null;
 }
 
+/** TLS modes of a listener (M4 §V/§X7). */
+const TLS_MODES = new Set(['terminate', 'passthrough']);
+
+/** error.code of a failed TLS handshake on a proxy TLS listener (M4 §V, §K2 D). */
+export const TLS_HANDSHAKE_FAILED = 'tls-handshake-failed';
+
+/**
+ * Event `tls` field (M4 §V/§X7): `{ sni, version, mode: 'terminate'|'passthrough' }` (sni/version null when unknown),
+ * or null when `t` is not TLS info (plain listeners keep M3 event shapes).
+ * @param {{ sni?: string|null, version?: string|null, mode?: string }|null|undefined} t
+ * @returns {{ sni: string|null, version: string|null, mode: 'terminate'|'passthrough' }|null}
+ */
+export function tlsField(t) {
+  if (!t || typeof t !== 'object' || !TLS_MODES.has(t.mode)) return null;
+  const str = (v) => (typeof v === 'string' && v ? v : null);
+  return { sni: str(t.sni), version: str(t.version), mode: t.mode };
+}
+
+/**
+ * error.message of a `tls-handshake-failed` event (§K2 D): the Node error code (e.g. ERR_SSL_HTTP_REQUEST); a client
+ * that rejects the certificate only shows ECONNRESET on the proxy, so that case gets an explanatory text.
+ * @param {Error|object|null|undefined} err `tlsClientError` error.
+ * @returns {string}
+ */
+export function tlsHandshakeErrorMessage(err) {
+  const code = err && typeof err === 'object' ? err.code : null;
+  if (code === 'ECONNRESET') return 'client aborted handshake (certificate not trusted or name mismatch?)';
+  if (typeof code === 'string' && code) return code;
+  const msg = err && typeof err === 'object' ? err.message : err;
+  return String(msg || 'tls handshake failed');
+}
+
 /**
  * Event `http` field (M4 §V/§X6): `{ version: '2' }` for HTTP/2 requests (Node reports httpVersion '2.0'), null for
  * HTTP/1.x so M3 event shapes stay unchanged.
@@ -724,6 +756,8 @@ export function createCapture(plan, options = {}) {
     if (loadReportId) event.load = { reportId: loadReportId };
     const httpInfo = httpField(reqInfo.httpVersion);
     if (httpInfo) event.http = httpInfo;
+    const tlsInfo = tlsField(reqInfo.tls);
+    if (tlsInfo) event.tls = tlsInfo;
 
     const sampled = sampleBodies();
     const reqAcc = newAccumulator({ keep: sampled, full: fullBody ? { eventId: event._id, part: 'request' } : null });
@@ -849,6 +883,9 @@ export function createCapture(plan, options = {}) {
       tcp: { bytesIn: 0, bytesOut: 0, durationMs: 0, closeReason: null },
       timing: { totalMs: 0, upstreamMs: 0, simulatedDelayMs: 0 },
     };
+    // M4 §V/§X7: connections of TLS listeners (passthrough relay, failed handshakes) carry `tls`.
+    const tlsInit = tlsField(info.tls);
+    if (tlsInit) base.tls = tlsInit;
     const decoderName = typeof info.decoder === 'string' && info.decoder ? info.decoder : null;
     // §X11: raw payload capture per direction (first `max` bytes + chunk timestamps), spilled to files.
     const pay = info.payload && info.payload.enabled
@@ -906,7 +943,13 @@ export function createCapture(plan, options = {}) {
       },
       /** Event to enqueue when the connection opens (phase 'open'). */
       opened() {
-        return { ...base, tcp: { ...base.tcp } };
+        return { ...base, tcp: { ...base.tcp }, ...(base.tls ? { tls: { ...base.tls } } : {}) };
+      },
+      /** Sets / updates the `tls` field (M4 §V; e.g. the version once the ServerHello was seen). Null removes it. */
+      setTls(t) {
+        const v = tlsField(t);
+        if (v) base.tls = v;
+        else delete base.tls;
       },
       addBytes(bytesIn = 0, bytesOut = 0) {
         base.tcp.bytesIn += bytesIn;
@@ -1058,6 +1101,8 @@ export function createCapture(plan, options = {}) {
     if (loadReportId) event.load = { reportId: loadReportId };
     const httpInfo = httpField(info.httpVersion);
     if (httpInfo) event.http = httpInfo;
+    const tlsInfo = tlsField(info.tls);
+    if (tlsInfo) event.tls = tlsInfo;
     return event;
   }
 
@@ -1277,5 +1322,18 @@ export function createCapture(plan, options = {}) {
     };
   }
 
-  return { startHttp, tcpOpen, tcpMessage, startEvent, openConnection, peerOf, traceId, maskHeaders };
+  /**
+   * Closed `kind: 'tcp'` event of a failed TLS handshake on a proxy TLS listener (M4 §V/§X7, §K2 D):
+   * `error.code 'tls-handshake-failed'`, `error.message` from tlsHandshakeErrorMessage(), `tls { sni, version: null,
+   * mode }`, `tcp.closeReason 'tls-handshake-failed'`.
+   * @param {{ direction?: string, peer?: object, tls?: object, error?: Error|object, bytesIn?: number }} info
+   * @returns {object} The event (phase 'closed').
+   */
+  function tlsHandshakeFailed(info = {}) {
+    const rec = tcpOpen({ direction: info.direction, peer: info.peer, tls: { mode: 'terminate', ...(info.tls || {}) } });
+    rec.setError(TLS_HANDSHAKE_FAILED, tlsHandshakeErrorMessage(info.error));
+    return rec.close(TLS_HANDSHAKE_FAILED, { bytesIn: info.bytesIn ?? 0, bytesOut: 0 });
+  }
+
+  return { startHttp, tcpOpen, tcpMessage, startEvent, openConnection, peerOf, traceId, maskHeaders, tlsHandshakeFailed };
 }

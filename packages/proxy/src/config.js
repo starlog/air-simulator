@@ -1,4 +1,5 @@
 // Proxy configuration loaded from environment variables.
+import { existsSync } from 'node:fs';
 
 /** Version reported by this proxy build (POST /proxy/ready, heartbeat). */
 export const PROXY_VERSION = '0.1.0';
@@ -81,6 +82,26 @@ export function parseTargetHosts(raw) {
   return hosts.length ? hosts : null;
 }
 
+/** Mount point of the TLS files (Run CA + terminate leaf certificates) in a proxy container (M4 §X7/§K2). */
+export const DEFAULT_TLS_DIR = '/run/airsim/tls';
+
+/**
+ * TLS file directory (M4 §X9): AIRSIM_TLS_DIR when set, else DEFAULT_TLS_DIR when that directory exists, else null
+ * (no TLS listeners can terminate: M3 behaviour).
+ * @param {Record<string, string | undefined>} env
+ * @param {(path: string) => boolean} [exists]
+ * @returns {string|null}
+ */
+export function tlsDirOf(env, exists = existsSync) {
+  const raw = env?.AIRSIM_TLS_DIR;
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') return String(raw).trim();
+  try {
+    return exists(DEFAULT_TLS_DIR) ? DEFAULT_TLS_DIR : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Normalizes the ingest base URL: no trailing slash and no trailing "/ingest/v1".
  * @param {string} url
@@ -108,12 +129,14 @@ export function ingestEndpoint(cfg, path) {
  * AIRSIM_RING_SIZE (ingest ring buffer capacity, default 10000), AIRSIM_HEARTBEAT_MS (default 5000),
  * AIRSIM_SPOOL_DIR (ingest disk spool directory; unset = spool off), AIRSIM_SPOOL_MAX_BYTES (spool byte cap,
  * default 209715200), AIRSIM_DNS_STUB ('1' enables the DNS stub, §X12), AIRSIM_DNS_PORT (stub UDP port, default 53),
- * AIRSIM_TARGET_HOSTS (M4 §X5: JSON array of Target replica IPs; absent → [targetHost]).
+ * AIRSIM_TARGET_HOSTS (M4 §X5: JSON array of Target replica IPs; absent → [targetHost]),
+ * AIRSIM_TLS_DIR (M4 §X9: TLS files; default /run/airsim/tls when present, else null).
  * @param {Record<string, string | undefined>} [env=process.env]
+ * @param {{ exists?: (path: string) => boolean }} [options] `exists` checks the default TLS directory (tests).
  * @returns {object} { runId, serviceId, token, ingestUrl, planUrl, subnets, mode, targetHost, targetHosts, ringSize, heartbeatMs,
- *   spoolDir, spoolMaxBytes, dnsStub, dnsPort, version }
+ *   spoolDir, spoolMaxBytes, dnsStub, dnsPort, tlsDir, version }
  */
-export function loadProxyConfig(env = process.env) {
+export function loadProxyConfig(env = process.env, options = {}) {
   const e = env || {};
   const runId = required(e, 'AIRSIM_RUN_ID');
   const serviceId = required(e, 'AIRSIM_SERVICE_ID');
@@ -143,6 +166,7 @@ export function loadProxyConfig(env = process.env) {
     spoolMaxBytes: positiveInt(e, 'AIRSIM_SPOOL_MAX_BYTES', DEFAULT_SPOOL_MAX_BYTES),
     dnsStub: flag(e, 'AIRSIM_DNS_STUB'),
     dnsPort: portNumber(e, 'AIRSIM_DNS_PORT', DEFAULT_DNS_PORT),
+    tlsDir: tlsDirOf(e, options?.exists),
     version: PROXY_VERSION,
   };
   cfg.targetHosts = parseTargetHosts(e.AIRSIM_TARGET_HOSTS) || [cfg.targetHost];

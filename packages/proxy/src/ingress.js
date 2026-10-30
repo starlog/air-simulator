@@ -12,6 +12,8 @@ import { sampleValue } from '@airsim/shared/sample';
 import { handleJsonRpc } from './jsonrpc.js';
 import { handleWsUpgrade } from './ws.js';
 import { isConnectError, targetPoolOf, withTargetFailover } from './targets.js';
+import { startTlsPassthrough } from './tcp.js';
+import { createTlsTerminator, emitTlsHandshakeFailure, tlsInfoOfRequest, tlsStoreOf } from './tls.js';
 
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000;
 const DEFAULT_MAX_BODY = 65536;
@@ -1122,6 +1124,9 @@ function requestUpstream(o) {
  *   swapping: liveRef/getter → boolean (§X7; absent = not swapping). random: () => [0, 1) source for
  *   latency/fault draws (§X2; default Math.random). stateful: a createStatefulStore() store (§X3;
  *   default one store per ingress = per proxy process).
+ *   M4 §X7: a listener with `tls: 'terminate'` speaks TLS on the ctl (expose) address (certificates from
+ *   deps.tls / cfg.tlsDir, see tls.js); `tls: 'passthrough'` listeners are L4 relays with SNI (tcp.js
+ *   startTlsPassthrough). Listener reports carry `tls` for both.
  * @returns {Promise<{ close: () => Promise<void>, listeners: object[], helpers: object[] }>}
  */
 export async function startIngress(deps) {
@@ -1898,6 +1903,8 @@ export async function startIngress(deps) {
       peer: { from: peerFrom, to: serviceId },
       replayOf: trustedReplayOf(req),
       httpVersion: req.httpVersion,
+      // §X7: requests of the TLS expose listener carry tls { sni, version, mode: 'terminate' }.
+      tls: tlsInfoOfRequest(req),
     });
     const ctx = {
       req,
@@ -1941,6 +1948,7 @@ export async function startIngress(deps) {
       kind: 'http',
       peer: { from: capture.peerOf(socket.remoteAddress), to: serviceIdOf(plan) },
       replayOf: trustedReplayOf(req),
+      tls: tlsInfoOfRequest(req),
     });
     rec.setDecision({ decision: 'passthrough', decidedBy: 'policy', reason: 'upgrade' });
     pipeUpgrade({
@@ -2007,20 +2015,76 @@ export async function startIngress(deps) {
       s.close(() => {});
     }
     h2Pool.close();
+    await passthroughRelay?.close();
     await closeAll(servers, sockets, agent);
   }
+
+  /**
+   * §X7: TLS listener of a `tls: terminate` serve on the expose (ctl) address. The certificate is the service's own
+   * leaf (SNI of another service with material in the TLS directory is honoured too); after the handshake the socket
+   * goes to the same HTTP/1.1 server or, when ALPN chose h2, the HTTP/2 server (same handler and decisions).
+   * A failed handshake becomes a `tls-handshake-failed` tcp event.
+   */
+  function makeTlsListener(h1, h2) {
+    const server = createTlsTerminator({
+      store: tlsStoreOf(deps),
+      candidates: () => [serviceIdOf(planOf())],
+      alpn: ['h2', 'http/1.1'],
+      onSecure: (ts) => {
+        rawSockets.add(ts);
+        ts.once('close', () => rawSockets.delete(ts));
+        if (ts.alpnProtocol === 'h2') h2.emit('connection', ts);
+        else h1.emit('connection', ts);
+      },
+      onError: (err, info) => {
+        const plan = planOf();
+        let capture;
+        try {
+          capture = captureFor(plan);
+        } catch {
+          capture = null;
+        }
+        emitTlsHandshakeFailure(deps, capture, {
+          direction: 'ingress',
+          peer: { from: capture && info.address ? capture.peerOf(info.address) : 'unknown', to: serviceIdOf(plan) },
+          sni: info.sni,
+          mode: 'terminate',
+          error: err,
+        });
+      },
+    });
+    server.on('connection', (raw) => {
+      rawSockets.add(raw);
+      raw.once('close', () => rawSockets.delete(raw));
+    });
+    return server;
+  }
+
+  let passthroughRelay = null;
 
   const plan = planOf();
   const addresses = uniq([ips.sim, ips.ctl]);
   const helpers = [];
+  const passthrough = [];
   try {
     for (const l of plan.ingress || []) {
       if (l.mode !== 'protocol' && l.mode !== 'http') continue;
+      // §X7: passthrough serves are relayed L4 (the Target serves its own TLS; no HTTP decisions).
+      if (l.tls === 'passthrough') {
+        passthrough.push(l);
+        continue;
+      }
       const listener = { port: l.port, mode: l.mode, targetPort: l.targetPort ?? l.port };
       if (l.http2 === true) listener.http2 = true;
+      if (l.tls === 'terminate') listener.tls = 'terminate';
       const h = makeHelpers(listener);
       helpers.push(h);
+      // §X7: only the expose (ctl) address of a terminate serve speaks TLS; the sim address stays plain HTTP for the
+      // peer proxies (their egress terminated the caller's TLS) and the driver.
+      const tlsAddress = listener.tls === 'terminate' && ips.ctl && ips.ctl !== ips.sim ? ips.ctl : null;
+      let nextAddress = 0;
       const make = () => {
+        const address = addresses[nextAddress++];
         const onReq = (req, res) => onRequest(listener, h, req, res);
         const server = http.createServer({ keepAlive: true }, onReq);
         server.on('upgrade', (req, socket, head) => onUpgrade(listener, h, req, socket, head));
@@ -2035,10 +2099,25 @@ export async function startIngress(deps) {
         const h2server = http2.createServer({}, onReq);
         h2server.on('sessionError', () => {});
         protocolServers.push(server, h2server);
+        if (tlsAddress && address === tlsAddress) return makeTlsListener(server, h2server);
         return createSniffingServer({ h1: server, h2: h2server, sockets: rawSockets });
       };
       const bound = await listenAll(servers, make, l.port, addresses);
-      listeners.push({ direction: 'ingress', port: bound, mode: l.mode, ips: addresses, ...(listener.http2 ? { http2: true } : {}) });
+      listeners.push({
+        direction: 'ingress',
+        port: bound,
+        mode: l.mode,
+        ips: addresses,
+        ...(listener.http2 ? { http2: true } : {}),
+        ...(tlsAddress ? { tls: 'terminate' } : {}),
+      });
+    }
+    if (passthrough.length) {
+      passthroughRelay = await startTlsPassthrough(deps, {
+        listeners: passthrough.map((l) => ({ port: l.port, targetPort: l.targetPort ?? l.port, mode: l.mode })),
+        hosts: addresses,
+      });
+      listeners.push(...passthroughRelay.listeners);
     }
   } catch (err) {
     await closeListeners();

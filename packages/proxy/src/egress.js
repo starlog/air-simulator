@@ -1,6 +1,9 @@
 // Egress listener: forward proxy for the module's outbound calls to peers.
 import http from 'node:http';
+import net from 'node:net';
 import { createCapture } from './capture.js';
+import { createRelayer } from './tcp.js';
+import { createTlsTerminator, emitTlsHandshakeFailure, peekClientHello, tlsInfoOfRequest, tlsStoreOf } from './tls.js';
 import {
   current,
   splitUrl,
@@ -46,10 +49,33 @@ export function chooseDestination(entry, host) {
 }
 
 /**
+ * Chooses the destination of a TLS connection on an egress port with `tls` (M4 §X7): the destination whose
+ * serviceId is the SNI; else the only destination; else the first `terminate` destination (its certificate is the
+ * default one; the Host header then picks the destination of each request), else the first destination.
+ * @param {object} entry Plan egress entry { port, mode, tls, destinations: [{ serviceId, simIp, port, tls }] }.
+ * @param {string|null|undefined} sni ClientHello server name.
+ * @returns {object|null}
+ */
+export function chooseTlsDestination(entry, sni) {
+  const list = Array.isArray(entry?.destinations) ? entry.destinations : [];
+  if (!list.length) return null;
+  const name = typeof sni === 'string' ? sni.toLowerCase() : '';
+  const byName = name ? list.find((d) => String(d.serviceId).toLowerCase() === name) : null;
+  if (byName) return byName;
+  if (list.length === 1) return list[0];
+  return list.find((d) => d.tls === 'terminate') || list[0];
+}
+
+/**
  * Egress listener: forward proxy for the module's outbound calls to peers.
  * Binds one server per non-tcp plan.egress port on the svc IP and forwards to the
  * destination's static sim IP (no DNS), keeping the Host header.
- * @param {object} deps { cfg, ips, plan, capture, ingest, metrics } (plan/capture: getters or liveRefs).
+ * M4 §X7: a port whose entry has `tls` accepts TLS and plain HTTP (first byte 0x16 = TLS). TLS to a `terminate`
+ * destination is terminated with the destination's leaf certificate (chosen by SNI, files from deps.tls /
+ * cfg.tlsDir) and the requests then follow the normal egress path (plain HTTP to the destination proxy, events with
+ * `tls`); TLS to a `passthrough` destination is relayed L4 with its SNI (tcp event `tls.mode 'passthrough'`). A
+ * failed handshake becomes a `tls-handshake-failed` tcp event.
+ * @param {object} deps { cfg, ips, plan, capture, ingest, metrics, tls? } (plan/capture: getters or liveRefs).
  * @returns {Promise<{ close: () => Promise<void>, listeners: object[] }>}
  */
 export async function startEgress(deps) {
@@ -60,6 +86,9 @@ export async function startEgress(deps) {
   const sockets = new Set();
   const listeners = [];
   const fallbackCaptures = new WeakMap();
+  // §X7: HTTP servers fed by the TLS sniffing listeners (not listening themselves) and the passthrough relay.
+  const protocolServers = [];
+  let relayer = null;
 
   const planOf = () => current(deps.plan) || {};
   const serviceIdOf = (plan) => cfg.serviceId ?? plan.serviceId ?? null;
@@ -92,6 +121,8 @@ export async function startEgress(deps) {
       direction: 'egress',
       kind: 'http',
       peer: { from: serviceIdOf(plan), to: dest ? dest.serviceId : hostnameOf(req.headers.host) || 'unknown' },
+      // §X7: requests the egress listener received over TLS (terminated here).
+      tls: tlsInfoOfRequest(req),
     });
     rec.setDecision({ decision: 'passthrough', decidedBy: 'policy' });
     const base = { 'x-air-trace-id': rec.traceId };
@@ -172,6 +203,101 @@ export async function startEgress(deps) {
     });
   }
 
+  function makeHttpServer(listener) {
+    const server = http.createServer({ keepAlive: true }, (req, res) => onRequest(listener, req, res));
+    server.on('upgrade', (req, socket, head) => onUpgrade(listener, req, socket, head));
+    server.on('clientError', (err, socket) => {
+      if (socket.writable && !socket.destroyed) socket.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\n');
+      else socket.destroy();
+    });
+    return server;
+  }
+
+  const track = (sock) => {
+    sockets.add(sock);
+    sock.once('close', () => sockets.delete(sock));
+  };
+
+  /** §X7: sniffing listener of an egress port with `tls` (TLS terminate / passthrough, or plain HTTP). */
+  function makeTlsServer(listener) {
+    const server = makeHttpServer(listener);
+    // Not listening itself: node:http starts its request/headers timeout tracking on 'listening'.
+    server.emit('listening');
+    protocolServers.push(server);
+    const destinationsOf = () => entryOf(planOf(), listener)?.destinations || [];
+    const terminator = createTlsTerminator({
+      store: tlsStoreOf(deps),
+      candidates: () => destinationsOf().filter((d) => d.tls === 'terminate').map((d) => d.serviceId),
+      alpn: ['http/1.1'],
+      onSecure: (ts) => {
+        track(ts);
+        server.emit('connection', ts);
+      },
+      onError: (err, info) => {
+        const plan = planOf();
+        let capture = null;
+        try {
+          capture = captureFor(plan);
+        } catch {
+          capture = null;
+        }
+        const dest = chooseTlsDestination(entryOf(plan, listener), info.sni);
+        emitTlsHandshakeFailure(deps, capture, {
+          direction: 'egress',
+          peer: { from: serviceIdOf(plan), to: dest ? dest.serviceId : info.sni || 'unknown' },
+          sni: info.sni,
+          mode: 'terminate',
+          error: err,
+        });
+      },
+    });
+    return net.createServer({ allowHalfOpen: true, noDelay: true, keepAlive: true }, (sock) => {
+      track(sock);
+      peekClientHello(sock).then(({ closed, hello }) => {
+        if (closed || !hello) {
+          sock.destroy();
+          return;
+        }
+        if (!hello.tls) {
+          // Plain HTTP on the TLS port (e.g. a plain destination sharing the port).
+          server.emit('connection', sock);
+          sock.resume(); // node:http reads the handle directly (§K2 B)
+          return;
+        }
+        if (!hello.complete) {
+          sock.destroy();
+          return;
+        }
+        const plan = planOf();
+        const entry = entryOf(plan, listener);
+        const dest = chooseTlsDestination(entry, hello.sni);
+        if (dest && dest.tls !== 'terminate') {
+          if (!relayer) relayer = createRelayer(deps);
+          relayer.relay(sock, {
+            direction: 'egress',
+            host: dest.simIp,
+            port: dest.port ?? listener.port,
+            from: serviceIdOf(plan),
+            to: dest.serviceId,
+            tls: { sni: hello.sni, version: null, mode: 'passthrough' },
+          });
+          return;
+        }
+        sock.allowHalfOpen = false;
+        terminator.emit('connection', sock);
+      }, () => sock.destroy());
+    });
+  }
+
+  async function closeEverything() {
+    for (const s of protocolServers) {
+      s.closeAllConnections?.();
+      s.close(() => {});
+    }
+    await relayer?.close();
+    await closeAll(servers, sockets, agent);
+  }
+
   const plan = planOf();
   const addresses = ips.svc ? [ips.svc] : [];
   if (addresses.length) {
@@ -179,20 +305,13 @@ export async function startEgress(deps) {
       for (const e of plan.egress || []) {
         if (e.mode === 'tcp') continue;
         const listener = { port: e.port, mode: e.mode || 'http', entry: e };
-        const make = () => {
-          const server = http.createServer({ keepAlive: true }, (req, res) => onRequest(listener, req, res));
-          server.on('upgrade', (req, socket, head) => onUpgrade(listener, req, socket, head));
-          server.on('clientError', (err, socket) => {
-            if (socket.writable && !socket.destroyed) socket.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\n');
-            else socket.destroy();
-          });
-          return server;
-        };
+        const tlsMode = e.tls === 'terminate' || e.tls === 'passthrough' ? e.tls : null;
+        const make = tlsMode ? () => makeTlsServer(listener) : () => makeHttpServer(listener);
         const bound = await listenAll(servers, make, e.port, addresses);
-        listeners.push({ direction: 'egress', port: bound, mode: listener.mode, ips: addresses });
+        listeners.push({ direction: 'egress', port: bound, mode: listener.mode, ips: addresses, ...(tlsMode ? { tls: tlsMode } : {}) });
       }
     } catch (err) {
-      await closeAll(servers, sockets, agent);
+      await closeEverything();
       throw err;
     }
   }
@@ -201,7 +320,7 @@ export async function startEgress(deps) {
   return {
     listeners,
     close() {
-      if (!closing) closing = closeAll(servers, sockets, agent);
+      if (!closing) closing = closeEverything();
       return closing;
     },
   };
