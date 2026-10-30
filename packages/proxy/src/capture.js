@@ -56,6 +56,31 @@ function replayOfInfo(info) {
   return s || null;
 }
 
+/**
+ * Event `http` field (M4 §V/§X6): `{ version: '2' }` for HTTP/2 requests (Node reports httpVersion '2.0'), null for
+ * HTTP/1.x so M3 event shapes stay unchanged.
+ * @param {string|undefined|null} httpVersion `req.httpVersion` of the request.
+ * @returns {{ version: '2' }|null}
+ */
+export function httpField(httpVersion) {
+  if (httpVersion === undefined || httpVersion === null) return null;
+  return String(httpVersion).split('.')[0] === '2' ? { version: '2' } : null;
+}
+
+/**
+ * Request headers as recorded: an HTTP/2 request has no `host` header but `:authority` (§K2 C); the recorded
+ * headers show it as `host` (pseudo-headers themselves are dropped by maskHeaders).
+ * @param {object|undefined} headers
+ * @returns {object|undefined}
+ */
+function requestHeadersOf(headers) {
+  if (!headers || typeof headers !== 'object') return headers;
+  const authority = headers[':authority'];
+  if (authority === undefined || authority === null || authority === '') return headers;
+  const hasHost = Object.keys(headers).some((k) => k.toLowerCase() === 'host' && headers[k] !== undefined);
+  return hasHost ? headers : { ...headers, host: authority };
+}
+
 /** Request header the load driver sets on every load-mode request (§X4): `x-air-load: <reportId>`. */
 export const LOAD_HEADER = 'x-air-load';
 /** Default share of load-mode events kept when the plan has no `capture.loadSampleRate` (§C). */
@@ -461,6 +486,8 @@ export function createCapture(plan, options = {}) {
 
   function maskHeaders(headers) {
     const h = lowerHeaders(headers);
+    // §X6/§K2: HTTP/2 pseudo-headers (:method, :path, :authority, :status, ...) are never recorded.
+    for (const k of Object.keys(h)) if (k.startsWith(':')) delete h[k];
     // §X3/§V: the replay marker never reaches recorded headers (it becomes event.replayOf).
     delete h[REPLAY_HEADER];
     if (redactDefaults) {
@@ -680,7 +707,7 @@ export function createCapture(plan, options = {}) {
         method: reqInfo.method || null,
         path: reqInfo.path || null,
         query: reqInfo.query || '',
-        headers: maskHeaders(reqInfo.headers),
+        headers: maskHeaders(requestHeadersOf(reqInfo.headers)),
         body: null,
         bodySize: 0,
         truncated: false,
@@ -695,6 +722,8 @@ export function createCapture(plan, options = {}) {
     if (replayOf) event.replayOf = replayOf;
     const loadReportId = loadReportIdOf(reqInfo.headers);
     if (loadReportId) event.load = { reportId: loadReportId };
+    const httpInfo = httpField(reqInfo.httpVersion);
+    if (httpInfo) event.http = httpInfo;
 
     const sampled = sampleBodies();
     const reqAcc = newAccumulator({ keep: sampled, full: fullBody ? { eventId: event._id, part: 'request' } : null });
@@ -1012,7 +1041,7 @@ export function createCapture(plan, options = {}) {
         method: req.method || null,
         path: req.path || null,
         query: req.query || '',
-        headers: maskHeaders(req.headers),
+        headers: maskHeaders(requestHeadersOf(req.headers)),
         body: null,
         bodySize: 0,
         truncated: false,
@@ -1027,6 +1056,8 @@ export function createCapture(plan, options = {}) {
     if (replayOf) event.replayOf = replayOf;
     const loadReportId = loadReportIdOf(req.headers);
     if (loadReportId) event.load = { reportId: loadReportId };
+    const httpInfo = httpField(info.httpVersion);
+    if (httpInfo) event.http = httpInfo;
     return event;
   }
 

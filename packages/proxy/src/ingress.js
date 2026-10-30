@@ -1,6 +1,8 @@
 // Ingress listener: receives traffic addressed to the module and applies plan decisions.
 import http from 'node:http';
+import http2 from 'node:http2';
 import net from 'node:net';
+import { Writable } from 'node:stream';
 import { createCapture, REPLAY_HEADER } from './capture.js';
 import { createMatcher } from './matcher.js';
 import { synthesize, synthesizeRpc, rejectResponse, delayFor, faultFor } from './synth.js';
@@ -102,9 +104,13 @@ export function upstreamRequestHeaders(headers, extra = {}) {
   for (const [k, v] of Object.entries(headers || {})) {
     const l = k.toLowerCase();
     if (HOP_BY_HOP.has(l) || drop.has(l) || l === 'x-air-decision' || l === REPLAY_HEADER || v === undefined) continue;
+    // §X6: HTTP/2 pseudo-headers never travel as headers; :authority becomes host below.
+    if (l.startsWith(':') || l === 'http2-settings') continue;
     if (Object.prototype.hasOwnProperty.call(extra, l)) continue;
     out[l] = v;
   }
+  const authority = headers?.[':authority'];
+  if (out.host === undefined && authority !== undefined && authority !== null && authority !== '') out.host = authority;
   for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== null) out[k.toLowerCase()] = v;
   return out;
 }
@@ -115,11 +121,234 @@ export function downstreamResponseHeaders(headers) {
   const out = {};
   for (const [k, v] of Object.entries(headers || {})) {
     const l = k.toLowerCase();
-    // transfer-encoding is re-applied by node's ServerResponse when needed.
-    if (HOP_BY_HOP.has(l) || drop.has(l) || l === 'transfer-encoding' || v === undefined) continue;
+    // transfer-encoding is re-applied by node's ServerResponse when needed; HTTP/2 pseudo-headers (:status)
+    // of an h2c upstream response are not response headers (§K2 C).
+    if (HOP_BY_HOP.has(l) || drop.has(l) || l === 'transfer-encoding' || l.startsWith(':') || v === undefined) continue;
     out[l] = v;
   }
   return out;
+}
+
+// ── HTTP/2 (h2c) — docs/m4-contracts.md §X6, spike results §K2 ─────────────────
+
+/** HTTP/2 connection preface a prior-knowledge h2c client sends first. */
+export const H2_PREFACE = Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n', 'latin1');
+/** A connection that sends nothing decidable within this time is closed. */
+const SNIFF_TIMEOUT_MS = 10000;
+/** Idle h2c upstream sessions are closed after this time. */
+const H2_SESSION_IDLE_MS = 60000;
+/** Request headers never sent on an HTTP/2 upstream request (connection-specific, §K2 C). */
+const H2_REQUEST_DROP = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-connection',
+  'transfer-encoding',
+  'upgrade',
+  'te',
+  'trailer',
+  'host',
+  'http2-settings',
+]);
+
+/**
+ * Header block of an h2c upstream request (§K2 C): hop-by-hop / connection-specific headers and pseudo-headers
+ * removed, `:method`, `:path`, `:scheme` and `:authority` (`:authority` → `host` → `fallbackAuthority`) set.
+ * @param {object} headers Upstream request headers (e.g. upstreamRequestHeaders() output).
+ * @param {{ method: string, path: string, fallbackAuthority?: string }} o
+ * @returns {object}
+ */
+export function h2RequestHeaders(headers, o) {
+  const drop = new Set(connectionTokens(headers));
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    const l = k.toLowerCase();
+    if (v === undefined || v === null || l.startsWith(':') || H2_REQUEST_DROP.has(l) || drop.has(l)) continue;
+    out[l] = v;
+  }
+  const authority = headers?.[':authority'] ?? headers?.host ?? o.fallbackAuthority;
+  out[':method'] = o.method;
+  out[':path'] = o.path || '/';
+  out[':scheme'] = 'http';
+  if (authority !== undefined && authority !== null && authority !== '') out[':authority'] = String(authority);
+  return out;
+}
+
+const hostPort = (host, port) => `${String(host).includes(':') ? `[${host}]` : host}:${port}`;
+
+/**
+ * h2c upstream sessions: one `http2.connect` session per Target host:port, reused by every request (§K2 C).
+ * @returns {{ get: (host: string, port: number) => import('node:http2').ClientHttp2Session, close: () => void,
+ *   readonly size: number }}
+ */
+export function createH2SessionPool() {
+  const sessions = new Map();
+  return {
+    get(host, port) {
+      const key = hostPort(host, port);
+      const existing = sessions.get(key);
+      if (existing && !existing.closed && !existing.destroyed) return existing;
+      const session = http2.connect(`http://${key}`);
+      const drop = () => {
+        if (sessions.get(key) === session) sessions.delete(key);
+      };
+      // Connection errors reach the streams of the session (h2UpstreamError); the session itself is dropped.
+      session.on('error', drop);
+      session.on('close', drop);
+      session.on('goaway', drop);
+      session.setTimeout(H2_SESSION_IDLE_MS, () => session.close());
+      sessions.set(key, session);
+      return session;
+    },
+    close() {
+      for (const s of sessions.values()) s.destroy();
+      sessions.clear();
+    },
+    get size() {
+      return sessions.size;
+    },
+  };
+}
+
+/** Error of an h2c upstream stream: a stream cancelled because its session failed carries the session error. */
+function h2UpstreamError(err) {
+  if (err && err.code === 'ERR_HTTP2_STREAM_CANCEL' && err.cause) return err.cause;
+  return err;
+}
+
+/**
+ * An h2c upstream request shaped like http.ClientRequest for forwardHttp/requestUpstream: a Writable (request
+ * body), events 'response' (a response object with statusCode, headers without pseudo-headers and the readable
+ * body), 'error' and 'socket' (`{ connecting: false }` once the session is connected), `destroy(err)`.
+ */
+class H2UpstreamRequest extends Writable {
+  constructor(pool, o) {
+    super({ autoDestroy: false });
+    this.reusedSocket = false;
+    this.stream = null;
+    let session;
+    try {
+      session = pool.get(o.host, o.port);
+      this.stream = session.request(
+        h2RequestHeaders(o.headers, { method: o.method, path: o.path, fallbackAuthority: hostPort(o.host, o.port) }),
+      );
+    } catch (err) {
+      process.nextTick(() => this.destroy(err));
+      return;
+    }
+    const stream = this.stream;
+    let responded = false;
+    stream.on('response', (h) => {
+      responded = true;
+      const headers = {};
+      for (const [k, v] of Object.entries(h)) if (!k.startsWith(':')) headers[k] = v;
+      // The stream itself is the response body (data / end / error / aborted / pipe).
+      stream.statusCode = Number(h[':status']);
+      stream.statusMessage = undefined;
+      stream.httpVersion = '2.0';
+      stream.headers = headers;
+      this.emit('response', stream);
+    });
+    stream.on('error', (err) => {
+      if (!this.destroyed) this.destroy(h2UpstreamError(err));
+    });
+    stream.on('close', () => {
+      if (!responded && !this.destroyed) {
+        this.destroy(Object.assign(new Error(`upstream closed the HTTP/2 stream (code ${stream.rstCode})`), { code: 'ECONNRESET' }));
+      }
+    });
+    const connected = () => {
+      if (!this.destroyed) this.emit('socket', { connecting: false });
+    };
+    if (session.connecting) session.once('connect', connected);
+    else process.nextTick(connected);
+  }
+
+  _write(chunk, encoding, cb) {
+    if (!this.stream || this.stream.destroyed) {
+      cb();
+      return;
+    }
+    this.stream.write(chunk, encoding, () => cb());
+  }
+
+  _final(cb) {
+    if (this.stream && !this.stream.destroyed) this.stream.end();
+    cb();
+  }
+
+  _destroy(err, cb) {
+    if (this.stream && !this.stream.destroyed) this.stream.destroy();
+    cb(err);
+  }
+}
+
+/** Starts one upstream request: h2c through `h2` (a createH2SessionPool) when set, else node:http. */
+function startUpstreamRequest(h2, o) {
+  if (h2) return new H2UpstreamRequest(h2, o);
+  return http.request({ host: o.host, port: o.port, method: o.method, path: o.path, headers: o.headers, agent: o.agent, setHost: false });
+}
+
+/** Whether a response object answers an HTTP/2 request (compat API). */
+function isHttp2Response(res) {
+  return res instanceof http2.Http2ServerResponse;
+}
+
+/** res.writeHead with a status message only for HTTP/1.x clients (HTTP/2 has none). */
+function writeHeadTo(res, status, message, headers) {
+  if (typeof message === 'string' && !isHttp2Response(res)) res.writeHead(status, message, headers);
+  else res.writeHead(status, headers);
+}
+
+/**
+ * A listener that accepts HTTP/1.1 and HTTP/2 prior knowledge on the same port (§X6, §K2 B): bytes are buffered while
+ * they match the 24-byte preface; on a mismatch or the full preface the socket goes to `h1` (with resume(), see
+ * RESULTS H13) or `h2` through emit('connection').
+ * @param {{ h1: http.Server, h2: import('node:http2').Http2Server, sockets?: Set<net.Socket>, timeoutMs?: number }} o
+ *   sockets: every accepted raw socket is kept here while open (closed by the listener's close()).
+ * @returns {net.Server}
+ */
+export function createSniffingServer(o) {
+  const timeoutMs = o.timeoutMs ?? SNIFF_TIMEOUT_MS;
+  // Same socket options as http.Server (half-open handled by node:http, keep-alive, no Nagle).
+  return net.createServer({ allowHalfOpen: true, noDelay: true, keepAlive: true }, (sock) => {
+    if (o.sockets) {
+      o.sockets.add(sock);
+      sock.once('close', () => o.sockets.delete(sock));
+    }
+    let buf = Buffer.alloc(0);
+    let decided = false;
+    const timer = setTimeout(() => sock.destroy(), timeoutMs);
+    timer.unref?.();
+    const undecided = () => {
+      if (!decided) sock.destroy();
+    };
+    const onError = () => {};
+    const onData = (chunk) => {
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      const n = Math.min(buf.length, H2_PREFACE.length);
+      const prefix = buf.subarray(0, n).equals(H2_PREFACE.subarray(0, n));
+      if (prefix && buf.length < H2_PREFACE.length) return; // still undecided
+      decided = true;
+      clearTimeout(timer);
+      sock.removeListener('data', onData);
+      sock.removeListener('end', undecided);
+      sock.removeListener('error', onError);
+      sock.pause();
+      sock.unshift(buf);
+      if (prefix) {
+        sock.allowHalfOpen = false;
+        o.h2.emit('connection', sock);
+      } else {
+        o.h1.emit('connection', sock);
+        // node:http reads the handle directly (parser.consume): the unshifted bytes only reach the parser once the
+        // stream flows again.
+        sock.resume();
+      }
+    };
+    sock.on('data', onData);
+    sock.on('end', undecided);
+    sock.on('error', onError);
+  });
 }
 
 /** Upstream timeout (ms) from the plan: policies.upstreamTimeout or proxy.upstreamTimeout. */
@@ -280,6 +509,7 @@ export function readBody(req, rec, limit) {
  * @param {object} [o.targets] Target pool (§X5, targets.js). With more than one replica each attempt picks a
  *   replica (an entry port overrides `o.port`), records `rec.setTarget`, sends the request only once the
  *   connection is up, and a connect error marks the replica down and retries once on the next replica.
+ * @param {object} [o.h2] h2c session pool (createH2SessionPool, §X6): the request goes upstream over HTTP/2.
  * @returns {Promise<{ status: number|null, headers: object|null, error: object|null, complete: boolean }>}
  */
 export function forwardHttp(o) {
@@ -348,14 +578,13 @@ export function forwardHttp(o) {
         rec.setTarget?.({ replica, host });
       }
       let sent = false;
-      upReq = http.request({
+      upReq = startUpstreamRequest(o.h2, {
         host,
         port,
         method,
         path: o.path,
         headers: o.headers,
         agent: o.agent,
-        setHost: false,
       });
       const timer = setTimeout(() => {
         timedOut = true;
@@ -374,7 +603,7 @@ export function forwardHttp(o) {
         if (o.mapResponseHeaders) headers = o.mapResponseHeaders(headers, upRes) || headers;
         rec.setResponse(upRes.statusCode, headers);
         try {
-          res.writeHead(upRes.statusCode, upRes.statusMessage, headers);
+          writeHeadTo(res, upRes.statusCode, upRes.statusMessage, headers);
         } catch (err) {
           upRes.destroy();
           sendProxyError(req, res, rec, 502, 'upstream-refused', `invalid upstream response: ${err.message}`, o.errorHeaders);
@@ -857,7 +1086,7 @@ function requestUpstream(o) {
       settled = true;
       resolve({ ...v, upReq });
     };
-    const upReq = http.request({ host: o.host, port: o.port, method: o.method, path: o.path, headers: o.headers, agent: o.agent, setHost: false });
+    const upReq = startUpstreamRequest(o.h2, o);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -919,8 +1148,14 @@ export async function startIngress(deps) {
     }
   };
   const agent = new http.Agent({ keepAlive: true, keepAliveMsecs: 1000, maxFreeSockets: 64 });
+  // §X6: h2c sessions to the Target, used by listeners whose serve sets http2.
+  const h2Pool = createH2SessionPool();
+  const h2Of = (listener) => (listener && listener.http2 === true ? h2Pool : null);
   const servers = [];
   const sockets = new Set();
+  // Raw sockets accepted by the sniffing listeners and the protocol servers they were handed to.
+  const rawSockets = new Set();
+  const protocolServers = [];
   const listeners = [];
 
   const fallbackMatchers = new WeakMap();
@@ -1029,6 +1264,7 @@ export async function startIngress(deps) {
       host: targetHost,
       port: listener.targetPort,
       targets: replicaPool,
+      h2: h2Of(listener),
       path,
       headers: upstreamRequestHeaders(req.headers, { 'x-air-trace-id': rec.traceId }),
       agent,
@@ -1338,6 +1574,7 @@ export async function startIngress(deps) {
       path,
       headers,
       agent,
+      h2: h2Of(listener),
       timeoutMs: upstreamTimeoutOf(plan),
       body: upBody,
     }));
@@ -1376,7 +1613,7 @@ export async function startIngress(deps) {
       return new Promise((resolve) => {
         rec.setResponse(upRes.statusCode, outHeaders);
         try {
-          res.writeHead(upRes.statusCode, upRes.statusMessage, outHeaders);
+          writeHeadTo(res, upRes.statusCode, upRes.statusMessage, outHeaders);
         } catch (err) {
           upRes.destroy();
           finish();
@@ -1505,7 +1742,7 @@ export async function startIngress(deps) {
     rec.setResponse(status, outHeaders);
     if (!head && outBody.length) rec.addResponseChunk(outBody);
     try {
-      res.writeHead(status, upRes.statusMessage, outHeaders);
+      writeHeadTo(res, status, upRes.statusMessage, outHeaders);
       res.end(head || !outBody.length ? undefined : outBody);
     } catch (err) {
       rec.setError('proxy-error', String(err?.message || err));
@@ -1571,8 +1808,20 @@ export async function startIngress(deps) {
       /** §X5 Target pool (null with a single Target) and the failover runner (see viaTargets). */
       targets: replicaPool,
       viaTargets,
-      // Calls aimed at the Target (host === targetHost) go through the replica pool (§X5).
-      forwardHttp: (o) => forwardHttp(o && o.host === targetHost && o.targets === undefined ? { ...o, targets: replicaPool } : o),
+      /** §X6: h2c session pool when the listener's serve sets http2 (null otherwise). */
+      h2: h2Of(listener),
+      // Calls aimed at the Target (host === targetHost) go through the replica pool (§X5) and, on an http2 listener,
+      // over h2c (§X6).
+      forwardHttp: (o) =>
+        forwardHttp(
+          o && o.host === targetHost
+            ? {
+                ...o,
+                ...(o.targets === undefined ? { targets: replicaPool } : {}),
+                ...(o.h2 === undefined ? { h2: h2Of(listener) } : {}),
+              }
+            : o,
+        ),
       pipeUpgrade: (o) => pipeUpgrade(o && o.host === targetHost && o.targets === undefined ? { ...o, targets: replicaPool } : o),
       readBody,
       sendLocal,
@@ -1624,6 +1873,11 @@ export async function startIngress(deps) {
   }
 
   function onRequest(listener, h, req, res) {
+    // §X6/§K2: an HTTP/2 request has :authority instead of host; the decision path (matcher, upstream headers,
+    // capture) sees it as host.
+    if (req.httpVersionMajor === 2 && req.headers.host === undefined && req.headers[':authority']) {
+      req.headers.host = req.headers[':authority'];
+    }
     const plan = planOf();
     let capture;
     try {
@@ -1643,6 +1897,7 @@ export async function startIngress(deps) {
       kind: 'http',
       peer: { from: peerFrom, to: serviceId },
       replayOf: trustedReplayOf(req),
+      httpVersion: req.httpVersion,
     });
     const ctx = {
       req,
@@ -1742,6 +1997,19 @@ export async function startIngress(deps) {
     passthroughUpgrade(listener, plan, req, socket, head);
   }
 
+  /** Closes the sniffing listeners, every accepted connection (HTTP/1.1, HTTP/2, upgraded) and the h2c sessions. */
+  async function closeListeners() {
+    for (const s of rawSockets) s.destroy();
+    rawSockets.clear();
+    for (const s of protocolServers) {
+      s.closeAllConnections?.();
+      // Not listening themselves: close() only stops node:http's connection tracking timer.
+      s.close(() => {});
+    }
+    h2Pool.close();
+    await closeAll(servers, sockets, agent);
+  }
+
   const plan = planOf();
   const addresses = uniq([ips.sim, ips.ctl]);
   const helpers = [];
@@ -1749,22 +2017,31 @@ export async function startIngress(deps) {
     for (const l of plan.ingress || []) {
       if (l.mode !== 'protocol' && l.mode !== 'http') continue;
       const listener = { port: l.port, mode: l.mode, targetPort: l.targetPort ?? l.port };
+      if (l.http2 === true) listener.http2 = true;
       const h = makeHelpers(listener);
       helpers.push(h);
       const make = () => {
-        const server = http.createServer({ keepAlive: true }, (req, res) => onRequest(listener, h, req, res));
+        const onReq = (req, res) => onRequest(listener, h, req, res);
+        const server = http.createServer({ keepAlive: true }, onReq);
         server.on('upgrade', (req, socket, head) => onUpgrade(listener, h, req, socket, head));
         server.on('clientError', (err, socket) => {
           if (socket.writable && !socket.destroyed) socket.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\n');
           else socket.destroy();
         });
-        return server;
+        // The sniffing listener owns the port: node:http only starts its request/headers timeout tracking on
+        // 'listening', so it is started here (M3 timeouts unchanged).
+        server.emit('listening');
+        // §X6: HTTP/2 prior knowledge on the same port, same handler (compat API) and decisions.
+        const h2server = http2.createServer({}, onReq);
+        h2server.on('sessionError', () => {});
+        protocolServers.push(server, h2server);
+        return createSniffingServer({ h1: server, h2: h2server, sockets: rawSockets });
       };
       const bound = await listenAll(servers, make, l.port, addresses);
-      listeners.push({ direction: 'ingress', port: bound, mode: l.mode, ips: addresses });
+      listeners.push({ direction: 'ingress', port: bound, mode: l.mode, ips: addresses, ...(listener.http2 ? { http2: true } : {}) });
     }
   } catch (err) {
-    await closeAll(servers, sockets, agent);
+    await closeListeners();
     throw err;
   }
 
@@ -1774,7 +2051,7 @@ export async function startIngress(deps) {
     /** Listener helper objects handed to the JSON-RPC / WebSocket handlers (one per listener). */
     helpers,
     close() {
-      if (!closing) closing = closeAll(servers, sockets, agent);
+      if (!closing) closing = closeListeners();
       return closing;
     },
   };
