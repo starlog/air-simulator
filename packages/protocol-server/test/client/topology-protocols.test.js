@@ -373,15 +373,18 @@ test('pills show the tag and the count in both views', async () => {
   }
 });
 
-test('legend lists exactly the kinds of this run with their protocol names, in both views', async () => {
+test('legend lists the kinds drawn in the view with their protocol names (the service view has no host edge)', async () => {
   const s = recorded();
-  const want = ['REST · Order API', 'JSON-RPC · Payment RPC', 'WebSocket · Delivery Tracker', 'HTTP'];
-  for (const open of [containerView, serviceView]) {
+  const three = ['REST · Order API', 'JSON-RPC · Payment RPC', 'WebSocket · Delivery Tracker'];
+  for (const [open, want, kinds] of [
+    [containerView, [...three, 'HTTP'], ['rest', 'jsonrpc', 'websocket', 'http']],
+    [serviceView, three, ['rest', 'jsonrpc', 'websocket']],
+  ]) {
     const r = await open(s);
     try {
       const items = r.queryAll('[data-testid="proto-legend"] .proto-legend-item');
       assert.deepEqual(items.map((x) => r.textOf(x)), want);
-      assert.deepEqual(items.map((x) => x.getAttribute('data-proto')), ['rest', 'jsonrpc', 'websocket', 'http']);
+      assert.deepEqual(items.map((x) => x.getAttribute('data-proto')), kinds);
       items.forEach((x) => {
         assert.ok(x.classList.contains(`proto-${x.getAttribute('data-proto')}`), 'in the colour of the kind');
         assert.ok(x.querySelector('.proto-legend-line'), 'line sample');
@@ -766,7 +769,8 @@ test('without a run the service view still draws: unknown kinds in the layout, p
     assert.equal(line('order-api').getAttribute('data-proto'), 'unknown');
     assert.ok(line('order-api').classList.contains('proto-unknown'));
     assert.equal(r.textOf(r.queryAll('.topo-count').find((p) => p.getAttribute('data-to') === 'order-api').querySelector('text')), `ETC ${sumCalls(s.peers, 'ops-console', 'order-api')}`);
-    assert.deepEqual(r.queryAll('.proto-legend-item').map((x) => x.getAttribute('data-proto')), ['http', 'unknown']);
+    // ops-console (http) has no line into it in this view, so only the unknown kind is listed.
+    assert.deepEqual(r.queryAll('.proto-legend-item').map((x) => x.getAttribute('data-proto')), ['unknown']);
     assertNoErrors(r);
   } finally {
     await r.unmount();
@@ -789,7 +793,8 @@ test('dashboard: the service view gets the run, the container view its legend', 
     await r.waitFor(() => r.query('[data-testid="topology"] .topo-edge[data-to="payment-rpc"]'));
     assert.equal(r.query('[data-testid="topology"] .topo-edge[data-to="payment-rpc"]').getAttribute('data-proto'), 'jsonrpc');
     await r.waitFor(() => r.queryAll('[data-testid="topology"] .topo-count').length > 0);
-    assert.equal(r.queryAll('[data-testid="topology"] .proto-legend-item').length, 4);
+    // No host edge in the service view, so no HTTP entry; the container view has one.
+    assert.equal(r.queryAll('[data-testid="topology"] .proto-legend-item').length, 3);
     await r.click(r.query('[data-testid="topo-view-switch"] button[data-view="containers"]'));
     await r.waitFor(() => r.query('[data-testid="container-topology"] .proto-legend-item'));
     assert.equal(r.queryAll('[data-testid="container-topology"] .proto-legend-item').length, 4);

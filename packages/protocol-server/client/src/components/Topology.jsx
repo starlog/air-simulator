@@ -250,7 +250,11 @@ export function Topology({ runId, run, layout, peers }) {
     const lay = placed.length ? computeLayout(placed, groups, list) : null;
     return { edges: list, lay, titles };
   }, [nodes, expected, peers, groups, run, layout]);
-  const legend = useMemo(() => protocolLegend(run, layout, lang), [run, layout, lang]);
+  // This view draws no host edges: list only the kinds that have a line here (e.g. no HTTP for a host-only web app).
+  const legend = useMemo(() => {
+    const drawn = new Set(model.edges.map((e) => e.proto));
+    return protocolLegend(run, layout, lang).filter((x) => drawn.has(x.kind));
+  }, [run, layout, lang, model.edges]);
 
   if (!model.lay) {
     return (
