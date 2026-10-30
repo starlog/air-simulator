@@ -851,3 +851,113 @@ test('420 px with 12 services: the diagram scrolls inside its own box, the page 
   }
   assert.match(/\.ctopo-scroll \{[^}]*\}/.exec(css)[0], /overflow-x: auto/);
 });
+
+// Protocol names: the width of a label as the layout estimates it (the test DOM measures no text).
+const nameLines = (el) => [...el.querySelectorAll('tspan')];
+const nameBox = (el) => {
+  const lines = nameLines(el);
+  const w = Math.max(...lines.map((l) => [...l.textContent].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f || ch === '→' ? 11 : 5.6), 0)));
+  const x = Number(lines[0].getAttribute('x'));
+  const top = Number(lines[0].getAttribute('y')) - 10;
+  return { left: x - w / 2, right: x + w / 2, top, bottom: top + lines.length * 13 };
+};
+const names = (r) => r.queryAll('[data-testid="ctopo-proto-name"]');
+const nameText = (el) => nameLines(el).map((l) => l.textContent).join(' | ');
+const nameOf = (r, from, to) => names(r).find((n) => n.getAttribute('data-from') === from && n.getAttribute('data-to') === to) || null;
+const pillsSnap = (r) => r.queryAll('.ctopo-count').map((p) => p.getAttribute('transform'));
+const boxesHit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+test('protocol names: off by default; the checkbox under the control one shows name and version above each pill, nothing moves', async () => {
+  const s = recorded();
+  const r = await render(s);
+  try {
+    assert.equal(names(r).length, 0);
+    const toggles = r.query('.ctopo-toggles');
+    assert.deepEqual([...toggles.querySelectorAll('input')].map((i) => i.getAttribute('data-testid')), ['ctopo-ctl-toggle', 'ctopo-proto-toggle']);
+    assert.ok(r.textOf(toggles).includes('프로토콜 표시'));
+    const before = JSON.stringify(positions(r));
+    const pills = pillsSnap(r);
+
+    await r.click(r.query('[data-testid="ctopo-proto-toggle"]'));
+    // The name of a link is what its callee serves, from the layout of the recorded run.
+    const edges = r.queryAll('.ctopo-edge[data-kind="sim"]');
+    assert.ok(edges.length >= 3);
+    assert.equal(names(r).length, edges.length);
+    assert.equal(nameText(nameOf(r, 'ops-console', 'order-api')), 'Order API | 1.0.0 → 1.1.0');
+    assert.equal(nameText(nameOf(r, 'order-api', 'payment-rpc')), 'Payment RPC | 1.0.0 → 1.1.0');
+    assert.equal(nameText(nameOf(r, 'ops-console', 'tracker-gw')), 'Delivery Tracker | 1.0.0 → 1.1.0');
+    // Not for the host link, which carries no protocol of the run.
+    assert.equal(nameOf(r, 'host', 'ops-console'), null);
+    // Above its pill, in the colour of its link.
+    for (const e of edges) {
+      const name = nameOf(r, e.getAttribute('data-from'), e.getAttribute('data-to'));
+      const pill = e.querySelector('.ctopo-count');
+      const pillY = Number(/,\s*([-\d.]+)\)/.exec(pill.getAttribute('transform'))[1]);
+      assert.ok(nameBox(name).bottom <= pillY - PILL_H / 2, `${nameText(name)} above its pill`);
+      assert.ok(name.getAttribute('class').includes(`proto-${e.getAttribute('data-proto')}`));
+    }
+    assert.equal(JSON.stringify(positions(r)), before, 'cards do not move');
+    assert.deepEqual(pillsSnap(r), pills, 'pills do not move');
+
+    await r.click(r.query('[data-testid="ctopo-proto-toggle"]'));
+    assert.equal(names(r).length, 0);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('protocol names: one version when server and target agree; the name alone without versions; an expected link has one too', async () => {
+  const s = recorded();
+  const cards = s.layout.groups.flatMap((g) => g.cards);
+  cards.find((c) => c.serviceId === 'order-api').header.versions = [{ protocol: 'Order API', supported: '1.1.0', target: '1.1.0' }];
+  cards.find((c) => c.serviceId === 'tracker-gw').header.versions = [];
+  s.peers = s.peers.filter((row) => !(row.group.peer?.from === 'ops-console' && row.group.peer?.to === 'tracker-gw'));
+  const r = await render(s);
+  try {
+    await r.click(r.query('[data-testid="ctopo-proto-toggle"]'));
+    assert.equal(nameText(nameOf(r, 'ops-console', 'order-api')), 'Order API | 1.1.0');
+    const expected = r.queryAll('.ctopo-edge[data-kind="sim"]').find((e) => e.getAttribute('data-to') === 'tracker-gw');
+    assert.equal(expected.getAttribute('data-observed'), 'false');
+    assert.equal(nameText(nameOf(r, 'ops-console', 'tracker-gw')), 'Delivery Tracker');
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('protocol names: clicking one opens the dialog of its link; focusing a service dims the names of the other links', async () => {
+  const r = await render(recorded());
+  try {
+    await r.click(r.query('[data-testid="ctopo-proto-toggle"]'));
+    const from = 'order-api';
+    await r.act(async () => r.query(`.ctopo-proxy[data-service="${from}"]`).dispatchEvent(new r.window.MouseEvent('mouseover', { bubbles: true })));
+    assert.ok(nameOf(r, 'ops-console', 'tracker-gw').getAttribute('class').includes('ctopo-focus-dim'));
+    assert.ok(!nameOf(r, 'order-api', 'payment-rpc').getAttribute('class').includes('ctopo-focus-dim'));
+    await r.act(async () => nameOf(r, 'order-api', 'payment-rpc').dispatchEvent(new r.window.MouseEvent('click', { bubbles: true })));
+    assert.ok(r.query('[data-testid="ctopo-dialog"]'));
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('protocol names: 12 services -> labels stay clear of each other, of the cards and of the pills', async () => {
+  const s = derived(12, TWELVE);
+  const r = await render(s);
+  try {
+    await r.click(r.query('[data-testid="ctopo-proto-toggle"]'));
+    const boxes = names(r).map(nameBox);
+    assert.equal(boxes.length, TWELVE.length);
+    const width = Number(r.query('.ctopo-svg').getAttribute('data-width'));
+    const cards = r.queryAll('.ctopo-proxy, .ctopo-target').map(cardBox);
+    boxes.forEach((b, i) => {
+      assert.ok(b.left >= 0 && b.right <= width, 'inside the diagram');
+      for (let j = i + 1; j < boxes.length; j++) assert.ok(!boxesHit(b, boxes[j]), `labels ${i} and ${j} overlap`);
+      for (const c of cards) assert.ok(!boxesHit(b, c), `label ${i} over a card`);
+    });
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});

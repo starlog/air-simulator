@@ -43,6 +43,7 @@ const L = {
       'Target 컨테이너는 자기 svc 네트워크에만 연결되어 있어 모든 호출이 프록시를 거칩니다. 프록시끼리는 sim 네트워크로 통신하고, Protocol Server와는 ctl 네트워크로 연결됩니다.',
     clickHint: '요소를 클릭하면 상세 정보가 열립니다.',
     showCtl: '제어 연결 보기',
+    showProtos: '프로토콜 표시',
     netCaption: '이 Run의 네트워크',
     netSvc: (n) => `svc 네트워크 ${n}개`,
     host: '호스트 (개발자 PC)',
@@ -207,6 +208,7 @@ const L = {
       'Each Target container is attached only to its own svc network, so every call goes through its proxy. Proxies talk to each other over the sim network and to the Protocol Server over the ctl network.',
     clickHint: 'Click an element to see its details.',
     showCtl: 'Show control connections',
+    showProtos: 'Show protocols',
     netCaption: 'Networks of this run',
     netSvc: (n) => `${n} svc network${n === 1 ? '' : 's'}`,
     host: 'Host (developer PC)',
@@ -413,6 +415,8 @@ const PILL_NUDGE = 7;
 const COST_HARD = 1000;
 const COST_POD = 50;
 const COST_NUDGE = 2;
+const NAME_LINE_H = 13;
+const NAME_CHAR_W = 5.6;
 // Lines without dagre points (observed, not declared) cross a column between its boxes, above or below them.
 const LANE_CLEAR = 9;
 const LANE_STEP = 6;
@@ -1142,9 +1146,57 @@ function computeRoutes(model, lay, chains) {
   for (const r of ranked) {
     const w = r.edge.observed ? pillWidth(r.edge.proto, r.edge.count, rateOf(r.edge)) : 0;
     const label = w ? placePill({ points: r.points, prefer: r.prefer, w, own: r.edge.key }, placed, solids, pods, lines) : null;
-    routes.set(r.edge.key, { d: roundedPath(r.points), label, routed: !r.fixed });
+    routes.set(r.edge.key, { d: roundedPath(r.points), label, routed: !r.fixed, points: r.points });
   }
-  return routes;
+  return { routes, obstacles: { solids, pods, placed, lines } };
+}
+
+/** Width of a line of a protocol name label: an estimate, the labels are placed before anything is rendered. */
+function nameWidth(text) {
+  return [...text].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e7f || ch === '→' ? 11 : NAME_CHAR_W), 0);
+}
+
+/**
+ * Places the protocol name of each link above its pill (a link without a pill: above its middle), to the side or below
+ * when that is taken. Only the labels are placed here: turning them on moves nothing else.
+ */
+function placeProtoNames(edges, nameOf, routes, { solids, pods, placed, lines }, width) {
+  const taken = [...placed];
+  const out = new Map();
+  for (const edge of [...edges].sort((a, b) => Number(b.observed) - Number(a.observed) || byText(a.key, b.key))) {
+    const route = routes.get(edge.key);
+    const text = nameOf(edge.to);
+    if (!route || !text.length) continue;
+    const w = Math.max(...text.map(nameWidth));
+    const h = text.length * NAME_LINE_H;
+    const { list, total } = pointsAlong(route.points, PILL_STEP);
+    const anchor = route.label || list.reduce((best, p) => (Math.abs(p.at - total / 2) < Math.abs(best.at - total / 2) ? p : best), list[0]);
+    const off = (route.label ? PILL_H / 2 : 1) + h / 2 + 1;
+    let best = null;
+    let bestCost = Infinity;
+    [-off, off, -off - NAME_LINE_H, off + NAME_LINE_H].forEach((dy, tier) => {
+      for (const part of [0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75]) {
+        const x = Math.max(w / 2 + 2, Math.min(width - w / 2 - 2, anchor.x + part * w));
+        const y = Math.max(h / 2, anchor.y + dy);
+        const box = { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
+        let cost = tier * 3 + Math.abs(part) * 2;
+        for (const o of taken) if (hits(box, o)) cost += COST_HARD;
+        for (const o of solids) if (hits(box, o)) cost += COST_HARD;
+        for (const o of pods) if (hits(box, o)) cost += COST_POD;
+        for (const l of lines) {
+          if (l.key === edge.key) continue;
+          for (let i = 1; i < l.points.length; i++) if (segmentHitsBox(box, l.points[i - 1], l.points[i])) cost += 1;
+        }
+        if (cost < bestCost) {
+          bestCost = cost;
+          best = { box, x, y };
+        }
+      }
+    });
+    taken.push(best.box);
+    out.set(edge.key, { lines: text, x: round1(best.x), y: round1(best.y - h / 2) });
+  }
+  return out;
 }
 
 /**
@@ -1530,6 +1582,21 @@ function versionsOf(layout, sid) {
     for (const c of arr(g?.cards)) if (str(c?.serviceId) === sid) return arr(c?.header?.versions);
   }
   return [];
+}
+
+/**
+ * What a service serves, as lines of a label: the name, then the version ('1.0.0 → 1.1.0', one version when the two
+ * are the same). Two lines, so that the label fits the gap between two cards.
+ */
+function protoNameOf(run, layout, sid) {
+  const versions = versionsOf(layout, sid).filter((v) => str(v?.protocol));
+  if (!versions.length) return protocolsOfService(run, sid, layout).map((p) => p.name).filter(Boolean);
+  return versions.flatMap((v) => {
+    const s = str(v.supported);
+    const t = str(v.target);
+    const version = s && t && s !== t ? `${s} → ${t}` : t || s;
+    return version ? [str(v.protocol), version] : [str(v.protocol)];
+  });
 }
 
 const pct = (errors, count) => `${fmt(count ? (errors / count) * 100 : 0)}%`;
@@ -2065,6 +2132,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
   const lang = getLanguage();
   const T = L[lang] || L.ko;
   const [showCtl, setShowCtl] = useState(false);
+  const [showProtos, setShowProtos] = useState(false);
   const [focusKind, setFocusKind] = useState(null);
   // Service box / card under the pointer and with the keyboard focus: its links are highlighted.
   const [hoverNode, setHoverNode] = useState(null);
@@ -2086,8 +2154,13 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
   const geo = useMemo(() => {
     if (!model || !lay) return null;
     const chains = computeChains(model, lay, new Map(structure.services.map((s) => [s.id, s.rows])));
-    return { ...lay, routes: computeRoutes(model, lay, chains), chains };
+    return { ...lay, ...computeRoutes(model, lay, chains), chains };
   }, [model, lay]); // eslint-disable-line react-hooks/exhaustive-deps
+  const protoNames = useMemo(() => {
+    if (!showProtos || !geo) return null;
+    const links = model.edges.filter((e) => e.kind === 'sim' || e.kind === 'driver');
+    return placeProtoNames(links, (sid) => protoNameOf(run, layout, sid), geo.routes, geo.obstacles, geo.width);
+  }, [showProtos, geo, model, run, layout]);
   const legend = useMemo(() => protocolLegend(run, layout, lang), [run, layout, lang]);
 
   const open = useCallback((desc, el) => {
@@ -2164,6 +2237,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
 
   /** Pills of all edges, drawn again at the end of the SVG: above every line (SVG paints in document order). */
   const topPills = [];
+  const topNames = [];
   const drawEdge = ({ edge, proto, d, label, kind, extra, tip, desc, reactKey, focus }) => {
     const action = act(desc, tip);
     const pillId = edge.observed && label ? `${marker}-pill-${topPills.length}` : undefined;
@@ -2182,6 +2256,26 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
         >
           <title>{tip}</title>
         </use>,
+      );
+    }
+    const name = protoNames?.get(edge.key);
+    if (name) {
+      topNames.push(
+        <text
+          key={`name-${reactKey}`}
+          className={`ctopo-proto-name proto-${proto}${focusCls}`}
+          data-testid="ctopo-proto-name"
+          data-from={edge.from}
+          data-to={edge.to}
+          data-focus={focus}
+          textAnchor="middle"
+          onClick={action.onClick}
+        >
+          <title>{tip}</title>
+          {name.lines.map((line, i) => (
+            <tspan key={i} x={name.x} y={name.y + i * NAME_LINE_H + 10}>{line}</tspan>
+          ))}
+        </text>,
       );
     }
     return (
@@ -2232,10 +2326,16 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
         <p className="ctopo-explain">
           {T.explain} <span className="ctopo-hint">{T.clickHint}</span>
         </p>
-        <label className="ctopo-ctl-toggle">
-          <input type="checkbox" data-testid="ctopo-ctl-toggle" checked={showCtl} onChange={(e) => setShowCtl(e.target.checked)} />
-          <span>{T.showCtl}</span>
-        </label>
+        <div className="ctopo-toggles">
+          <label className="ctopo-ctl-toggle">
+            <input type="checkbox" data-testid="ctopo-ctl-toggle" checked={showCtl} onChange={(e) => setShowCtl(e.target.checked)} />
+            <span>{T.showCtl}</span>
+          </label>
+          <label className="ctopo-ctl-toggle">
+            <input type="checkbox" data-testid="ctopo-proto-toggle" checked={showProtos} onChange={(e) => setShowProtos(e.target.checked)} />
+            <span>{T.showProtos}</span>
+          </label>
+        </div>
       </div>
       <div className="ctopo-legend">
         <ProtoLegend entries={legend} focus={focusKind} onFocus={setFocusKind} T={T} />
@@ -2600,6 +2700,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
 
           {/* Pill layer: above every line. */}
           {topPills}
+          {topNames}
         </svg>
       </div>
       {content ? (

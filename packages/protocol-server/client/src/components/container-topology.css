@@ -44,6 +44,11 @@
   color: var(--fg-muted);
   overflow-wrap: anywhere;
 }
+.ctopo-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .ctopo-ctl-toggle {
   display: inline-flex;
   align-items: center;
@@ -262,12 +267,24 @@
 .ctopo-virtual,
 .ctopo-edge,
 .ctopo-ctl,
+.ctopo-proto-name,
 .ctopo-pill-top { transition: opacity 0.12s ease; }
 .ctopo-svg .ctopo-focus-dim { opacity: 0.22; }
 .ctopo-pod.ctopo-focus-on > rect { stroke-width: 2.4; }
 .ctopo-edge.ctopo-focus-hl > path:first-of-type { stroke-width: 3.5; opacity: 1; }
 /* The pills of all edges again, above every line (see the pill layer of ContainerTopology.jsx). */
 .ctopo-pill-top { cursor: pointer; }
+/* Protocol name and version of a link, above its pill: the halo keeps it readable over a line. */
+.ctopo-proto-name {
+  fill: var(--proto-c);
+  font-size: 11px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  cursor: pointer;
+}
 .ctopo-ctl {
   stroke: var(--decision-passthrough);
   stroke-width: 1;
