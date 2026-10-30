@@ -110,7 +110,8 @@ function duration(env, name, fallback) {
  *   dnsStub: boolean, designerPollMs: number, memoryHeadroom: number, serviceMaxRuns: number,
  *   imageGcDays: number, imageStorageQuota: number, secretKey: string, secretKeyEphemeral: boolean,
  *   archiveDir: string, archiveDays: number, archiveQuota: number, exposeGatewayPort?: number,
- *   exposeDomain?: string
+ *   exposeDomain?: string, loadMaxConcurrency: number, loadMaxDurationMs: number, egressAllowPrivate: boolean,
+ *   notifyAllowHttp: boolean, mcpEnabled: boolean
  * }}
  *   secretKeyEphemeral is true when SIM_SECRET_KEY is unset and secretKey is random for this process (the server
  *   logs a warning: encrypted run secrets do not survive a restart).
@@ -172,7 +173,19 @@ export function loadServerConfig(env = process.env) {
     archiveQuota: int(env, 'SIM_ARCHIVE_QUOTA', 500 * GiB),
     exposeGatewayPort: int(env, 'SIM_EXPOSE_GATEWAY_PORT', undefined),
     exposeDomain: str(env, 'SIM_EXPOSE_DOMAIN', undefined),
+    // M4 (docs/m4-contracts.md §S8).
+    loadMaxConcurrency: int(env, 'SIM_LOAD_MAX_CONCURRENCY', 50),
+    loadMaxDurationMs: duration(env, 'SIM_LOAD_MAX_DURATION', 30 * 60000),
+    egressAllowPrivate: bool(env, 'SIM_EGRESS_ALLOW_PRIVATE', false),
+    notifyAllowHttp: bool(env, 'SIM_NOTIFY_ALLOW_HTTP', false),
+    mcpEnabled: bool(env, 'SIM_MCP_ENABLED', true),
   };
+  if (cfg.loadMaxConcurrency < 1) {
+    throw new Error(`SIM_LOAD_MAX_CONCURRENCY must be >= 1 (got "${env.SIM_LOAD_MAX_CONCURRENCY}")`);
+  }
+  if (cfg.loadMaxDurationMs < 1) {
+    throw new Error(`SIM_LOAD_MAX_DURATION must be > 0 (got "${env.SIM_LOAD_MAX_DURATION}")`);
+  }
   if (!cfg.secretKey) {
     cfg.secretKey = randomBytes(32).toString('hex');
     cfg.secretKeyEphemeral = true;

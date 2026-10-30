@@ -34,6 +34,9 @@ import { createArchives } from './archives/index.js';
 import { createScenarios } from './scenarios/index.js';
 import { createSwap } from './runs/swap.js';
 import { createExposeGateway } from './expose-gateway.js';
+import { createReplay } from './replay/index.js';
+import { createNotifier } from './notify/index.js';
+import { createMcpTools } from './mcp/index.js';
 
 function listen(app, port, host) {
   return new Promise((resolve, reject) => {
@@ -68,6 +71,12 @@ function safely(log, name, fn) {
 
 /** M3 services with an optional start()/stop() lifecycle, in start order (stopped in reverse). */
 const M3_LIFECYCLE = ['logs', 'designerWatch', 'imageGc', 'archives', 'scenarios', 'swap', 'exposeGateway'];
+
+/** M4 services with a start()/stop() lifecycle (docs/m4-contracts.md §W), started after the M3 ones. */
+const M4_LIFECYCLE = ['notifier'];
+
+/** Every lifecycle service in start order (stopped in reverse). */
+const LIFECYCLE = [...M3_LIFECYCLE, ...M4_LIFECYCLE];
 
 /**
  * Starts the Protocol Server (used by main and by tests).
@@ -131,6 +140,10 @@ export async function startServer(overrides = {}) {
   ctx.scenarios = safely(log, 'scenarios', () => createScenarios(ctx));
   ctx.swap = safely(log, 'swap', () => createSwap(ctx));
   ctx.exposeGateway = safely(log, 'exposeGateway', () => createExposeGateway(ctx));
+  // M4 services (docs/m4-contracts.md §W; stubs until their feature tasks fill them).
+  ctx.replay = safely(log, 'replay', () => createReplay(ctx));
+  ctx.notifier = safely(log, 'notifier', () => createNotifier(ctx));
+  ctx.mcp = safely(log, 'mcp', () => createMcpTools(ctx));
 
   // Wrap the ingest app so that paths outside /ingest/v1 also answer JSON 404.
   const ingestExpress = express();
@@ -165,8 +178,8 @@ export async function startServer(overrides = {}) {
   const retention = ctx.store ? safely(log, 'retention', () => startRetention(ctx)) : null;
   // TTL / idle auto-stop and stopped-run retention.
   safely(log, 'lifecycle.start', () => ctx.lifecycle?.start?.());
-  // M3 background services; a missing start() is fine, a failing one only logs.
-  for (const name of M3_LIFECYCLE) {
+  // M3/M4 background services; a missing start() is fine, a failing one only logs.
+  for (const name of LIFECYCLE) {
     try {
       await ctx[name]?.start?.();
     } catch (err) {
@@ -191,7 +204,7 @@ export async function startServer(overrides = {}) {
     if (closed) return;
     closed = true;
     retention?.stop();
-    for (const name of [...M3_LIFECYCLE].reverse()) {
+    for (const name of [...LIFECYCLE].reverse()) {
       try {
         await ctx[name]?.stop?.();
       } catch (err) {

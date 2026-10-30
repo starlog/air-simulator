@@ -35,6 +35,10 @@ import { createScenariosRouter } from './routes/scenarios.js';
 import { createSwapRouter } from './routes/swap.js';
 import { createAssertRouter } from './routes/assert.js';
 import { createWsInjectRouter } from './routes/ws-inject.js';
+import { createReplayRouter } from './routes/replay.js';
+import { createMcpRouter } from './routes/mcp.js';
+import { createNotifyRouter } from './routes/notify.js';
+import { createIngestLoadRouter } from './routes/ingest-load.js';
 import { createAuth } from './auth/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -70,6 +74,8 @@ export function createAdminApp(ctx = {}) {
   app.use('/api/sim/readiness', createReadinessRouter(ctx));
   app.use('/api/sim/archives', createArchivesRouter(ctx));
   app.use('/api/sim/images', createImagesRouter(ctx));
+  // M4 (docs/m4-contracts.md §W): baseline notify settings before the baselines router.
+  app.use('/api/sim/baselines', createNotifyRouter(ctx));
   app.use('/api/sim/baselines', createBaselinesRouter(ctx));
   app.use('/api/sim/catalog', createCatalogRouter(ctx));
   app.use('/api/sim/configs', createConfigsRouter(ctx));
@@ -89,7 +95,11 @@ export function createAdminApp(ctx = {}) {
   app.use('/api/sim/runs', createSwapRouter(ctx));
   app.use('/api/sim/runs', createAssertRouter(ctx));
   app.use('/api/sim/runs', createWsInjectRouter(ctx));
+  // M4 run-scoped routers (docs/m4-contracts.md §W).
+  app.use('/api/sim/runs', createReplayRouter(ctx));
   app.use('/api/sim/runs', createRunsRouter(ctx));
+  // M4 MCP endpoint (Streamable HTTP), behind the auth middleware above.
+  app.use('/api/sim/mcp', createMcpRouter(ctx));
   app.use('/api/sim', createAdminRouter(ctx));
 
   app.use('/api', (req, res, next) => {
@@ -122,6 +132,8 @@ export function createIngestApp(ctx = {}) {
   app.use('/ingest/v1', createIngestRouter(ctx));
   // After the ingest router: its proxy-token middleware has set req.proxy; the body stream is untouched.
   app.use('/ingest/v1', createIngestBodiesRouter(ctx));
+  // M4 load progress from the driver proxy (docs/m4-contracts.md §S2), also behind the proxy-token middleware.
+  app.use('/ingest/v1', createIngestLoadRouter(ctx));
   app.use(errorMiddleware);
   return app;
 }

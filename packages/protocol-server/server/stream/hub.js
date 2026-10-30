@@ -20,7 +20,8 @@ const REPLAY_MS = 60000;
  * @returns {{ publish: (runId: string, type: string, data?: any) => void,
  *   publishGlobal: (type: string, data?: any) => void,
  *   subscribe: (runId: string, res: object, opts?: { lastEventId?: string }) => () => void,
- *   close: () => void, subscriberCount: (runId?: string) => number }}
+ *   close: () => void, subscriberCount: (runId?: string) => number,
+ *   on: (fn: (runId: string, type: string, data: any) => void) => () => void }}
  */
 export function createHub(opts = {}) {
   const keepAliveMs = opts.keepAliveMs ?? KEEPALIVE_MS;
@@ -30,6 +31,9 @@ export function createHub(opts = {}) {
   const subs = new Map();
   /** @type {Map<object, { timer: any, runId: string }>} */
   const meta = new Map();
+  /** In-process listeners (M4 §S4): called once per publish/publishGlobal after SSE delivery. */
+  /** @type {Set<(runId: string, type: string, data: any) => void>} */
+  const listeners = new Set();
 
   function frame(type, data) {
     return `event: ${type}\ndata: ${JSON.stringify(data ?? null)}\n\n`;
@@ -105,13 +109,42 @@ export function createHub(opts = {}) {
     }
   }
 
+  // Listener errors (sync throws and rejected promises) never break delivery or other listeners.
+  function notifyListeners(runId, type, data) {
+    if (listeners.size === 0) return;
+    for (const fn of [...listeners]) {
+      try {
+        const out = fn(runId, type, data);
+        if (out && typeof out.then === 'function') out.then(undefined, () => {});
+      } catch {
+        // ignore: a failing listener must not affect the publisher
+      }
+    }
+  }
+
   function publish(runId, type, data) {
     deliver(runId, type, data);
     if (runId !== '*') deliver('*', type, data);
+    notifyListeners(runId, type, data);
   }
 
   function publishGlobal(type, data) {
     deliver('*', type, data);
+    notifyListeners('*', type, data);
+  }
+
+  /**
+   * Registers an in-process listener called as fn(runId, type, data) after every publish (runId of the run) and
+   * publishGlobal (runId '*'). Errors thrown by the listener are caught.
+   * @param {(runId: string, type: string, data: any) => void} fn
+   * @returns {() => void} unsubscribe
+   */
+  function on(fn) {
+    if (typeof fn !== 'function') throw new TypeError('hub.on expects a function');
+    listeners.add(fn);
+    return () => {
+      listeners.delete(fn);
+    };
   }
 
   function replay(runId, res, lastEventId) {
@@ -165,7 +198,7 @@ export function createHub(opts = {}) {
     return subs.get(runId)?.size ?? 0;
   }
 
-  return { publish, publishGlobal, subscribe, close, subscriberCount };
+  return { publish, publishGlobal, subscribe, close, subscriberCount, on };
 }
 
 export { KEEPALIVE_MS, REPLAY_MS };
