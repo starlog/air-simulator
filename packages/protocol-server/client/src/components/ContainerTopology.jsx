@@ -407,6 +407,8 @@ const RUN_HALF = 30;
 const ANCHOR_GAP = 13;
 const ANCHOR_INSET = 7;
 const ARROW = 10;
+// Straight run of a line outside the box of its callee, so that it arrives level and shows before the arrowhead.
+const ARROW_RUN = 16;
 const CORNER = 8;
 // Pills: candidates along the line, and a cost per kind of conflict. A pill on a pill or a card only as a last resort.
 const PILL_GAP = 2;
@@ -1129,6 +1131,7 @@ function computeRoutes(model, lay, chains) {
       }
       pts.push({ x: stubB, y: r.yb });
     }
+    if (dir !== 0) pts.splice(-1, 0, { x: stubB + (inn === 'right' ? ARROW_RUN : -ARROW_RUN), y: r.yb });
     pts.push({ x: xb + (inn === 'right' ? 1 : -1), y: r.yb });
     r.points = cleanLine(pts);
     lines.push({ key: r.edge.key, points: r.points });
@@ -1234,7 +1237,7 @@ function chainOf(model, s, capacity) {
   if (seg?.count > 0) {
     const kind = model.kindOf(s.id);
     const w = pillWidth(kind, seg.count, rateOf(seg));
-    const gx = CARD_W - 11;
+    const gx = CARD_W - 5;
     const px = Math.min(gx, CARD_W - w / 2 - 1);
     ingress = { kind, agg: seg, gx, px, row: fit(px - w / 2, px + w / 2) };
   }

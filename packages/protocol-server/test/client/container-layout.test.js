@@ -961,3 +961,35 @@ test('protocol names: 12 services -> labels stay clear of each other, of the car
     await r.unmount();
   }
 });
+
+/** The end of a line: its last piece is level, and longer than the arrowhead, so some of the line shows before it. */
+function assertLevelArrival(r, what) {
+  const lines = r.queryAll('.ctopo-edge').filter((e) => ['sim', 'driver', 'host', 'ingress'].includes(e.getAttribute('data-kind')));
+  assert.ok(lines.length > 0);
+  for (const e of lines) {
+    const name = `${what}: ${e.getAttribute('data-kind')} ${e.getAttribute('data-from')}>${e.getAttribute('data-to')}`;
+    const m = /([-\d.]+),([-\d.]+) L([-\d.]+),([-\d.]+)$/.exec(e.querySelector('path').getAttribute('d'));
+    assert.ok(m, `${name}: ends with a straight piece`);
+    const [x1, y1, x2, y2] = m.slice(1).map(Number);
+    assert.equal(y1, y2, `${name}: level`);
+    assert.ok(Math.abs(x2 - x1) >= 10 + 4, `${name}: ${Math.abs(x2 - x1)}px, arrowhead 10px`);
+  }
+}
+
+test('arrows: every line arrives level with some of it showing before the arrowhead (recorded, 12 services, replicas, cycle)', async () => {
+  const cases = [
+    ['recorded', recorded()],
+    ['12 services', derived(12, TWELVE)],
+    ['replicas', m4()],
+    ['undeclared back link', derived(4, [[0, 1], [1, 2], [2, 3]], { observed: [[0, 1, 5], [1, 2, 5], [2, 3, 5], [3, 0, 2], [0, 3, 2]] })],
+  ];
+  for (const [what, s] of cases) {
+    const r = await render(s);
+    try {
+      assertLevelArrival(r, what);
+      assertNoErrors(r);
+    } finally {
+      await r.unmount();
+    }
+  }
+});
