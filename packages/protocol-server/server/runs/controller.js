@@ -17,8 +17,9 @@ import { compilePlan } from '../compiler/index.js';
 import { imagePlatform } from '../images/index.js';
 import { runSwap } from './swap.js';
 import { auditTarget, startAuditLoop, AUDIT_INTERVAL_MS } from './audit.js';
-import { interfacesEnv, applyReplicas, replicaTargets, replicaCountOf, withReplicas } from './topology.js';
+import { interfacesEnv, applyReplicas, replicaTargets, replicaCountOf, withReplicas, tlsTerminateServiceIds } from './topology.js';
 import { ENC_PREFIX } from '../secrets/index.js';
+import { createRunTls } from '../tls/index.js';
 
 export const RUN_LABEL = 'io.aircode.sim.run';
 export const SERVICE_LABEL = 'io.aircode.sim.service';
@@ -62,6 +63,62 @@ export function spoolVolumeName(runId, serviceId) {
 /** Spool volume names of every proxy a run config can create (services + driver). */
 export function spoolVolumesOf(runId, config) {
   return [...(config?.services || []).map((s) => spoolVolumeName(runId, s.id)), spoolVolumeName(runId, 'driver')];
+}
+
+/** Mount point of the TLS files (Run CA + terminate leaf certificates) in a proxy (M4 §S6/§X7, §K2). */
+export const TLS_DIR = '/run/airsim/tls';
+/** Run CA certificate path inside every Target of a TLS run (M4 §S6). */
+export const TARGET_CA_FILE = '/etc/airsim/ca.pem';
+/** uid/gid of the air-proxy process (key files must be readable by it, §K2). */
+const PROXY_UID = 10001;
+
+/** True when the run config issues a Run CA (`run.tls.enabled: true`, M4 §C). */
+export function tlsEnabled(config) {
+  return config?.run?.tls?.enabled === true;
+}
+
+/** Name of the named docker volume holding the TLS files of one proxy (M4 §K2). */
+export function tlsVolumeName(runId, serviceId) {
+  return `airsim_${runId}_${serviceId}_tls`;
+}
+
+/**
+ * TLS volume names of the proxies of a run (M4 §K2): none unless `run.tls.enabled`; with a topology only the
+ * proxies that front a terminate service, otherwise every service proxy.
+ * @param {string} runId
+ * @param {object} config run config.
+ * @param {object} [topology] planned topology of the run.
+ * @returns {string[]}
+ */
+export function tlsVolumesOf(runId, config, topology) {
+  if (!tlsEnabled(config)) return [];
+  const out = [];
+  for (const svc of config?.services || []) {
+    const topo = topology?.services?.find((t) => t.serviceId === svc.id);
+    if (topology?.services && !tlsTerminateServiceIds(topo, svc).length) continue;
+    out.push(tlsVolumeName(runId, svc.id));
+  }
+  return out;
+}
+
+/**
+ * Target env of a TLS run (M4 §S6): the CA file for Node (`NODE_EXTRA_CA_CERTS`) and others (`AIRSIM_CA_FILE`);
+ * `SSL_CERT_FILE` only for services without `egress.allow` (it replaces the public trust store of OpenSSL clients).
+ * @param {object} svcCfg service config.
+ * @returns {Record<string, string>}
+ */
+export function tlsTargetEnv(svcCfg) {
+  const external = Array.isArray(svcCfg?.egress?.allow) && svcCfg.egress.allow.length > 0;
+  return {
+    NODE_EXTRA_CA_CERTS: TARGET_CA_FILE,
+    AIRSIM_CA_FILE: TARGET_CA_FILE,
+    ...(external ? {} : { SSL_CERT_FILE: TARGET_CA_FILE }),
+  };
+}
+
+function tlsCaUnavailable(runId, serviceId) {
+  return new HttpError(409, 'tls-ca-unavailable', `the Run CA of ${runId} is not available (the server restarted after the run started); `
+    + 'new Targets of this TLS run cannot get the CA certificate', { runId, ...(serviceId ? { serviceId } : {}) });
 }
 
 /**
@@ -174,7 +231,7 @@ export function willRestart(policy, exitCode, restartCount = 0) {
  * Creates the run controller.
  * @param {object} ctx { config, store, docker, catalog, ingest, hub, log, controllerOptions? }.
  *   controllerOptions: { healthPollMs, auditIntervalMs, proxyReadyTimeoutMs, flushTimeoutMs,
- *   eventsRetryMs, eventsRetryMaxMs, dieVerifyMs }.
+ *   eventsRetryMs, eventsRetryMaxMs, dieVerifyMs, createRunTls? (Run CA factory, default tls/index.js) }.
  * @returns {object} Controller API (prepare, createRun, getRun, listRuns, stopRun, restartService, swapService,
  *   deleteRun, reconcile, orphans, listOrphans, prune, audit, settled, close).
  */
@@ -261,6 +318,8 @@ export function createRunController(ctx) {
       audit: null,
       events: null, // Docker event subscription while running/degraded
       eventChain: Promise.resolve(),
+      tls: null, // Run CA (createRunTls) of a run.tls.enabled run; in memory only, lost on server restart (M4 §S6)
+      tlsLeaves: null, // serviceId -> { certPem, keyPem } terminate leaves issued by the Run CA
     };
     rt.abort = new Promise((resolve) => {
       rt.onAbort = resolve;
@@ -515,7 +574,7 @@ export function createRunController(ctx) {
     return ctx.config?.dnsStub === true;
   }
 
-  function proxyBaseSpec(rt, { name, serviceId, role, token, mode, subnetsEnv, ctl, publish: pub }) {
+  function proxyBaseSpec(rt, { name, serviceId, role, token, mode, subnetsEnv, ctl, publish: pub, tls = false }) {
     return {
       name,
       image: rt.proxyImageId || ctx.config?.proxyImage,
@@ -530,16 +589,26 @@ export function createRunController(ctx) {
         ...(spoolEnabled() ? { AIRSIM_SPOOL_DIR: SPOOL_DIR } : {}),
         ...(spoolEnabled() && ctx.config?.proxySpoolMaxBytes ? { AIRSIM_SPOOL_MAX_BYTES: String(ctx.config.proxySpoolMaxBytes) } : {}),
         ...(role === 'proxy' && dnsStubEnabled() ? { AIRSIM_DNS_STUB: '1' } : {}),
+        ...(tls ? { AIRSIM_TLS_DIR: TLS_DIR } : {}),
         ...subnetsEnv,
       },
       labels: labels(rt.runId, serviceId, role),
       // Disk spool of the ingest client (§S5): one named volume per proxy, removed with the run.
-      mounts: spoolEnabled() ? [{
-        type: 'volume',
-        source: spoolVolumeName(rt.runId, serviceId),
-        target: SPOOL_DIR,
-        labels: { [RUN_LABEL]: rt.runId, [SERVICE_LABEL]: serviceId },
-      }] : [],
+      mounts: [
+        ...(spoolEnabled() ? [{
+          type: 'volume',
+          source: spoolVolumeName(rt.runId, serviceId),
+          target: SPOOL_DIR,
+          labels: { [RUN_LABEL]: rt.runId, [SERVICE_LABEL]: serviceId },
+        }] : []),
+        // TLS files (M4 §K2): the rootfs is read-only, so certificates go into a named volume (removed with the run).
+        ...(tls ? [{
+          type: 'volume',
+          source: tlsVolumeName(rt.runId, serviceId),
+          target: TLS_DIR,
+          labels: { [RUN_LABEL]: rt.runId, [SERVICE_LABEL]: serviceId },
+        }] : []),
+      ],
       network: { name: ctl.name, ip: ctl.ip },
       publish: pub || [],
       restart: { name: 'on-failure', maximumRetryCount: 5 },
@@ -561,7 +630,8 @@ export function createRunController(ctx) {
     return {
       name: rep?.name ?? s.topo.containers.target,
       image: s.imageId || s.imageRef,
-      env: targetEnv(c, ctx.secrets),
+      // Run CA (M4 §S6): the controller values win over config env.
+      env: { ...targetEnv(c, ctx.secrets), ...(tlsEnabled(rt.config) ? tlsTargetEnv(c) : {}) },
       ...(c.command?.length ? { cmd: c.command } : {}),
       ...(c.entrypoint?.length ? { entrypoint: c.entrypoint } : {}),
       ...(c.workingDir ? { workingDir: c.workingDir } : {}),
@@ -590,10 +660,12 @@ export function createRunController(ctx) {
    */
   async function createTarget(rt, s, { status = 'starting' } = {}) {
     if (s.replicaCount > 1) return createReplicas(rt, s, { status });
+    const caPem = runCaPem(rt, s.serviceId); // before anything is created (409 tls-ca-unavailable)
     const id = await docker().createContainer(targetSpec(rt, s));
     track(rt, id, s.topo.containers.target, 'target', s.serviceId);
     s.targetId = id;
     if (s.cfg.files?.length) await docker().putFiles(id, toTarFiles(s.cfg.files));
+    if (caPem) await putTargetCa(id, caPem);
     await docker().start(id);
     markImageUsed(s.imageId);
     if (status) await setServiceStatus(rt, s.serviceId, status, null, { 'docker.targetId': id });
@@ -626,6 +698,7 @@ export function createRunController(ctx) {
 
   /** Creates, fills (files) and starts every Target replica of a service with replicas > 1 (M4 §S5). */
   async function createReplicas(rt, s, { status = 'starting' } = {}) {
+    const caPem = runCaPem(rt, s.serviceId);
     const reps = repsOf(s);
     s.targetIds = [];
     s.replicaStates = [];
@@ -636,6 +709,7 @@ export function createRunController(ctx) {
       s.replicaStates[rep.replica] = { state: 'starting', restarts: 0 };
       if (rep.replica === 0) s.targetId = id;
       if (s.cfg.files?.length) await docker().putFiles(id, toTarFiles(s.cfg.files));
+      if (caPem) await putTargetCa(id, caPem);
       await docker().start(id);
     }
     markImageUsed(s.imageId);
@@ -654,6 +728,80 @@ export function createRunController(ctx) {
     }
     s.targetId = null;
     s.targetIds = [];
+  }
+
+  // ── Run CA (M4 §S6, §K2) ────────────────────────────────────────────────────
+
+  /**
+   * CA certificate PEM a new Target of a TLS run needs (null when the run has no TLS).
+   * @throws {HttpError} 409 tls-ca-unavailable when the CA is gone (server restart).
+   */
+  function runCaPem(rt, serviceId) {
+    if (!tlsEnabled(rt.config)) return null;
+    const pem = rt.tls?.ca?.certPem;
+    if (!pem) throw tlsCaUnavailable(rt.runId, serviceId);
+    return pem;
+  }
+
+  /** Throws 409 tls-ca-unavailable when a TLS run lost its CA (checked before any change). */
+  function requireRunCa(rt, serviceId) {
+    runCaPem(rt, serviceId);
+  }
+
+  /** Puts the Run CA certificate into a created (not yet started) Target: Node reads it only at start (§K2). */
+  async function putTargetCa(id, caPem) {
+    await docker().putFiles(id, [{ path: TARGET_CA_FILE, content: caPem, mode: 0o644 }]);
+  }
+
+  /** SAN names of the terminate leaf of a service: its name (peer alias / SNI) plus the expose host names. */
+  function leafNames(serviceId) {
+    const names = [serviceId, 'localhost', '127.0.0.1'];
+    const host = ctx.config?.exposeHost;
+    if (typeof host === 'string' && host && host !== '0.0.0.0' && host !== '::') names.push(host);
+    return [...new Set(names)];
+  }
+
+  /** Leaf certificate of a terminate service, issued once per run (in memory only). */
+  function leafOf(rt, serviceId) {
+    if (!rt.tlsLeaves) rt.tlsLeaves = new Map();
+    if (!rt.tlsLeaves.has(serviceId)) rt.tlsLeaves.set(serviceId, rt.tls.issue(leafNames(serviceId)));
+    return rt.tlsLeaves.get(serviceId);
+  }
+
+  /**
+   * TLS files of one proxy, relative to TLS_DIR: ca.pem, <svc>.pem, <svc>-key.pem (keys 0600 owned by the proxy
+   * user, certificates 0644; the CA key never leaves the server).
+   * @param {object} rt
+   * @param {string[]} serviceIds terminate services the proxy fronts.
+   */
+  function proxyTlsFiles(rt, serviceIds) {
+    const own = { uid: PROXY_UID, gid: PROXY_UID };
+    const files = [{ path: 'ca.pem', content: rt.tls.ca.certPem, mode: 0o644, ...own }];
+    for (const id of serviceIds) {
+      const leaf = leafOf(rt, id);
+      files.push({ path: `${id}.pem`, content: leaf.certPem, mode: 0o644, ...own });
+      files.push({ path: `${id}-key.pem`, content: leaf.keyPem, mode: 0o600, ...own });
+    }
+    return files;
+  }
+
+  /** Terminate services a service proxy fronts (own ingress + callers' egress); [] without a Run CA. */
+  function proxyTlsServiceIds(rt, s) {
+    if (!rt.tls || !tlsEnabled(rt.config)) return [];
+    return tlsTerminateServiceIds(s.topo, s.cfg);
+  }
+
+  /** Drops the in-memory Run CA and leaf keys of a run (stop, failure, delete). */
+  function disposeTls(rt) {
+    try {
+      rt?.tls?.dispose?.();
+    } catch (err) {
+      log.warn?.({ runId: rt?.runId, err: err?.message }, 'run CA dispose failed');
+    }
+    if (rt) {
+      rt.tls = null;
+      rt.tlsLeaves = null;
+    }
   }
 
   /** Image GC input (§S5, §S10): best effort, never blocks or fails a start. */
@@ -909,6 +1057,9 @@ export function createRunController(ctx) {
     const publishBy = await allocateExpose(rt);
     if (rt.expose.length) await store().runs.update(runId, { expose: rt.expose });
 
+    // Run CA (M4 §S6): one per run, in memory only (never stored in Mongo, logs, exports or archives).
+    if (tlsEnabled(rt.config) && !rt.tls) rt.tls = (opts.createRunTls || createRunTls)({ runId });
+
     // Proxies (one per service, virtual included).
     for (const s of rt.services.values()) {
       checkStop(rt);
@@ -916,6 +1067,7 @@ export function createRunController(ctx) {
       const token = await ctx.ingest.issueToken(runId, s.serviceId);
       // Replicas (M4 §S5, §X5): the proxy balances over every Target IP.
       const targetHosts = s.replicaCount > 1 ? { AIRSIM_TARGET_HOSTS: JSON.stringify(repsOf(s).map((r) => r.ip)) } : {};
+      const tlsIds = proxyTlsServiceIds(rt, s);
       const spec = proxyBaseSpec(rt, {
         name: t.containers.proxy,
         serviceId: s.serviceId,
@@ -925,10 +1077,13 @@ export function createRunController(ctx) {
         subnetsEnv: { ...interfacesEnv(t, topology), ...targetHosts },
         ctl: t.networks.ctl,
         publish: publishBy.get(s.serviceId),
+        tls: tlsIds.length > 0,
       });
       const id = await docker().createContainer(spec);
       track(rt, id, t.containers.proxy, 'proxy', s.serviceId);
       s.proxyId = id;
+      // TLS files go into the mounted volume between create and start; the archive path must be the mount point.
+      if (tlsIds.length) await docker().putFiles(id, proxyTlsFiles(rt, tlsIds), { path: TLS_DIR });
       await docker().connectNetwork(id, t.networks.sim.name, { ip: t.networks.sim.ip });
       if (t.networks.svc) {
         await docker().connectNetwork(id, t.networks.svc.name, { ip: t.networks.svc.proxyIp, aliases: t.proxyAliasesOnSvc || [] });
@@ -1098,6 +1253,7 @@ export function createRunController(ctx) {
     // Spool volumes of the proxies this run created (plus any labelled ones docker reports).
     const volumes = mergeVolumes(
       proxies.filter((p) => p.serviceId).map((p) => spoolVolumeName(runId, p.serviceId)),
+      tlsVolumesOf(runId, config, rt.topology), // TLS file volumes (M4 §K2)
       found.volumes,
     );
     const cfgById = new Map((config.services || []).map((s) => [s.id, s]));
@@ -1188,6 +1344,7 @@ export function createRunController(ctx) {
     }
     await revoke(runId);
     releasePorts(rt);
+    disposeTls(rt);
     active.delete(runId);
   }
 
@@ -1643,6 +1800,8 @@ export function createRunController(ctx) {
     const { rt, s, runId, serviceId } = h;
     const { catalog } = ctx;
     if (to.virtual && s.virtual) throw new HttpError(409, 'service-already-virtual', `Service ${serviceId} is already virtual`);
+    // A new Target of a TLS run needs the in-memory Run CA (lost after a server restart, M4 §S6).
+    if (!to.virtual) requireRunCa(rt, serviceId);
     const record = await store().services.get(runId, serviceId);
     const prevPlan = await store().plans.latest(runId, serviceId);
     if (!prevPlan) throw new HttpError(409, 'plan-not-found', `Service ${serviceId} has no plan yet`);
@@ -2137,6 +2296,7 @@ export function createRunController(ctx) {
         }
         await revoke(runId);
         releasePorts(rt);
+        disposeTls(rt); // the Run CA ends with the run (M4 §S6)
         const cleanup = keep ? 'skipped' : leftovers.length ? 'partial' : 'done';
         await setRunStatus(runId, 'stopped', reason ?? 'stopped', { cleanup, leftovers, stoppedAt: new Date() });
         active.delete(runId);
@@ -2159,6 +2319,7 @@ export function createRunController(ctx) {
     if (s.virtual) throw new HttpError(409, 'service-virtual', `Service ${serviceId} is virtual (no target to restart)`);
     if (s.swapLock) throw new HttpError(409, 'service-busy', `Service ${serviceId} is being swapped`);
     if (s.busy) throw new HttpError(409, 'service-busy', `Service ${serviceId} is already restarting`);
+    requireRunCa(rt, serviceId); // recreated Targets need the Run CA before start (M4 §K2)
     s.busy = true;
     try {
       // Every replica is removed and recreated (M4 §S5); replicas 1 = the single Target.
@@ -2187,11 +2348,14 @@ export function createRunController(ctx) {
     const run = await getRunDoc(runId);
     if (!TERMINAL.has(run.status)) throw new HttpError(409, 'run-active', `Run ${runId} is ${run.status}; stop it first`);
     const res = await listResources(`${RUN_LABEL}=${runId}`);
-    res.volumes = mergeVolumes(res.volumes, spoolVolumesOf(runId, run.config));
+    res.volumes = mergeVolumes(res.volumes, spoolVolumesOf(runId, run.config), tlsVolumesOf(runId, run.config, run.topology));
     await removeResources(res);
     await store().runs.delete(runId);
     const rt = active.get(runId);
-    if (rt) stopAudit(rt);
+    if (rt) {
+      stopAudit(rt);
+      disposeTls(rt);
+    }
     active.delete(runId);
     publish(runId, 'run.status', { runId, status: 'deleted' });
     return { runId, deleted: true };
@@ -2283,7 +2447,7 @@ export function createRunController(ctx) {
       const run = await store().runs.get(runId);
       if (run && !TERMINAL.has(run.status)) throw new HttpError(409, 'run-active', `Run ${runId} is ${run.status}; stop it first`);
       const res = await listResources(`${RUN_LABEL}=${runId}`);
-      res.volumes = mergeVolumes(res.volumes, run ? spoolVolumesOf(runId, run.config) : []);
+      res.volumes = mergeVolumes(res.volumes, run ? spoolVolumesOf(runId, run.config) : [], run ? tlsVolumesOf(runId, run.config, run.topology) : []);
       const r = await removeResources(res);
       if (run) {
         await updateRun(runId, {

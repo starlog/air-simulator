@@ -125,6 +125,32 @@ export function replicaTargets(serviceTopo) {
   }));
 }
 
+/** serves[].tls of a serve entry ('terminate' | 'passthrough'), null otherwise (M4 §C). */
+function serveTls(serve) {
+  return serve?.tls === 'terminate' || serve?.tls === 'passthrough' ? serve.tls : null;
+}
+
+/**
+ * TLS-terminate leaf certificates one proxy needs (M4 §S6/§X7): its own service when one of its serves is
+ * `tls: terminate` (ingress/expose listener), plus every destination service the proxy's egress terminates for
+ * (egress entries with `tls` whose destination `tls` is 'terminate').
+ * @param {object} serviceTopo one entry of planTopology().services.
+ * @param {object} [svc] service config ({ id, serves }).
+ * @returns {string[]} serviceIds (own first, then egress destinations in port order), without duplicates.
+ */
+export function tlsTerminateServiceIds(serviceTopo, svc) {
+  const out = [];
+  const add = (id) => {
+    if (id && !out.includes(id)) out.push(id);
+  };
+  if ((svc?.serves || []).some((s) => serveTls(s) === 'terminate')) add(svc.id ?? serviceTopo?.serviceId);
+  for (const e of serviceTopo?.egress || []) {
+    if (!e?.tls) continue;
+    for (const d of e.destinations || []) if (d?.tls === 'terminate') add(d.serviceId);
+  }
+  return out;
+}
+
 function listenerMode(serve) {
   if (serve.protocol === 'tcp') return 'tcp';
   if (serve.protocol === 'http') return 'http';
@@ -135,6 +161,8 @@ function listenerMode(serve) {
  * Plans the topology of a Run.
  * @param {object} input { runId, services, pool, usedSubnets, withDriver }; a service with `replicas` > 1 gets
  *   `replicas`, `containers.targets` and `networks.svc.targetIps` (§S5).
+ *   An egress entry gains `tls: 'terminate'|'passthrough'` (and every destination its own `tls`, null for plain
+ *   destinations) only when a destination serve on that port sets `serves[].tls` (M4 §P); otherwise M3-shaped.
  * @returns {object} { runId, subnet, ctlGateway, simGateway, networks, driver, services }.
  */
 export function planTopology({ runId, services = [], pool = '10.231.0.0/16', usedSubnets = [], withDriver = true } = {}) {
@@ -220,15 +248,23 @@ export function planTopology({ runId, services = [], pool = '10.231.0.0/16', use
       if (tcp.length > 1) {
         throw new HttpError(422, 'topology-invalid', `egress port ${port} of service ${svc.id} has more than one tcp destination`, { port, serviceId: svc.id });
       }
+      // TLS (M4 §P): only when some destination serve on this port sets `tls` (M3 entries keep their shape).
+      const destTls = new Map(); // serviceId -> 'terminate'|'passthrough'|null (first serve of that service)
+      for (const { o, s } of list) {
+        const t = serveTls(s);
+        if (!destTls.has(o.svc.id) || (destTls.get(o.svc.id) === null && t !== null)) destTls.set(o.svc.id, t);
+      }
+      const modes = [...destTls.values()].filter(Boolean);
+      const tls = modes.includes('terminate') ? 'terminate' : modes.includes('passthrough') ? 'passthrough' : null;
       const destinations = [];
       const seen = new Set();
       for (const { o } of list) {
         if (seen.has(o.svc.id)) continue;
         seen.add(o.svc.id);
-        destinations.push({ serviceId: o.svc.id, simIp: o.simIp, port });
+        destinations.push({ serviceId: o.svc.id, simIp: o.simIp, port, ...(tls ? { tls: destTls.get(o.svc.id) ?? null } : {}) });
       }
       const mode = tcp.length ? 'tcp' : list.some((x) => x.s.protocol === 'http') ? 'http' : 'protocol';
-      egress.push({ port, mode, destinations });
+      egress.push({ port, mode, destinations, ...(tls ? { tls } : {}) });
     }
     const peers = { ...peersAll };
     delete peers[e.simIp];

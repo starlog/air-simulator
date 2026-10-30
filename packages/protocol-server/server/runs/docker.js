@@ -434,8 +434,16 @@ export function createDocker(options = {}) {
       });
     }),
 
-    putFiles: (containerId, files) => call(async () => {
-      await docker.getContainer(containerId).putArchive(buildTar(files), { path: '/' });
+    /**
+     * Extracts regular files into a container (usually created, not started yet).
+     * @param {string} containerId
+     * @param {Array<{ path: string, content: string|Buffer, mode?: number, uid?: number, gid?: number }>} files
+     *   `path` is relative to `options.path` (a leading '/' is ignored).
+     * @param {{ path?: string }} [options] archive extraction directory (default '/'). Use the mount point itself
+     *   for named volumes in read-only-rootfs containers (docs/m4-contracts.md §K2).
+     */
+    putFiles: (containerId, files, { path = '/' } = {}) => call(async () => {
+      await docker.getContainer(containerId).putArchive(buildTar(files), { path: path || '/' });
     }),
 
     start: (id) => call(async () => { await docker.getContainer(id).start(); }),
