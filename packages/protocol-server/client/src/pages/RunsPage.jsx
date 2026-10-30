@@ -10,7 +10,7 @@ export const messages = {
     'runs.col.name': '이름', 'runs.col.status': '상태', 'runs.col.started': '시작', 'runs.col.stopped': '종료',
     'runs.col.services': '서비스', 'runs.col.targets': '대상 프로토콜 버전', 'runs.col.events': '이벤트',
     'runs.col.errorRate': '오류율', 'runs.col.cleanup': '정리 결과', 'runs.col.actions': '작업',
-    'runs.open': '열기', 'runs.stop': '중지', 'runs.delete': '삭제', 'runs.confirmDelete': '삭제할까요?',
+    'runs.open': '열기', 'runs.stop': '중지', 'runs.delete': '삭제', 'runs.rerun': '다시 실행', 'runs.confirmDelete': '삭제할까요?',
     'runs.yes': '예', 'runs.no': '아니오', 'runs.refresh': '새로고침',
     'runs.new': '새 실행', 'runs.validate': '검증', 'runs.preview': '계획 미리보기', 'runs.start': '시작', 'runs.clear': '지우기',
     'runs.valid': '구성이 유효합니다.', 'runs.invalid': '구성에 오류가 있습니다.',
@@ -25,7 +25,7 @@ export const messages = {
     'runs.col.name': 'Name', 'runs.col.status': 'Status', 'runs.col.started': 'Started', 'runs.col.stopped': 'Stopped',
     'runs.col.services': 'Services', 'runs.col.targets': 'Target protocol versions', 'runs.col.events': 'Events',
     'runs.col.errorRate': 'Error rate', 'runs.col.cleanup': 'Cleanup', 'runs.col.actions': 'Actions',
-    'runs.open': 'Open', 'runs.stop': 'Stop', 'runs.delete': 'Delete', 'runs.confirmDelete': 'Delete?',
+    'runs.open': 'Open', 'runs.stop': 'Stop', 'runs.delete': 'Delete', 'runs.rerun': 'Run again', 'runs.confirmDelete': 'Delete?',
     'runs.yes': 'Yes', 'runs.no': 'No', 'runs.refresh': 'Refresh',
     'runs.new': 'New Run', 'runs.validate': 'Validate', 'runs.preview': 'Preview plan', 'runs.start': 'Start', 'runs.clear': 'Clear',
     'runs.valid': 'The configuration is valid.', 'runs.invalid': 'The configuration has errors.',
@@ -180,12 +180,13 @@ function cleanupOf(r) {
   return c.status ?? c.result ?? (c.ok === false ? 'failed' : c.ok ? 'ok' : JSON.stringify(c));
 }
 
-function RunRow({ run, style, onStop, onDelete, busy, canControl }) {
+function RunRow({ run, style, onStop, onDelete, onRerun, busy, canControl }) {
   const [confirm, setConfirm] = useState(false);
   const id = runId(run);
   const status = String(run.status ?? 'unknown');
   const canStop = canControl && ['running', 'starting', 'degraded', 'pending'].includes(status);
   const canDelete = canControl && (status === 'stopped' || status === 'failed');
+  const canRerun = canDelete && !run.archived;
   return (
     <div className="runs-row" style={{ ...GRID_STYLE, ...style }}>
       <div className="mono" title={id}>{run.name ?? id}</div>
@@ -205,6 +206,9 @@ function RunRow({ run, style, onStop, onDelete, busy, canControl }) {
         <a className="btn btn-sm" href={`#/runs/${encodeURIComponent(id)}`}>{t('runs.open')}</a>
         {canStop && (
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onStop(id)}>{t('runs.stop')}</button>
+        )}
+        {canRerun && !confirm && (
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onRerun(id)}>{t('runs.rerun')}</button>
         )}
         {canDelete && !confirm && (
           <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setConfirm(true)}>{t('runs.delete')}</button>
@@ -281,6 +285,10 @@ function RunList() {
   };
   const onStop = (id) => act(() => postJSON(`/runs/${encodeURIComponent(id)}/stop`, {}));
   const onDelete = (id) => act(() => del(`/runs/${encodeURIComponent(id)}`));
+  const onRerun = (id) => act(async () => {
+    const res = await postJSON(`/runs/${encodeURIComponent(id)}/rerun`, {});
+    if (res?.runId) window.location.hash = `#/runs/${encodeURIComponent(res.runId)}`;
+  });
 
   const rows = runs ?? [];
   const virt = useVirtualizer({
@@ -324,6 +332,7 @@ function RunList() {
                 canControl={canControl(rows[v.index])}
                 onStop={onStop}
                 onDelete={onDelete}
+                onRerun={onRerun}
                 style={{ height: v.size, transform: `translateY(${v.start}px)` }}
               />
             ))}

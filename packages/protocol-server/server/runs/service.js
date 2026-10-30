@@ -164,7 +164,7 @@ export function createRunService(ctx) {
         ctx.log?.warn?.({ err: err?.message, runId }, 'capacity reservation could not be stored');
       }
     }
-    await audit(opts, 'run.create', { kind: 'run', id: runId }, { name: name ?? config?.name ?? null, ...(baseline ? { baseline } : {}) });
+    await audit(opts, 'run.create', { kind: 'run', id: runId }, { name: name ?? config?.name ?? null, ...(baseline ? { baseline } : {}), ...(opts.rerunOf ? { rerunOf: opts.rerunOf } : {}) });
     return { runId, warnings };
   }
 
@@ -183,5 +183,27 @@ export function createRunService(ctx) {
     return out;
   }
 
-  return { createRun, stopRun, canControl, controlledRun, requireNotArchived, touch, audit };
+  /**
+   * POST /api/sim/runs/:runId/rerun: a new run from the stored config of a finished run. Containers of a stopped run are
+   * gone, so this is a new run with its own id and events. Secrets stay encrypted (encrypt passes them through); the
+   * config goes through the same validation, quota and capacity checks as any new run.
+   * 404 run-not-found, 403 forbidden, 409 run-archived, 409 run-active.
+   * @param {string} runId
+   * @param {RunCallOptions} [opts]
+   * @returns {Promise<{ runId: string, warnings: object[] }>} The 202 answer.
+   */
+  async function rerunRun(runId, opts = {}) {
+    const run = await controlledRun(runId, opts.user);
+    requireNotArchived(run);
+    if (!['stopped', 'failed'].includes(run.status)) {
+      throw new HttpError(409, 'run-active', `Run ${run._id} is ${run.status}; only a finished run can run again`);
+    }
+    // The record of the CLI overlays is not part of the config schema: it goes back in as the overlay.
+    const { overlay, ...config } = structuredClone(run.config);
+    const out = await createRun({ config, overlay, name: run.name }, { ...opts, rerunOf: run._id });
+    if (run.baseline && typeof ctx.store?.runs?.update === 'function') await ctx.store.runs.update(out.runId, { baseline: run.baseline });
+    return out;
+  }
+
+  return { createRun, stopRun, rerunRun, canControl, controlledRun, requireNotArchived, touch, audit };
 }

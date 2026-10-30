@@ -34,6 +34,7 @@ export const messages = {
     'dash.detail': '상세',
     'dash.restart': '재시작',
     'dash.stop': 'Run 중지',
+    'dash.rerun': '다시 실행',
     'dash.stopConfirm': '이 Run을 중지할까요?',
     'dash.gap': '시뮬레이션 {simulate} / 거부 {reject} (전체 {total})',
     'dash.gapShort': '{simulate}/{reject}/{total}',
@@ -127,6 +128,7 @@ export const messages = {
     'dash.detail': 'Detail',
     'dash.restart': 'Restart',
     'dash.stop': 'Stop run',
+    'dash.rerun': 'Run again',
     'dash.stopConfirm': 'Stop this run?',
     'dash.gap': 'simulate {simulate} / reject {reject} of {total}',
     'dash.gapShort': '{simulate}/{reject}/{total}',
@@ -966,6 +968,7 @@ export default function RunDashboardPage({ runId, me }) {
   const [layout, setLayout] = useState(null);
   const [rows, setRows] = useState([]);
   const [peers, setPeers] = useState([]);
+  const [rerunning, setRerunning] = useState(false);
   const [step, setStep] = useState('5s');
   const [ticks, setTicks] = useState({});
   const [overrides, setOverrides] = useState({});
@@ -1294,6 +1297,17 @@ export default function RunDashboardPage({ runId, me }) {
     }
   };
 
+  const rerun = async () => {
+    setRerunning(true);
+    try {
+      const res = await postJSON(`/runs/${enc(runId)}/rerun`, {});
+      if (res?.runId) window.location.hash = `#/runs/${enc(res.runId)}`;
+    } catch (e) {
+      setError(e);
+    }
+    setRerunning(false);
+  };
+
   const expiresMs = run?.expiresAt ? new Date(run.expiresAt).getTime() : null;
   const active = !!run && !finished;
   const nearExpiry = active && expiresMs !== null && expiresMs - now <= WARN_MS;
@@ -1370,6 +1384,9 @@ export default function RunDashboardPage({ runId, me }) {
         )}
         {run && canControl && ['running', 'starting', 'degraded'].includes(run.status) && (
           <button type="button" className="btn btn-sm btn-danger" onClick={stop}>{t('dash.stop')}</button>
+        )}
+        {run && canControl && finished && !run.archived && (
+          <button type="button" className="btn btn-sm btn-primary" disabled={rerunning} onClick={rerun}>{t('dash.rerun')}</button>
         )}
       </div>
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadLayout(); loadMetrics(); }} />

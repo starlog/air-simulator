@@ -109,6 +109,10 @@ export function createRunsRouter(ctx) {
     res.json(await runs.stopRun(req.params.runId, { user: req.user, req }));
   }));
 
+  router.post('/:runId/rerun', wrap(async (req, res) => {
+    res.status(202).json(await runs.rerunRun(req.params.runId, { user: req.user, req }));
+  }));
+
   router.delete('/:runId', wrap(async (req, res) => {
     const run = await controlledRun(req);
     if (!['stopped', 'failed'].includes(run.status)) {

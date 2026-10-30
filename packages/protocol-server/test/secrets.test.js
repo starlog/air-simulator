@@ -165,3 +165,11 @@ test('baselines GET masks secret env for non-maintainers only', async () => {
     server.close();
   }
 });
+
+test('encryptConfig: a config stored encrypted keeps its values when it goes through again (run again)', () => {
+  const { secrets } = mk();
+  const once = secrets.encryptConfig({ services: [{ id: 'api', env: { REGION: 'kr' }, secretEnv: { DB: 'pw1' } }] });
+  const twice = secrets.encryptConfig(structuredClone(once));
+  assert.deepEqual(twice, once);
+  assert.equal(secrets.decrypt(twice.services[0].secretEnv.DB), 'pw1');
+});

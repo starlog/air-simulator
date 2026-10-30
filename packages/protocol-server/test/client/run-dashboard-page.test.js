@@ -133,3 +133,51 @@ test('RunDashboardPage: stop/restart hidden for a member viewer (narrow width)',
   }
   assertNoErrors(r);
 });
+
+test('RunDashboardPage: a stopped run has "다시 실행": it posts rerun and opens the new run; a refusal stays on the page', async () => {
+  const stopped = clone(run);
+  stopped.body.status = 'stopped';
+  const posts = [];
+  let answer = { status: 429, body: { error: 'capacity exceeded', code: 'capacity-exceeded' } };
+  const known = fixtures(() => stopped);
+  const fetchImpl = async (url, init) => {
+    if (String(url).endsWith(`/api/sim/runs/${RUN_ID}/rerun`) && init?.method === 'POST') {
+      posts.push(String(url));
+      return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'content-type': 'application/json' } });
+    }
+    return known(url, init);
+  };
+  const r = await renderPage('pages/RunDashboardPage.jsx', { hash: `#/runs/${RUN_ID}`, props: { runId: RUN_ID, me: owner }, fetch: fetchImpl, strict: false });
+  try {
+    const button = await r.waitFor(() => r.queryAll('button').find((b) => b.textContent === '다시 실행') || null);
+    assert.ok(!r.queryAll('button').some((b) => b.textContent === 'Run 중지'));
+    await r.click(button);
+    await r.waitFor(() => (r.text().includes('capacity exceeded') ? true : null));
+    assert.equal(r.window.location.hash, `#/runs/${RUN_ID}`, 'stays on the page');
+    answer = { status: 202, body: { runId: 'r-next', warnings: [] } };
+    await r.click(r.queryAll('button').find((b) => b.textContent === '다시 실행'));
+    await r.waitFor(() => (r.window.location.hash === '#/runs/r-next' ? true : null));
+    assert.equal(posts.length, 2);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('RunDashboardPage: no "다시 실행" while the run is active, or for a viewer who cannot control it', async () => {
+  const active = await renderPage('pages/RunDashboardPage.jsx', { hash: `#/runs/${RUN_ID}`, props: { runId: RUN_ID, me: owner }, fetch: fixtures() });
+  try {
+    await active.waitFor(() => active.queryAll('button').find((b) => b.textContent === 'Run 중지') || null);
+    assert.ok(!active.queryAll('button').some((b) => b.textContent === '다시 실행'));
+  } finally {
+    await active.unmount();
+  }
+  const stopped = clone(run);
+  stopped.body.status = 'stopped';
+  const other = await renderPage('pages/RunDashboardPage.jsx', { hash: `#/runs/${RUN_ID}`, props: { runId: RUN_ID, me: { id: 'u-other', role: 'member' } }, fetch: fixtures(() => stopped) });
+  try {
+    await other.waitFor(() => other.query('.dash-card'));
+    assert.ok(!other.queryAll('button').some((b) => b.textContent === '다시 실행'));
+  } finally {
+    await other.unmount();
+  }
+});

@@ -443,3 +443,53 @@ test('GET /api/sim/auth/verify in local mode answers 204 for the local user', as
     await close(s);
   }
 });
+
+test('POST /runs/:id/rerun: a new run from the stored config of a finished run; only its owner or an admin; not for an active or archived run', async () => {
+  docker.memTotal = 64 * 1024 * MiB;
+  const created = await call(dev, 'POST', '/api/sim/runs', {
+    config: { ...goodConfig, services: [{ ...goodConfig.services[0], secretEnv: { API_TOKEN: 'enc:v1:already-encrypted' } }] },
+    overlay: { images: { api: 'shop-api:2' }, virtual: [], only: null, declare: [] },
+  });
+  assert.equal(created.status, 202, JSON.stringify(created.body));
+  const first = created.body.runId;
+  const stored = await store.runs.get(first);
+  assert.ok(stored.config.overlay, 'the record of the overlay is stored in the config');
+
+  // Active: not yet.
+  let res = await call(dev, 'POST', `/api/sim/runs/${first}/rerun`, {});
+  assert.equal(res.status, 409);
+  assert.equal(res.body.code, 'run-active');
+
+  await store.runs.setStatus(first, 'stopped', 'stopped');
+  res = await call(eve, 'POST', `/api/sim/runs/${first}/rerun`, {});
+  assert.equal(res.status, 403);
+  res = await call(dev, 'POST', '/api/sim/runs/r-none/rerun', {});
+  assert.equal(res.status, 404);
+
+  // The owner: a new run, the same config (the same stored secret, the overlay as its record), the old run untouched.
+  res = await call(dev, 'POST', `/api/sim/runs/${first}/rerun`, {});
+  assert.equal(res.status, 202, JSON.stringify(res.body));
+  const second = res.body.runId;
+  assert.notEqual(second, first);
+  const again = await store.runs.get(second);
+  assert.equal(again.status, 'running');
+  assert.equal(again.owner.id, dev.id);
+  assert.deepEqual(again.config.services, stored.config.services);
+  assert.deepEqual(again.config.overlay.images, { api: 'shop-api:2' });
+  assert.equal(again.reservationBytes, stored.reservationBytes);
+  assert.equal((await store.runs.get(first)).status, 'stopped');
+  const audit = await db.collection('sim_audit').find({ action: 'run.create', 'target.id': second }).toArray();
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0].detail.rerunOf, first);
+
+  // Failed runs too, and an admin may do it for someone else's run.
+  await store.runs.setStatus(second, 'failed', 'failed');
+  res = await call(admin, 'POST', `/api/sim/runs/${second}/rerun`, {});
+  assert.equal(res.status, 202, JSON.stringify(res.body));
+
+  // A read-only archive stays one.
+  await store.runs.create({ _id: 'r-arch', status: 'stopped', archived: true, config: stored.config, owner: stored.owner });
+  res = await call(dev, 'POST', '/api/sim/runs/r-arch/rerun', {});
+  assert.equal(res.status, 409);
+  assert.equal(res.body.code, 'run-archived');
+});

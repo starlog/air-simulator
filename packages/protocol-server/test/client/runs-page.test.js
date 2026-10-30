@@ -92,3 +92,42 @@ test('new run: "지우기" empties the editor, the result of the last check and 
     await r.unmount();
   }
 });
+
+test('run list: a finished run can run again and the new run opens; an active one, an archive and someone else\'s cannot', async () => {
+  const body = listOf([['Order API@1.1.0'], ['Order API@1.1.0'], ['Order API@1.1.0'], ['Order API@1.1.0'], ['Order API@1.1.0']]);
+  const user = me.body.user;
+  assert.equal(user.role, 'member', 'the recorded user is a member');
+  const mine = { id: user.id, email: user.email };
+  const status = ['stopped', 'failed', 'running', 'stopped', 'stopped'];
+  body.items.forEach((run, i) => Object.assign(run, { status: status[i], owner: mine }));
+  body.items[3].archived = true;
+  body.items[4].owner = { id: 'u-other', email: 'other@example.com' };
+  const posts = [];
+  const r = await renderPage('pages/RunsPage.jsx', {
+    hash: '#/runs',
+    fetch: fixtureFetch({
+      'GET /api/sim/me': me,
+      'GET /api/sim/runs?*': body,
+      'GET /api/sim/runs': body,
+      'POST /api/sim/runs/r-0/rerun': (req) => {
+        posts.push(req.url);
+        return { status: 202, body: { runId: 'r-new', warnings: [] } };
+      },
+    }),
+  });
+  try {
+    const rows = await r.waitFor(() => { const x = r.queryAll('.runs-row'); return x.length === 5 ? x : null; });
+    const rerun = (row) => [...row.querySelectorAll('button')].find((b) => b.textContent === '다시 실행') || null;
+    assert.ok(rerun(rows[0]), 'stopped');
+    assert.ok(rerun(rows[1]), 'failed');
+    assert.equal(rerun(rows[2]), null, 'running');
+    assert.equal(rerun(rows[3]), null, 'archive');
+    assert.equal(rerun(rows[4]), null, 'someone else');
+    await r.click(rerun(rows[0]));
+    await r.waitFor(() => (r.window.location.hash === '#/runs/r-new' ? true : null));
+    assert.deepEqual(posts, ['/api/sim/runs/r-0/rerun']);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
