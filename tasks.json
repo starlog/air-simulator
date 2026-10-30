@@ -432,7 +432,9 @@
         "packages/proxy/src/ingress.js",
         "packages/proxy/src/tcp.js",
         "packages/proxy/src/config.js",
-        "packages/proxy/src/capture.js"
+        "packages/proxy/src/capture.js",
+        "packages/proxy/src/jsonrpc.js",
+        "packages/proxy/src/ws.js"
       ],
       "outputFiles": [
         "packages/proxy/src/targets.js",
