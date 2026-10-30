@@ -63,6 +63,8 @@ Target과 프록시는 별도 프로세스로 띄운다. 옵션: `--rate`(1000) 
 - AC-13/AC-23의 시각적 부분은 자동화되지 않았다. 브라우저(1920x1080)에서 (1) compact 대시보드에 가로 스크롤이 없는지,
   (2) restart 중인 Target 카드의 상태 pill이 restarting → healthy로 2초 이내에 바뀌는지 수동으로 확인해야 한다.
   자동 테스트는 happy-dom 기반이라 실제 레이아웃·픽셀을 측정하지 않는다.
+  → 2026-10-30 브라우저(Claude in Chrome, 1920x1080)로 확인: 서비스 17개 compact 대시보드는 가로 스크롤 없음,
+  `__crash` 로 Target 을 죽이면 상태 pill 이 0.17초에 restarting, 0.32초에 healthy 로 바뀜(2초 이내).
 - E2E(AC-1 전체, AC-8, AC-12, AC-13, AC-28)는 Docker, 프록시 이미지(`npm run build:proxy`), 픽스처 이미지가 필요하다.
 - GUI 렌더 테스트는 기록된 픽스처(`packages/protocol-server/test/client/fixtures/*.json`)를 사용한다. API 응답 형태가 바뀌면
   위의 기록 스크립트로 갱신해야 한다.
