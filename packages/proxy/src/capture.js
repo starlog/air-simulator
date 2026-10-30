@@ -56,6 +56,71 @@ function replayOfInfo(info) {
   return s || null;
 }
 
+/** Request header the load driver sets on every load-mode request (§X4): `x-air-load: <reportId>`. */
+export const LOAD_HEADER = 'x-air-load';
+/** Default share of load-mode events kept when the plan has no `capture.loadSampleRate` (§C). */
+export const DEFAULT_LOAD_SAMPLE_RATE = 0.01;
+/**
+ * Non-enumerable property set to true on a finished load-mode event that the load sampling dropped (§X4).
+ * The event is still returned by finish() (metrics count every request); `withLoadSampling` skips it.
+ */
+export const LOAD_DROPPED = Symbol.for('airsim.loadDropped');
+
+/**
+ * Load report id of a request (§X4 header x-air-load), or null.
+ * @param {object} headers Raw request headers (any case).
+ * @returns {string|null}
+ */
+export function loadReportIdOf(headers) {
+  const v = lowerHeaders(headers)[LOAD_HEADER];
+  if (v === undefined || v === null) return null;
+  const s = String(v).split(',')[0].trim();
+  return s || null;
+}
+
+/**
+ * Whether a finished load-mode event must always be kept (§X4): status >= 400, decision reject, validation
+ * violations (entries that are not `skipped`), errors (proxy error or JSON-RPC error).
+ * @param {object} event
+ * @returns {boolean}
+ */
+export function loadEventAlwaysKept(event) {
+  if (!event || typeof event !== 'object') return true;
+  const status = Number(event.response?.status);
+  if (Number.isFinite(status) && status >= 400) return true;
+  if (event.decision === 'reject') return true;
+  if (event.error) return true;
+  if (event.response?.rpcError) return true;
+  if (Array.isArray(event.validation) && event.validation.some((v) => v && typeof v === 'object' && !v.skipped)) return true;
+  return false;
+}
+
+/** Whether the load sampling dropped this event (it must not be enqueued). */
+export function isLoadDropped(event) {
+  return !!(event && typeof event === 'object' && event[LOAD_DROPPED] === true);
+}
+
+/**
+ * Wraps an ingest client so that `enqueue`/`emit` skip events dropped by the load sampling (§X4); every other
+ * member is delegated unchanged. Dropped events resolve to `false` like a refused enqueue.
+ * @param {object} ingest Ingest client (createIngestClient) or a test double with `enqueue`.
+ * @returns {object}
+ */
+export function withLoadSampling(ingest) {
+  if (!ingest || typeof ingest !== 'object') return ingest;
+  const filter = (fn) => (event, ...rest) => {
+    if (isLoadDropped(event)) return false;
+    return fn.call(ingest, event, ...rest);
+  };
+  return new Proxy(ingest, {
+    get(target, prop, receiver) {
+      const v = Reflect.get(target, prop, receiver);
+      if ((prop === 'enqueue' || prop === 'emit') && typeof v === 'function') return filter(v);
+      return v;
+    },
+  });
+}
+
 function parsePath(expr) {
   if (typeof expr !== 'string' || !expr.startsWith('$')) return null;
   const tokens = [];
@@ -364,6 +429,28 @@ export function createCapture(plan, options = {}) {
       : 1;
   const random = typeof options.random === 'function' ? options.random : Math.random;
   const bodyDir = options.bodyDir || DEFAULT_BODY_DIR;
+  // §X4: share of load-mode events kept (absent in hand-built plans: default 0.01).
+  const loadSampleRate =
+    typeof cap.loadSampleRate === 'number' && Number.isFinite(cap.loadSampleRate)
+      ? Math.min(1, Math.max(0, cap.loadSampleRate))
+      : DEFAULT_LOAD_SAMPLE_RATE;
+
+  /**
+   * Load sampling of a finished event (§X4): events without `load` are always kept; load-mode events are kept
+   * when loadEventAlwaysKept() holds, otherwise with probability loadSampleRate. Returns whether it is kept.
+   */
+  function sampleLoad(event) {
+    if (!event.load) return true;
+    if (loadEventAlwaysKept(event)) return true;
+    if (loadSampleRate >= 1) return true;
+    if (loadSampleRate <= 0) return false;
+    return random() < loadSampleRate;
+  }
+
+  /** Marks an event as dropped by the load sampling (non-enumerable, never serialized). */
+  function markLoadDropped(event) {
+    Object.defineProperty(event, LOAD_DROPPED, { value: true, enumerable: false, configurable: true, writable: true });
+  }
 
   /** Decides per event whether bodies are captured (probability bodySampleRate). */
   function sampleBodies() {
@@ -606,6 +693,8 @@ export function createCapture(plan, options = {}) {
     if (parent) event.parentSpanId = parent;
     const replayOf = replayOfInfo(reqInfo);
     if (replayOf) event.replayOf = replayOf;
+    const loadReportId = loadReportIdOf(reqInfo.headers);
+    if (loadReportId) event.load = { reportId: loadReportId };
 
     const sampled = sampleBodies();
     const reqAcc = newAccumulator({ keep: sampled, full: fullBody ? { eventId: event._id, part: 'request' } : null });
@@ -659,6 +748,20 @@ export function createCapture(plan, options = {}) {
         if (validationPromise) validation = await settleValidation(validationPromise);
         if (validation !== undefined && validation !== null) {
           event.validation = Array.isArray(validation) ? validation : [validation];
+        }
+        if (!sampleLoad(event)) {
+          // §X4: dropped load-mode event: no bodies, spill files removed; metrics still see the event.
+          for (const acc of [reqAcc, resAcc]) {
+            if (!acc.spill) continue;
+            spillAbort(acc.spill, 'load-sampled');
+            await spillClose(acc.spill);
+          }
+          omitBodies(event, reqAcc.size, resAcc.size);
+          markLoadDropped(event);
+          const end = Date.now();
+          event.endTs = new Date(end);
+          if (!event.timing.totalMs) event.timing.totalMs = Math.max(0, end - startedAt);
+          return event;
         }
         if (sampled) {
           Object.assign(event.request, bodyOf(reqAcc.chunks, reqAcc.size, reqHeadersRaw));
@@ -922,6 +1025,8 @@ export function createCapture(plan, options = {}) {
     if (parent) event.parentSpanId = parent;
     const replayOf = replayOfInfo(info);
     if (replayOf) event.replayOf = replayOf;
+    const loadReportId = loadReportIdOf(req.headers);
+    if (loadReportId) event.load = { reportId: loadReportId };
     return event;
   }
 
@@ -1011,6 +1116,11 @@ export function createCapture(plan, options = {}) {
       Object.assign(event.request, reqFields);
       Object.assign(event.response, resFields);
       if (!sampled) omitBodies(event, reqFields.bodySize, resFields.bodySize);
+      // §X4: load-mode message events are sampled like HTTP events.
+      if (!sampleLoad(event)) {
+        omitBodies(event, reqFields.bodySize, resFields.bodySize);
+        markLoadDropped(event);
+      }
       const end = Date.now();
       event.endTs = new Date(end);
       if (!event.timing.totalMs) event.timing.totalMs = Math.max(0, end - startedAt);

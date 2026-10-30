@@ -6,14 +6,14 @@ import { createPlanClient } from './plan-client.js';
 import { createIngestClient } from './ingest-client.js';
 import { createMetrics } from './metrics.js';
 import { connectControl } from './control.js';
-import { createCapture } from './capture.js';
+import { createCapture, withLoadSampling } from './capture.js';
 import { createValidator } from './validate.js';
 import { createMatcher } from './matcher.js';
 import { startIngress } from './ingress.js';
 import { startEgress } from './egress.js';
 import { startTcpRelay } from './tcp.js';
 import { createProber } from './probe.js';
-import { runConformance, runScenario } from './driver.js';
+import { runConformance, runScenario, runLoad, stopLoad } from './driver.js';
 import { injectMessage } from './ws.js';
 import { startDnsStub } from './dns.js';
 import { handleReplay } from './replay.js';
@@ -131,7 +131,7 @@ function listenersOf(plan, ips) {
  * @param {object} ctx { cfg, ips, state (live { plan, validator, capture, prober, ingressListeners }), planClient,
  *   ingest, metrics, shutdown(code) }
  * @returns {object} { 'plan.updated', 'swap.begin', 'swap.end', flush, 'probe.meta', 'conform.run', 'scenario.run',
- *   'ws.inject', replay, shutdown }
+ *   'scenario.stop', 'ws.inject', replay, shutdown }
  */
 export function createControlHandlers(ctx) {
   const { cfg, ips, state, planClient, ingest, metrics, shutdown } = ctx;
@@ -166,9 +166,10 @@ export function createControlHandlers(ctx) {
       });
     },
     // §S16: scenario steps run in order; the ack result is { results: [one per step], vars }.
+    // §X4: with job.load the driver runs the load test (runLoad); the ack result is { load, results: [] }.
     'scenario.run': async (cmd) => {
       const job = cmd.job ? { reportId: cmd.reportId, ...cmd.job } : cmd;
-      return runScenario(job, {
+      const deps = {
         cfg,
         ips,
         plan: state.plan,
@@ -176,8 +177,11 @@ export function createControlHandlers(ctx) {
         capture: state.capture,
         ingest,
         metrics,
-      });
+      };
+      return job.load ? runLoad(job, deps) : runScenario(job, deps);
     },
+    // §X4: { type: 'scenario.stop', reportId } ends a running load test; its scenario.run ack carries stopped.
+    'scenario.stop': async (cmd) => stopLoad(cmd.reportId),
     // §X7: while swapping, ingress answers bypass/adapt requests with 503 swapping.
     'swap.begin': async () => {
       state.swapping = true;
@@ -346,7 +350,8 @@ async function start(options) {
     validator: liveRef(() => state.validator),
     capture: liveRef(() => state.capture),
     swapping: liveRef(() => state.swapping === true),
-    ingest,
+    // §X4: load-mode events dropped by the capture's load sampling are never enqueued (metrics still count them).
+    ingest: withLoadSampling(ingest),
     metrics,
     targetHost: cfg.targetHost,
   };

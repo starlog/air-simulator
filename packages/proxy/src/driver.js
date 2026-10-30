@@ -619,8 +619,12 @@ function statusMatches(expected, status) {
   });
 }
 
-/** Runs one REST step; returns { result, captured }. */
-async function runScenarioStep(step, job, vars, validators) {
+/**
+ * Runs one REST step; returns the step result. `extra` (load mode, §X4): `headers` added to the request and
+ * `observe({ requested, latencyMs, decision })` called once the request finished (requested false when the step
+ * failed before any request was sent).
+ */
+async function runScenarioStep(step, job, vars, validators, extra = {}) {
   const traceId = uuidv7();
   const base = {
     step: step.index,
@@ -636,12 +640,18 @@ async function runScenarioStep(step, job, vars, validators) {
     if (err instanceof UnresolvedVariable) return done({ status: 'failed', reason: 'unresolved-variable', violations: [{ where: 'request', path: '', message: err.message }] });
     throw err;
   }
-  if (req.error) return done({ status: 'failed', reason: req.error });
+  const observe = typeof extra.observe === 'function' ? extra.observe : null;
+  if (req.error) {
+    observe?.({ requested: false, latencyMs: 0, decision: null });
+    return done({ status: 'failed', reason: req.error });
+  }
+  if (isObj(extra.headers)) for (const [k, v] of Object.entries(extra.headers)) setHeader(req.headers, k, String(v));
   const dest = step.destination || job.destination || {};
   const host = dest.simIp ?? dest.host;
   const timeoutMs = step.timeoutMs || job.timeoutMs || 10000;
   let res;
   let buf;
+  const sentAt = performance.now();
   try {
     res = await fetch(`http://${host}:${dest.port}${req.path}`, {
       method: String(step.method || 'GET').toUpperCase(),
@@ -652,9 +662,11 @@ async function runScenarioStep(step, job, vars, validators) {
     });
     buf = Buffer.from(await res.arrayBuffer());
   } catch (err) {
+    observe?.({ requested: true, latencyMs: performance.now() - sentAt, decision: res?.headers.get('x-air-decision') ?? null });
     const timedOut = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return done({ status: 'failed', reason: timedOut ? 'timeout' : 'error' });
   }
+  observe?.({ requested: true, latencyMs: performance.now() - sentAt, decision: res.headers.get('x-air-decision') });
   const status = res.status;
   const expect = step.expect || {};
   const responseStatus = { httpStatus: status };
@@ -714,6 +726,11 @@ async function runScenarioStep(step, job, vars, validators) {
   return done({ status: 'passed', ...responseStatus, ...(Object.keys(captured).length && { captured }) });
 }
 
+/** Result of a step whose execution threw unexpectedly. */
+function stepError(step, err) {
+  return { step: step.index, operation: step.call, ...(step.service != null && { service: step.service }), status: 'failed', reason: 'error', violations: [{ where: 'driver', path: '', message: String(err?.message || err) }] };
+}
+
 /**
  * Scenario driver (§S16): executes the steps of a scenario job in order against the services' proxies.
  * Step requests expand `{{var}}` templates from earlier captures (and the optional `job.vars`); a step's
@@ -743,11 +760,220 @@ export async function runScenario(job, deps = {}) {
     try {
       r = await runScenarioStep(step, job, vars, validators);
     } catch (err) {
-      r = { step: step.index, operation: step.call, ...(step.service != null && { service: step.service }), status: 'failed', reason: 'error', violations: [{ where: 'driver', path: '', message: String(err?.message || err) }] };
+      r = stepError(step, err);
     }
     if (r.status === 'passed' && r.captured) Object.assign(vars, r.captured);
     if (r.status !== 'passed') failed = true;
     results.push(r);
   }
   return { results, vars };
+}
+
+// ── Load mode (docs/m4-contracts.md §X4) ─────────────────────────────────────
+
+/** Request header carrying the load report id on every load-mode request (capture.js LOAD_HEADER). */
+export const LOAD_HEADER = 'x-air-load';
+/** Latency samples kept per step for the percentiles; beyond it a uniform reservoir sample is kept. */
+export const LOAD_MAX_SAMPLES = 100000;
+const MAX_LOAD_CONCURRENCY = 1000;
+const DEFAULT_PROGRESS_MS = 1000;
+const FINAL_PROGRESS_WAIT_MS = 2000;
+
+/** Running load tests: reportId -> { stop() }. */
+const activeLoads = new Map();
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/** Nearest-rank percentile of an ascending array; null when empty. */
+function percentile(sorted, p) {
+  if (!sorted.length) return null;
+  const rank = Math.min(sorted.length, Math.max(1, Math.ceil((p / 100) * sorted.length)));
+  return round2(sorted[rank - 1]);
+}
+
+/**
+ * Latency percentiles (nearest rank, ms rounded to 0.01) of a list of samples.
+ * @param {number[]} samples
+ * @returns {{ p50: number|null, p95: number|null, p99: number|null }}
+ */
+export function latencyPercentiles(samples) {
+  const sorted = Float64Array.from(samples || []).sort();
+  return { p50: percentile(sorted, 50), p95: percentile(sorted, 95), p99: percentile(sorted, 99) };
+}
+
+/** Per-step latency collector (exact up to LOAD_MAX_SAMPLES, reservoir sample beyond). */
+function stepStats(step, random) {
+  const samples = [];
+  let seen = 0;
+  return {
+    step: step.index,
+    operation: step.call,
+    count: 0,
+    errors: 0,
+    add(ms) {
+      seen += 1;
+      if (samples.length < LOAD_MAX_SAMPLES) samples.push(ms);
+      else {
+        const j = Math.floor(random() * seen);
+        if (j < LOAD_MAX_SAMPLES) samples[j] = ms;
+      }
+    },
+    summary() {
+      return { step: this.step, operation: this.operation, count: this.count, errors: this.errors, ...latencyPercentiles(samples) };
+    },
+  };
+}
+
+/**
+ * Stops a running load test (control `scenario.stop`, §X4): its workers finish the request in flight and the
+ * scenario.run ack follows with `load.stopped: true`.
+ * @param {string} reportId
+ * @returns {{ ok: true, reportId: string, stopped: boolean }} stopped false when no such load test is running.
+ */
+export function stopLoad(reportId) {
+  const entry = activeLoads.get(reportId);
+  if (entry) entry.stop();
+  return { ok: true, reportId, stopped: !!entry };
+}
+
+/** Report ids of the load tests running in this process. */
+export function runningLoads() {
+  return [...activeLoads.keys()];
+}
+
+/**
+ * Load driver (§X4): `job.load.concurrency` workers repeat the scenario's steps (like runScenario: captures,
+ * expectations, remaining steps skipped after a failure) until `job.load.durationMs` has elapsed or
+ * stopLoad(job.reportId) is called. Every request carries `x-air-load: <reportId>`. Every `progressMs` the driver
+ * POSTs ingest `/load/progress { reportId, elapsedMs, iterations, requests, errors, rps }` (rps over the last
+ * interval; failures are ignored) and once more at the end.
+ * @param {object} job Scenario job with `load = { concurrency, durationMs, progressMs }` and `reportId`.
+ * @param {object} [deps] { ingest ({ post(path, body) }), random, now }.
+ * @returns {Promise<{ load: { iterations: number, requests: number, errors: number, durationMs: number,
+ *   stopped: boolean, steps: Array<{ step, operation, count, errors, p50, p95, p99 }>, decisions: object },
+ *   results: [] }>} Latencies in ms; `decisions` counts the responses' x-air-decision values; `errors` counts
+ *   failed step executions.
+ */
+export async function runLoad(job, deps = {}) {
+  const settings = job.load || {};
+  const reportId = job.reportId ?? null;
+  const concurrency = Math.min(MAX_LOAD_CONCURRENCY, Math.max(1, Math.floor(Number(settings.concurrency) || 1)));
+  const durationMs = Math.max(0, Number(settings.durationMs) || 0);
+  const progressMs = Number(settings.progressMs) > 0 ? Number(settings.progressMs) : DEFAULT_PROGRESS_MS;
+  const random = typeof deps.random === 'function' ? deps.random : Math.random;
+  const now = typeof deps.now === 'function' ? deps.now : () => performance.now();
+  const post = typeof deps.ingest?.post === 'function' ? (body) => deps.ingest.post('/load/progress', body) : null;
+  const steps = (job.steps || []).map((s, i) => ({ index: i, ...s }));
+  const stats = steps.map((s) => stepStats(s, random));
+  const decisions = {};
+  const totals = { iterations: 0, requests: 0, errors: 0 };
+  const headers = reportId !== null ? { [LOAD_HEADER]: String(reportId) } : {};
+  const validators = new Map();
+  const startedAt = now();
+  const deadline = startedAt + durationMs;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+  };
+  const running = () => !stopped && now() < deadline;
+  const entry = { stop };
+  if (reportId !== null) {
+    activeLoads.get(reportId)?.stop();
+    activeLoads.set(reportId, entry);
+  }
+
+  /** One scenario iteration; returns false when it was cut short by the end of the test. */
+  async function iteration() {
+    const vars = isObj(job.vars) ? structuredClone(job.vars) : {};
+    for (const step of steps) {
+      if (!running()) return false;
+      const st = stats[step.index];
+      const observe = ({ requested, latencyMs, decision }) => {
+        if (!requested) return;
+        totals.requests += 1;
+        st.add(latencyMs);
+        if (typeof decision === 'string' && decision) decisions[decision] = (decisions[decision] || 0) + 1;
+      };
+      let r;
+      try {
+        r = await runScenarioStep(step, job, vars, validators, { headers, observe });
+      } catch (err) {
+        r = stepError(step, err);
+      }
+      st.count += 1;
+      if (r.status === 'passed') {
+        if (r.captured) Object.assign(vars, r.captured);
+      } else {
+        st.errors += 1;
+        totals.errors += 1;
+        return true; // like runScenario: the remaining steps are skipped after a failure
+      }
+    }
+    return true;
+  }
+
+  async function worker() {
+    while (running()) {
+      const complete = await iteration();
+      if (complete) totals.iterations += 1;
+      // Yield to timers and I/O even when an iteration resolved without network activity.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  const progressBody = (last) => {
+    const t = now();
+    const elapsedMs = Math.max(0, Math.round(t - startedAt));
+    const dt = (t - last.at) / 1000;
+    const rps = dt > 0 ? round2(Math.max(0, totals.requests - last.requests) / dt) : 0;
+    last.at = t;
+    last.requests = totals.requests;
+    return { reportId, elapsedMs, iterations: totals.iterations, requests: totals.requests, errors: totals.errors, rps };
+  };
+  const last = { at: startedAt, requests: 0 };
+  let posting = null;
+  const sendProgress = () => {
+    if (!post || reportId === null || posting) return posting;
+    posting = Promise.resolve()
+      .then(() => post(progressBody(last)))
+      .catch(() => {})
+      .finally(() => {
+        posting = null;
+      });
+    return posting;
+  };
+  const timer = post ? setInterval(sendProgress, progressMs) : null;
+  timer?.unref?.();
+
+  try {
+    if (steps.length && durationMs > 0) await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  } finally {
+    clearInterval(timer);
+    if (reportId !== null && activeLoads.get(reportId) === entry) activeLoads.delete(reportId);
+  }
+  const elapsed = Math.max(0, Math.round(now() - startedAt));
+  if (post && reportId !== null) {
+    if (posting) await posting;
+    let finalTimer;
+    await Promise.race([
+      sendProgress(),
+      new Promise((resolve) => {
+        finalTimer = setTimeout(resolve, FINAL_PROGRESS_WAIT_MS);
+        finalTimer.unref?.();
+      }),
+    ]);
+    clearTimeout(finalTimer);
+  }
+  return {
+    load: {
+      iterations: totals.iterations,
+      requests: totals.requests,
+      errors: totals.errors,
+      durationMs: elapsed,
+      stopped,
+      steps: stats.map((s) => s.summary()),
+      decisions,
+    },
+    results: [],
+  };
 }
