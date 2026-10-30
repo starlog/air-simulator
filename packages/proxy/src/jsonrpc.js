@@ -216,6 +216,8 @@ function usableId(el) {
 /**
  * Sends one request to the Target and buffers the whole answer.
  * `connectError` is true when the connection was refused before any byte was sent (§X5 replica failover).
+ * `o.start(o)` (optional) starts the upstream request instead of node:http (§X6: the ingress h2c request on a
+ * listener whose serve sets http2; an http.ClientRequest-like object).
  * @returns {Promise<{ status?, headers?, body?: Buffer, error?: { code, message }, connectError?: boolean, upstreamMs: number }>}
  */
 function callTarget(o) {
@@ -249,7 +251,14 @@ function callTarget(o) {
 
     const attempt = (retry) => {
       let responded = false;
-      upReq = http.request({ host: o.host, port: o.port, method: o.method, path: o.path, headers: o.headers, agent: o.agent, setHost: false });
+      try {
+        upReq = typeof o.start === 'function'
+          ? o.start({ host: o.host, port: o.port, method: o.method, path: o.path, headers: o.headers, agent: o.agent })
+          : http.request({ host: o.host, port: o.port, method: o.method, path: o.path, headers: o.headers, agent: o.agent, setHost: false });
+      } catch (err) {
+        finish({ error: { code: 'upstream-refused', message: String(err?.message || err) }, connectError: isConnectError(err) });
+        return;
+      }
       upReq.on('response', (upRes) => {
         responded = true;
         const chunks = [];
@@ -597,6 +606,8 @@ export async function handleJsonRpc(ctx, h) {
     res.on('close', onClose);
     // §X5: Target replicas (round-robin, connect-error failover, rec.target) through the ingress helper.
     const viaTargets = typeof h.viaTargets === 'function' ? h.viaTargets : (r, port, fn) => fn({ host: h.targetHost, port });
+    // §X6: on a listener whose serve sets http2 the call goes upstream over h2c (ingress session pool).
+    const start = h.h2 && typeof h.startUpstreamRequest === 'function' ? (o) => h.startUpstreamRequest(o, h.h2) : undefined;
     const up = await viaTargets(rec, listener?.targetPort, (t) => callTarget({
       host: t.host,
       port: t.port,
@@ -605,6 +616,7 @@ export async function handleJsonRpc(ctx, h) {
       headers,
       body: payload,
       agent: h.agent,
+      start,
       timeoutMs: h.upstreamTimeoutOf(plan),
       signal: ac.signal,
     }));
@@ -735,6 +747,10 @@ export async function handleJsonRpc(ctx, h) {
         traceId: rec.traceId,
         batchId: rec.event._id,
         ...(rec.event.target && forwarded.includes(item) && { target: rec.event.target }),
+        // Transport fields of the client request (§X6 http, §X7 tls, §X3 listener), like the container.
+        httpVersion: req.httpVersion,
+        ...(rec.event.tls && { tls: rec.event.tls }),
+        ...(rec.event.listener && { listener: rec.event.listener }),
         request: {
           method: req.method || 'POST',
           path,

@@ -18,6 +18,7 @@ import { createMatcher } from './matcher.js';
 import { transformMessage, fillFailed } from './transform.js';
 import { validateRpcResult } from './validate.js';
 import { isConnectError } from './targets.js';
+import { tlsInfoOfRequest } from './tls.js';
 
 const SEP = ' › ';
 const KEY_RE = /^[+/0-9A-Za-z]{22}==$/;
@@ -270,6 +271,7 @@ export function handleWsUpgrade(ctx, h) {
     traceId,
     request: { method: req.method || 'GET', path, query, headers: req.headers },
     replayOf: null,
+    ...transportOf(ctx, h),
   });
   const virtual = !protocol?.supported;
   const synthetic = !!ch && (channel.classification === 'added' || virtual);
@@ -508,6 +510,7 @@ function rawPassthrough(ctx, h, capture, peer, traceId) {
     kind: 'http',
     traceId,
     peer,
+    ...transportOf(ctx, h),
   });
   rec.setDecision({ decision: 'bypass', classification: 'unknown', decidedBy: 'policy', reason: 'unknown-operation' });
   h.pipeUpgrade({
@@ -528,6 +531,26 @@ function rawPassthrough(ctx, h, capture, peer, traceId) {
 }
 
 // ── Connection registry (§X8) ────────────────────────────────────────────────
+
+/**
+ * Transport fields shared by the events of one handshake (M4 §X7 `tls`, §X3 `listener`): taken from ctx (set by
+ * ingress) or derived from the request / listener helpers. Absent fields keep M3 event shapes.
+ */
+function transportOf(ctx, h) {
+  const out = {};
+  const tls = ctx.tls !== undefined ? ctx.tls : tlsInfoOfRequest(ctx.req);
+  if (tls) out.tls = tls;
+  let listener = ctx.listenerInfo;
+  if (listener === undefined && typeof h?.listenerInfo === 'function') {
+    try {
+      listener = h.listenerInfo(ctx.socket);
+    } catch {
+      listener = undefined;
+    }
+  }
+  if (listener) out.listener = listener;
+  return out;
+}
 
 /** Open (accepted) WebSocket connections of this proxy process: connectionId -> { protocol, channel, matcher, sendSynthesized }. */
 const connections = new Map();
@@ -665,6 +688,8 @@ function runConnection(s, client, upstream) {
       connectionId: conn.connectionId,
       ...(replayOf && { replayOf }),
       ...(conn.event.target && { target: conn.event.target }),
+      ...(conn.event.tls && { tls: conn.event.tls }),
+      ...(conn.event.listener && { listener: conn.event.listener }),
       request: { path, headers: {}, wsDirection, wsMessage, body },
     });
 

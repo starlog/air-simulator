@@ -100,6 +100,19 @@ export function httpField(httpVersion) {
 }
 
 /**
+ * Event `listener` field (M4 follow-up, §X3 replay): `{ port }` of the ingress listener that accepted the request, or
+ * null (no / invalid port, or not an ingress event). Replay sends the request back to that port.
+ * @param {{ port?: number }|number|null|undefined} l Listener info (`{ port }`) or a port number.
+ * @param {string} [direction] Event direction (only 'ingress' events carry the field).
+ * @returns {{ port: number }|null}
+ */
+export function listenerField(l, direction = 'ingress') {
+  if (direction !== 'ingress' || l === undefined || l === null) return null;
+  const port = Number(typeof l === 'object' ? l.port : l);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? { port } : null;
+}
+
+/**
  * Request headers as recorded: an HTTP/2 request has no `host` header but `:authority` (§K2 C); the recorded
  * headers show it as `host` (pseudo-headers themselves are dropped by maskHeaders).
  * @param {object|undefined} headers
@@ -758,6 +771,8 @@ export function createCapture(plan, options = {}) {
     if (httpInfo) event.http = httpInfo;
     const tlsInfo = tlsField(reqInfo.tls);
     if (tlsInfo) event.tls = tlsInfo;
+    const listenerInfo = listenerField(reqInfo.listener, event.direction);
+    if (listenerInfo) event.listener = listenerInfo;
 
     const sampled = sampleBodies();
     const reqAcc = newAccumulator({ keep: sampled, full: fullBody ? { eventId: event._id, part: 'request' } : null });
@@ -1103,6 +1118,8 @@ export function createCapture(plan, options = {}) {
     if (httpInfo) event.http = httpInfo;
     const tlsInfo = tlsField(info.tls);
     if (tlsInfo) event.tls = tlsInfo;
+    const listenerInfo = listenerField(info.listener, event.direction);
+    if (listenerInfo) event.listener = listenerInfo;
     return event;
   }
 
@@ -1158,6 +1175,7 @@ export function createCapture(plan, options = {}) {
    * Starts a message-level event: kind 'jsonrpc' | 'jsonrpc-batch' | 'ws-message' (phase 'complete').
    * Bodies are masked and truncated like startHttp bodies.
    * @param {object} info { kind, direction, peer, traceId?, batchId?, connectionId?, replayOf? (§X3),
+   *   httpVersion? (§X6), tls? (§X7), listener? ({ port }, ingress only),
    *   target? ({ replica, host }, §X5), request: { method?, path?, query?, headers?, body?, rpcId?, wsDirection?,
    *   wsMessage? } }
    * @returns {object} { event, traceId, spanId, setDecision, setValidation, setError, setTarget, setTiming, setTransform,
@@ -1253,7 +1271,8 @@ export function createCapture(plan, options = {}) {
   /**
    * Starts a WebSocket connection event (kind 'ws-connection'). The 'open' and 'closed' events
    * share _id = connectionId so the store upserts them (like tcpOpen).
-   * @param {object} info { direction, peer, traceId?, connectionId?, subprotocol?, request: { method?, path, query?, headers } }
+   * @param {object} info { direction, peer, traceId?, connectionId?, subprotocol?, tls? (§X7), listener? ({ port }),
+   *   request: { method?, path, query?, headers } }
    * @returns {object} { connectionId, traceId, event, setDecision, setSubprotocol, setResponse, setError,
    *   openEvent(), closedEvent({ closeCode, closeReason, messagesIn, messagesOut, error? }) }
    */

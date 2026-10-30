@@ -1,6 +1,7 @@
 // Target health prober.
 import net from 'node:net';
 import http from 'node:http';
+import { isConnectError, targetPoolOf } from './targets.js';
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -32,6 +33,9 @@ function httpGet(host, port, path, timeoutMs) {
   });
 }
 
+/** A health answer: no transport error and a 2xx/3xx status. */
+const httpOk = (r) => !r.error && r.status >= 200 && r.status < 400;
+
 function tcpConnect(host, port, timeoutMs) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -49,11 +53,47 @@ function tcpConnect(host, port, timeoutMs) {
  * When the Target becomes healthy (starting -> healthy, unhealthy -> healthy, or healthy again after
  * failed probes, i.e. a Target restart) and plan.system.metaEndpoint is set, probeMeta() runs
  * automatically. probeMeta() posts { ok, status?, metadata?, error?, attempts } through postMeta.
- * @param {object} deps { plan, capture, ingest, targetHost, postMeta, metaRetries, metaDelayMs, autoMeta = true }.
+ * Target replicas (M4 §X5, `deps.targets` or cfg.targetHosts): probes go to the first healthy replica and fall back
+ * to the other replicas, so one replica that is down does not make the service unhealthy; a replica refusing the
+ * connection is marked down in the shared pool. A single Target is probed on targetHost as before.
+ * @param {object} deps { plan, capture, ingest, targetHost, cfg?, targets?, postMeta, metaRetries, metaDelayMs,
+ *   autoMeta = true }.
  * @returns {object} { start(), stop(), current(), status(), tick(), probeMeta(), metaIdle() }
  */
 export function createProber(deps = {}) {
   const targetHost = deps.targetHost || deps.cfg?.targetHost || 'target';
+  // M4 §X5: with Target replicas the probes use the first healthy replica (the shared pool of the proxy).
+  const pool = targetPoolOf(deps, targetHost);
+  const replicated = !!pool && pool.size > 1;
+
+  /**
+   * Candidate Targets of one probe, in order: the first healthy replica, then the other healthy ones, then the
+   * replicas marked down (a single Target: only targetHost, M3 behaviour). Ports of `host:port` entries (tests)
+   * replace the probe port.
+   */
+  function candidates(port) {
+    if (!replicated) return [{ host: targetHost, port, replica: 0 }];
+    const first = pool.first();
+    const rest = pool.entries.filter((e) => e.replica !== first.replica);
+    const ordered = [first, ...rest.filter((e) => !pool.isDown(e.replica)), ...rest.filter((e) => pool.isDown(e.replica))];
+    return ordered.map((e) => ({ host: e.host, port: e.port ?? port, replica: e.replica }));
+  }
+
+  /**
+   * Runs `fn(host, port)` on the candidates until one succeeds (`ok(result)`); a replica refusing the connection
+   * is marked down. Returns the successful result, else the result of the first candidate.
+   */
+  async function onReplicas(port, fn, ok) {
+    let firstResult = null;
+    for (const t of candidates(port)) {
+      const r = await fn(t.host, t.port);
+      if (ok(r)) return r;
+      if (replicated && isConnectError(r.error)) pool.markDown(t.replica);
+      if (!firstResult) firstResult = r;
+      if (!replicated) break;
+    }
+    return firstResult;
+  }
   const getPlan = () => {
     if (typeof deps.getPlan === 'function') return deps.getPlan();
     return typeof deps.plan === 'function' ? deps.plan() : deps.plan;
@@ -94,7 +134,7 @@ export function createProber(deps = {}) {
     const timeoutMs = toMs(health.timeout, 3000);
     if (health.http) {
       const path = health.http.path || '/';
-      const r = await httpGet(targetHost, health.http.port, path, timeoutMs);
+      const r = await onReplicas(health.http.port, (host, port) => httpGet(host, port, path, timeoutMs), httpOk);
       emitSystem(path, r);
       if (r.error) return { ok: false, detail: String(r.error.message) };
       return r.status >= 200 && r.status < 400
@@ -102,7 +142,7 @@ export function createProber(deps = {}) {
         : { ok: false, detail: `HTTP ${r.status}` };
     }
     if (health.tcp) {
-      const r = await tcpConnect(targetHost, health.tcp.port, timeoutMs);
+      const r = await onReplicas(health.tcp.port, (host, port) => tcpConnect(host, port, timeoutMs), (x) => !!x.ok);
       return r.ok ? { ok: true, detail: 'tcp connect ok' } : { ok: false, detail: String(r.error?.message) };
     }
     return null;
@@ -190,7 +230,8 @@ export function createProber(deps = {}) {
       const delay = deps.metaDelayMs ?? 2000;
       let result = null;
       for (let i = 0; i < attempts; i++) {
-        const r = await httpGet(targetHost, port, path, toMs(plan.system?.health?.timeout, 3000));
+        const timeoutMs = toMs(plan.system?.health?.timeout, 3000);
+        const r = await onReplicas(port, (host, p) => httpGet(host, p, path, timeoutMs), (x) => !x.error && x.status >= 200 && x.status < 300);
         emitSystem(path, r);
         if (!r.error && r.status >= 200 && r.status < 300) {
           try {

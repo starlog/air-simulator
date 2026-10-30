@@ -284,10 +284,40 @@ class H2UpstreamRequest extends Writable {
   }
 }
 
-/** Starts one upstream request: h2c through `h2` (a createH2SessionPool) when set, else node:http. */
-function startUpstreamRequest(h2, o) {
+/**
+ * Starts one upstream request: h2c through `h2` (a createH2SessionPool) when set, else node:http.
+ * The result behaves like http.ClientRequest ('response', 'error', write/end, destroy).
+ * @param {object|null} h2 h2c session pool or null.
+ * @param {{ host: string, port: number, method: string, path: string, headers: object, agent?: http.Agent }} o
+ */
+export function startUpstreamRequest(h2, o) {
   if (h2) return new H2UpstreamRequest(h2, o);
   return http.request({ host: o.host, port: o.port, method: o.method, path: o.path, headers: o.headers, agent: o.agent, setHost: false });
+}
+
+/**
+ * Port of the ingress listener that accepted a connection (event `listener`, §X3 replay): the plan port, else the
+ * bound port (plan port 0 in tests), else the socket's local port.
+ * @param {{ port?: number, boundPort?: number }} listener
+ * @param {object} [socket] Request socket (HTTP/2 compat sockets proxy localPort too).
+ * @returns {number|null}
+ */
+export function listenerPortOf(listener, socket) {
+  const valid = (p) => Number.isInteger(p) && p > 0 && p < 65536;
+  if (valid(listener?.port)) return listener.port;
+  if (valid(listener?.boundPort)) return listener.boundPort;
+  try {
+    const p = socket?.localPort;
+    return valid(p) ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Event `listener` info of a request on an ingress listener (capture.listenerField input), or undefined. */
+function listenerInfoOf(listener, socket) {
+  const port = listenerPortOf(listener, socket);
+  return port ? { port } : undefined;
 }
 
 /** Whether a response object answers an HTTP/2 request (compat API). */
@@ -1815,6 +1845,13 @@ export async function startIngress(deps) {
       viaTargets,
       /** §X6: h2c session pool when the listener's serve sets http2 (null otherwise). */
       h2: h2Of(listener),
+      /**
+       * Starts one upstream request (http.ClientRequest-like): h2c when `h2` (default: the listener's h2c pool) is
+       * set, else node:http with `o.agent`. Used by the JSON-RPC handler (§X6).
+       */
+      startUpstreamRequest: (o, h2 = h2Of(listener)) => startUpstreamRequest(h2, o),
+      /** Event `listener` info ({ port }) of a request on this listener (§X3 replay). */
+      listenerInfo: (socket) => listenerInfoOf(listener, socket),
       // Calls aimed at the Target (host === targetHost) go through the replica pool (§X5) and, on an http2 listener,
       // over h2c (§X6).
       forwardHttp: (o) =>
@@ -1905,6 +1942,8 @@ export async function startIngress(deps) {
       httpVersion: req.httpVersion,
       // §X7: requests of the TLS expose listener carry tls { sni, version, mode: 'terminate' }.
       tls: tlsInfoOfRequest(req),
+      // §X3: the listener port, used by replay to send the request back to the same listener.
+      listener: listenerInfoOf(listener, req.socket),
     });
     const ctx = {
       req,
@@ -1949,6 +1988,7 @@ export async function startIngress(deps) {
       peer: { from: capture.peerOf(socket.remoteAddress), to: serviceIdOf(plan) },
       replayOf: trustedReplayOf(req),
       tls: tlsInfoOfRequest(req),
+      listener: listenerInfoOf(listener, socket),
     });
     rec.setDecision({ decision: 'passthrough', decidedBy: 'policy', reason: 'upgrade' });
     pipeUpgrade({
@@ -1990,6 +2030,9 @@ export async function startIngress(deps) {
           query: splitUrl(req.url).query,
           peerFrom: capture.peerOf(socket.remoteAddress),
           traceId: capture.traceId(req.headers),
+          // §X7 / §X3: TLS info and listener port of the handshake request (ws-connection / ws-message events).
+          tls: tlsInfoOfRequest(req),
+          listenerInfo: listenerInfoOf(listener, socket),
         };
         const fail = () => {
           if (!socket.destroyed) socket.destroy();
@@ -2103,6 +2146,7 @@ export async function startIngress(deps) {
         return createSniffingServer({ h1: server, h2: h2server, sockets: rawSockets });
       };
       const bound = await listenAll(servers, make, l.port, addresses);
+      listener.boundPort = bound;
       listeners.push({
         direction: 'ingress',
         port: bound,

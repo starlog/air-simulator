@@ -148,8 +148,9 @@ export function assertReplayable(event) {
  * full body (ctx.bodies) when inlineBodyComplete(event) is false and passes it as `fullBody`.
  *
  * HTTP / JSON-RPC (kind 'http' for all of http, jsonrpc, jsonrpc-batch):
- *   `{ kind: 'http', method, path, query, headers, bodyBase64? }` — the proxy sends it to its own ingress
- *   listener with `x-air-replay-of`.
+ *   `{ kind: 'http', method, path, query, headers, bodyBase64?, port? }` — the proxy sends it to its own ingress
+ *   listener with `x-air-replay-of`. `port` is the recorded ingress listener port (event.listener.port); events
+ *   recorded without it omit the field and the proxy falls back to the Host header.
  * WebSocket message:
  *   `{ kind: 'ws-message', wsDirection: 'client'|'server', connectionId, message?, payload?, bodyBase64? }` —
  *   `message` is the recorded message name (event.request.wsMessage, bare name: the proxy resolves the
@@ -196,6 +197,8 @@ export function buildReplayRequest(event, { fullBody = null } = {}) {
     headers,
   };
   if (bodyBase64 !== undefined) request.bodyBase64 = bodyBase64;
+  const port = Number(event.listener?.port);
+  if (Number.isInteger(port) && port > 0 && port < 65536) request.port = port;
   return { request, skippedHeaders };
 }
 
