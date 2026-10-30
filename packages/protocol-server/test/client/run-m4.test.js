@@ -160,7 +160,10 @@ test('service page: replica table with per-replica state, TLS badge on the serve
     rows.forEach((row, i) => {
       assert.equal(row.dataset.state, rec[i].state);
       const text = r.textOf(row);
-      assert.ok(text.includes(rec[i].ip) && text.includes(rec[i].containerId) && text.includes(`#${i}`), text);
+      // The table shows the 12-character short id (full id in the title) so the other columns stay visible.
+      assert.ok(text.includes(rec[i].ip) && text.includes(rec[i].containerId.slice(0, 12)) && text.includes(`#${i}`), text);
+      assert.ok(!text.includes(rec[i].containerId) || rec[i].containerId.length <= 12, text);
+      assert.equal(row.querySelectorAll('td')[1].getAttribute('title'), rec[i].containerId);
     });
     assert.equal(r.textOf(r.query('[data-testid="svc-replicas-badge"]')), '복제본 2/3');
     assert.ok(r.textOf(r.query('.svc-tls-badge')).includes('terminate'));

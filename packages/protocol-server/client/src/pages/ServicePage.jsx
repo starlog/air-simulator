@@ -903,7 +903,8 @@ function Overview({ svc, runId, connKey, canControl, egress = [], cfgServes = []
                   {replicas.map((r) => (
                     <tr key={r.replica} data-replica={r.replica} data-state={r.state}>
                       <td>#{r.replica}</td>
-                      <td className="mono">{r.containerId}</td>
+                      {/* Short id like `docker ps` so the IP/state/restart columns stay visible; full id on hover. */}
+                      <td className="mono" title={r.containerId || ''}>{String(r.containerId || '').slice(0, 12)}</td>
                       <td className="mono">{r.ip}</td>
                       <td><Pill value={r.state}>{r.state}</Pill></td>
                       <td className="num">{r.restarts}</td>
