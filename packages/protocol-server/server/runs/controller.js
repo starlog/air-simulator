@@ -2063,7 +2063,7 @@ export function createRunController(ctx) {
     };
   }
 
-  async function createRun(config, { name, owner, description } = {}) {
+  async function createRun(config, { name, owner, description, baseline } = {}) {
     if (!config || typeof config !== 'object') throw new HttpError(400, 'config-invalid', 'config is required');
     const maxRuns = ctx.config?.maxRuns;
     if (maxRuns) {
@@ -2088,6 +2088,8 @@ export function createRunController(ctx) {
       swaps: [],
       expose: [],
       owner: owner ?? null,
+      // Stored before execute() starts so a fast failure still knows its baseline (notifications, §S4).
+      ...(baseline ? { baseline } : {}),
       lastActivityAt: now,
     });
     publish(runId, 'run.status', { runId, status: 'pending', reason: null });

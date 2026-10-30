@@ -707,3 +707,12 @@ test('concurrent runs get distinct subnets', async () => {
   const subnets = runs.map((run) => run.network?.subnet);
   assert.equal(new Set(subnets).size, 3, `subnets must differ: ${subnets.join(', ')}`);
 });
+
+test('createRun stores the baseline in the run document before execution starts', async () => {
+  const env = setup({ images: {} });
+  const { runId } = await env.controller.createRun(goldenConfig(), { name: 'b', owner: { kind: 'user', id: 'u1' }, baseline: { name: 'store', revision: 3 } });
+  // Read right away: the run may already be failing (no images), the baseline must be there.
+  assert.deepEqual((await env.store.runs.get(runId)).baseline, { name: 'store', revision: 3 });
+  await env.controller.settled?.(runId).catch?.(() => {});
+  env.controller.close?.();
+});
