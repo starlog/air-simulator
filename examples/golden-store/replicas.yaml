@@ -1,0 +1,19 @@
+apiVersion: airsim/v1
+name: store-replicas
+description: store-api runs three replicas behind one proxy; GET /__whoami reveals the serving replica
+protocols:
+  - ref: Online Store API
+    version: 2.0.0
+compatFile: ./compat.yaml
+services:
+  - id: store-api
+    image: ${STORE_API_IMAGE:-aircode/store-api:3.6.0}
+    replicas: 3
+    serves:
+      - protocol: Online Store API
+        port: 8080
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 8080, path: /health }
+    expose:
+      - port: 8080

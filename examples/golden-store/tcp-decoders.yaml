@@ -1,0 +1,49 @@
+apiVersion: airsim/v1
+name: store-tcp-decoders
+description: store-api talks to MongoDB, Redis and PostgreSQL through the proxy; tcp serves decode the wire protocols
+protocols:
+  - ref: Online Store API
+    version: 2.0.0
+compatFile: ./compat.yaml
+services:
+  - id: store-api
+    image: ${STORE_API_IMAGE:-aircode/store-api:3.6.0}
+    serves:
+      - protocol: Online Store API
+        port: 8080
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 8080, path: /health }
+    consumes: [store-db, cache, pg]
+    env:
+      MONGO_URL: mongodb://store-db:27017/store
+      REDIS_ADDR: cache:6379
+      PG_ADDR: pg:5432
+    expose:
+      - port: 8080
+  - id: store-db
+    image: mongo:7
+    serves:
+      - protocol: tcp
+        port: 27017
+        capture: { decoder: mongodb }
+    healthcheck:
+      tcp: { port: 27017 }
+  - id: cache
+    image: redis:7
+    serves:
+      - protocol: tcp
+        port: 6379
+        capture: { decoder: redis }
+    healthcheck:
+      tcp: { port: 6379 }
+  - id: pg
+    image: postgres:16
+    env:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    serves:
+      - protocol: tcp
+        port: 5432
+        capture: { decoder: postgres }
+    healthcheck:
+      tcp: { port: 5432 }

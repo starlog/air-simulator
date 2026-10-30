@@ -1,0 +1,33 @@
+apiVersion: airsim/v1
+name: store-tls
+description: The proxy terminates TLS for store-api on 8443; store-web calls it with the Run CA trusted
+protocols:
+  - ref: Online Store API
+    version: 2.0.0
+compatFile: ./compat.yaml
+run:
+  tls: { enabled: true }
+services:
+  - id: store-api
+    image: ${STORE_API_IMAGE:-aircode/store-api:3.6.0}
+    serves:
+      - protocol: Online Store API
+        port: 8443
+        tls: terminate
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 8443, path: /health }
+    env:
+      PORT: "8443"
+  - id: store-web
+    image: aircode/store-web:5.0.0-rc.2
+    serves:
+      - protocol: http
+        port: 3000
+    healthcheck:
+      http: { port: 3000, path: /health }
+    expose:
+      - port: 3000
+    consumes: [store-api]
+    env:
+      STORE_API_URL: https://store-api:8443

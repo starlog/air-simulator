@@ -82,3 +82,26 @@ Configs:
 - `trace-chain.yaml`: `web-a` -> `web-b` -> `store-api` (two `store-web` instances, `STORE_API_URL` is the next hop).
 - `ledger.yaml`: `ledger` as a real module (`aircode/ledger:1.1.0`) consumed by `store-web`.
 - `scenarios/order-payment.yaml`: scenario document (create order, pay, get order, with captures).
+
+## M4 fixtures
+
+`module-stub` (every `aircode/store-api:*` image) gained probes for the decoder and replica scenarios:
+
+- `POST /__mongo { op: 'find'|'insert', collection, filter?, docs? }`: minimal OP_MSG client over `MONGO_URL`
+  (`mongodb://host:port/db`, bson bundled). Answers the server reply as relaxed EJSON; `find` also adds `docs`.
+- `POST /__redis { cmd: ['SET', 'k', 'v'] }`: RESP over `REDIS_ADDR` (`host:port`), answers `{ reply }`.
+- `POST /__pg { sql }`: startup + simple query over `PG_ADDR` (trust auth, user `PG_USER` default `postgres`),
+  answers `{ columns, rows, command }` (values as text).
+- `GET /__whoami` answers `{ hostname }` (the container hostname, tells replicas apart).
+- Failing probes answer `502 { code: 'probe_failed', message }`.
+
+`store-web` `GET /call` accepts `base` (overrides `STORE_API_URL`, e.g. `https://store-api:8443`) and `http2=1`
+(h2c prior knowledge through `http2.connect`). TLS verification stays on; Node honours `NODE_EXTRA_CA_CERTS`.
+
+Configs:
+
+- `tcp-decoders.yaml`: `store-api` plus `store-db` (mongo:7, decoder `mongodb`), `cache` (redis:7, decoder `redis`)
+  and `pg` (postgres:16, `POSTGRES_HOST_AUTH_METHOD=trust`, decoder `postgres`).
+- `replicas.yaml`: `store-api` with `replicas: 3`.
+- `tls.yaml`: `run.tls.enabled` and a `store-api` serve with `tls: terminate` on 8443 (the stub gets `PORT=8443`).
+- `egress-allow.yaml`: `store-web` with `egress.allow: ["host.docker.internal:${EXT_PORT:-9099}"]`.

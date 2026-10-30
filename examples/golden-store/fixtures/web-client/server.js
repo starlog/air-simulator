@@ -1,5 +1,6 @@
 // "store-web" stand-in: calls store-api on demand so tests can generate egress traffic through the proxy.
 import http from 'node:http';
+import http2 from 'node:http2';
 
 const PORT = Number(process.env.PORT || 3000);
 const UPSTREAM = process.env.STORE_API_URL || 'http://store-api:8080';
@@ -10,6 +11,30 @@ const PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>store-web<
 function json(res, status, obj) {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(obj));
+}
+
+function h2Call(base, method, path, headers, payload) {
+  return new Promise((resolve, reject) => {
+    const client = http2.connect(base);
+    client.on('error', reject);
+    const h = { ...headers, ':method': method, ':path': path };
+    const stream = client.request(h);
+    let status = 0;
+    let respHeaders = {};
+    const chunks = [];
+    stream.on('response', (rh) => {
+      status = Number(rh[':status']);
+      respHeaders = Object.fromEntries(Object.entries(rh).filter(([k]) => !k.startsWith(':')));
+    });
+    stream.on('data', (c) => chunks.push(c));
+    stream.on('error', (e) => { client.close(); reject(e); });
+    stream.on('end', () => {
+      client.close();
+      resolve({ status, headers: respHeaders, text: Buffer.concat(chunks).toString('utf8') });
+    });
+    if (payload) stream.write(payload);
+    stream.end();
+  });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -51,11 +76,23 @@ const server = http.createServer(async (req, res) => {
       init.body = bodyParam;
       if (!Object.keys(headers).some((h) => h.toLowerCase() === 'content-type')) headers['content-type'] = 'application/json';
     }
-    const r = await fetch(`${UPSTREAM}${path}`, init);
-    const text = await r.text();
+    // base overrides STORE_API_URL (e.g. https://store-api:8443); TLS verification stays on and
+    // Node honours NODE_EXTRA_CA_CERTS. http2=1 uses h2c prior knowledge (no TLS upgrade).
+    const base = url.searchParams.get('base') || UPSTREAM;
+    let status;
+    let respHeaders;
+    let text;
+    if (url.searchParams.get('http2') === '1') {
+      ({ status, headers: respHeaders, text } = await h2Call(base, method, path, headers, init.body));
+    } else {
+      const r = await fetch(`${base}${path}`, init);
+      text = await r.text();
+      status = r.status;
+      respHeaders = Object.fromEntries(r.headers);
+    }
     let body = text;
     try { body = JSON.parse(text); } catch { /* keep raw text */ }
-    json(res, 200, { status: r.status, headers: Object.fromEntries(r.headers), body });
+    json(res, 200, { status, headers: respHeaders, body });
   } catch (e) {
     json(res, 502, { error: String(e.message || e) });
   }

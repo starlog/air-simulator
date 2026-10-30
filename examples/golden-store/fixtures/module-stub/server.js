@@ -1,6 +1,8 @@
 // Generic module stand-in: serves every REST endpoint of a Designer snapshot with sample responses.
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
+import { BSON, ObjectId } from 'bson';
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,10 +115,242 @@ function send(res, status, type, body) {
   res.end(body ?? undefined);
 }
 
-const server = http.createServer((req, res) => {
+// ---- Minimal protocol clients for the M4 decoder fixtures (/__mongo, /__redis, /__pg) ----
+
+function splitAddr(value, defPort) {
+  const raw = String(value || '').replace(/^[a-z]+:\/\//i, '').replace(/^[^@/]*@/, '').split('/')[0];
+  const i = raw.lastIndexOf(':');
+  if (i < 0) return { host: raw, port: defPort };
+  return { host: raw.slice(0, i), port: Number(raw.slice(i + 1)) || defPort };
+}
+
+/** Buffered socket with promise based exact reads. */
+function openSocket(host, port, timeoutMs = 5000) {
+  return new Promise((resolveConn, rejectConn) => {
+    const sock = net.connect({ host, port });
+    let buf = Buffer.alloc(0);
+    let failure = null;
+    let waiter = null;
+    const wake = () => { if (waiter) { const w = waiter; waiter = null; w(); } };
+    sock.on('data', (c) => { buf = Buffer.concat([buf, c]); wake(); });
+    sock.on('error', (e) => { failure = e; wake(); rejectConn(e); });
+    sock.on('close', () => { failure ||= new Error('connection closed'); wake(); });
+    sock.setTimeout(timeoutMs, () => sock.destroy(new Error('timeout')));
+    sock.on('connect', () => resolveConn({
+      write: (b) => sock.write(b),
+      close: () => sock.destroy(),
+      async need(n) {
+        while (buf.length < n) {
+          if (failure) throw failure;
+          await new Promise((r) => { waiter = r; });
+        }
+      },
+      async read(n) {
+        await this.need(n);
+        const out = buf.subarray(0, n);
+        buf = buf.subarray(n);
+        return out;
+      },
+      async readLine() {
+        for (;;) {
+          const i = buf.indexOf('\r\n');
+          if (i >= 0) { const out = buf.subarray(0, i).toString('utf8'); buf = buf.subarray(i + 2); return out; }
+          if (failure) throw failure;
+          await new Promise((r) => { waiter = r; });
+        }
+      },
+    }));
+  });
+}
+
+let mongoReq = 1;
+async function mongoCommand(cmd) {
+  const url = new URL(process.env.MONGO_URL || 'mongodb://store-db:27017/store');
+  const { host, port } = splitAddr(process.env.MONGO_URL || 'store-db:27017', 27017);
+  const db = decodeURIComponent(url.pathname.replace(/^\//, '')) || 'test';
+  const body = BSON.serialize({ ...cmd, $db: db });
+  const header = Buffer.alloc(20);
+  header.writeInt32LE(header.length + 1 + body.length, 0);
+  header.writeInt32LE(mongoReq++, 4);
+  header.writeInt32LE(0, 8);
+  header.writeInt32LE(2013, 12); // OP_MSG
+  header.writeUInt32LE(0, 16); // flagBits
+  const sock = await openSocket(host, port);
+  try {
+    sock.write(Buffer.concat([header, Buffer.from([0]), body]));
+    const head = await sock.read(16);
+    const len = head.readInt32LE(0);
+    const rest = await sock.read(len - 16);
+    // flagBits (4) + kind-0 section: 1 byte kind + BSON document
+    let off = 4;
+    if (rest[off] !== 0) throw new Error(`unexpected OP_MSG section kind ${rest[off]}`);
+    off += 1;
+    const doc = BSON.deserialize(rest.subarray(off, off + rest.readInt32LE(off)));
+    return BSON.EJSON.serialize(doc, { relaxed: true });
+  } finally {
+    sock.close();
+  }
+}
+
+async function handleMongo(body) {
+  const collection = String(body.collection || '');
+  if (!collection) throw new Error('collection required');
+  if (body.op === 'insert') {
+    const docs = (Array.isArray(body.docs) ? body.docs : []).map((d) => ({ _id: new ObjectId(), ...d }));
+    return mongoCommand({ insert: collection, documents: docs });
+  }
+  if (body.op === 'find') {
+    const out = await mongoCommand({ find: collection, filter: body.filter || {} });
+    return { ...out, docs: out.cursor?.firstBatch ?? [] };
+  }
+  throw new Error('op must be find or insert');
+}
+
+function respBulk(v) {
+  const b = Buffer.from(String(v), 'utf8');
+  return Buffer.concat([Buffer.from(`$${b.length}\r\n`), b, Buffer.from('\r\n')]);
+}
+
+async function respRead(sock) {
+  const line = await sock.readLine();
+  const t = line[0];
+  const rest = line.slice(1);
+  if (t === '+') return rest;
+  if (t === '-') return { error: rest };
+  if (t === ':') return Number(rest);
+  if (t === '$') {
+    const n = Number(rest);
+    if (n < 0) return null;
+    const data = await sock.read(n + 2);
+    return data.subarray(0, n).toString('utf8');
+  }
+  if (t === '*') {
+    const n = Number(rest);
+    if (n < 0) return null;
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(await respRead(sock));
+    return out;
+  }
+  throw new Error(`bad RESP type ${t}`);
+}
+
+async function handleRedis(body) {
+  const cmd = body.cmd;
+  if (!Array.isArray(cmd) || cmd.length === 0) throw new Error('cmd must be a non-empty array');
+  const { host, port } = splitAddr(process.env.REDIS_ADDR || 'cache:6379', 6379);
+  const sock = await openSocket(host, port);
+  try {
+    sock.write(Buffer.concat([Buffer.from(`*${cmd.length}\r\n`), ...cmd.map(respBulk)]));
+    return { reply: await respRead(sock) };
+  } finally {
+    sock.close();
+  }
+}
+
+function pgMsg(type, payload) {
+  const head = Buffer.alloc(type ? 5 : 4);
+  let o = 0;
+  if (type) { head.write(type, 0, 'latin1'); o = 1; }
+  head.writeInt32BE(payload.length + 4, o);
+  return Buffer.concat([head, payload]);
+}
+
+async function pgReadMsg(sock) {
+  const head = await sock.read(5);
+  const len = head.readInt32BE(1);
+  return { type: String.fromCharCode(head[0]), data: await sock.read(len - 4) };
+}
+
+function pgError(data) {
+  const fields = {};
+  let i = 0;
+  while (i < data.length && data[i] !== 0) {
+    const end = data.indexOf(0, i + 1);
+    fields[String.fromCharCode(data[i])] = data.subarray(i + 1, end).toString('utf8');
+    i = end + 1;
+  }
+  return fields.M || 'postgres error';
+}
+
+async function handlePg(body) {
+  const sql = String(body.sql || '');
+  if (!sql) throw new Error('sql required');
+  const { host, port } = splitAddr(process.env.PG_ADDR || 'pg:5432', 5432);
+  const user = process.env.PG_USER || 'postgres';
+  const database = process.env.PG_DATABASE || user;
+  const sock = await openSocket(host, port);
+  try {
+    const ver = Buffer.alloc(4);
+    ver.writeInt32BE(196608, 0);
+    const params = Buffer.from(`user\0${user}\0database\0${database}\0\0`, 'utf8');
+    sock.write(pgMsg('', Buffer.concat([ver, params])));
+    for (;;) {
+      const m = await pgReadMsg(sock);
+      if (m.type === 'E') throw new Error(pgError(m.data));
+      if (m.type === 'R' && m.data.readInt32BE(0) !== 0) throw new Error(`unsupported auth request ${m.data.readInt32BE(0)} (trust auth only)`);
+      if (m.type === 'Z') break;
+    }
+    sock.write(pgMsg('Q', Buffer.from(`${sql}\0`, 'utf8')));
+    let columns = [];
+    const rows = [];
+    let command = null;
+    for (;;) {
+      const m = await pgReadMsg(sock);
+      if (m.type === 'E') throw new Error(pgError(m.data));
+      if (m.type === 'T') {
+        const n = m.data.readInt16BE(0);
+        columns = [];
+        let o = 2;
+        for (let i = 0; i < n; i++) {
+          const end = m.data.indexOf(0, o);
+          columns.push(m.data.subarray(o, end).toString('utf8'));
+          o = end + 1 + 18;
+        }
+      } else if (m.type === 'D') {
+        const n = m.data.readInt16BE(0);
+        const row = {};
+        let o = 2;
+        for (let i = 0; i < n; i++) {
+          const len = m.data.readInt32BE(o);
+          o += 4;
+          if (len < 0) row[columns[i]] = null;
+          else { row[columns[i]] = m.data.subarray(o, o + len).toString('utf8'); o += len; }
+        }
+        rows.push(row);
+      } else if (m.type === 'C') {
+        command = m.data.subarray(0, m.data.length - 1).toString('utf8');
+      } else if (m.type === 'Z') break;
+    }
+    sock.write(pgMsg('X', Buffer.alloc(0)));
+    return { columns, rows, command };
+  } finally {
+    sock.close();
+  }
+}
+
+async function readJson(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const text = Buffer.concat(chunks).toString('utf8');
+  return text ? JSON.parse(text) : {};
+}
+
+const PROBES = { '/__mongo': handleMongo, '/__redis': handleRedis, '/__pg': handlePg };
+
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname;
   const method = (req.method || 'GET').toUpperCase();
+  if (PROBES[path] && method === 'POST') {
+    try {
+      const out = await PROBES[path](await readJson(req));
+      send(res, 200, 'application/json', JSON.stringify(out));
+    } catch (e) {
+      send(res, 502, 'application/json', JSON.stringify({ code: 'probe_failed', message: String(e.message || e) }));
+    }
+    return;
+  }
+  if (path === '/__whoami' && method === 'GET') return send(res, 200, 'application/json', JSON.stringify({ hostname: os.hostname() }));
   req.resume();
   if (path === '/__requests') {
     if (method === 'DELETE') { requests.length = 0; return send(res, 204); }
