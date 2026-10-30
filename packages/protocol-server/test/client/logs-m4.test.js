@@ -16,6 +16,11 @@ const ev = (suffix) => `/api/sim/runs/${encodeURIComponent(RUN)}/events${suffix}
 const LIST = R[ev('?limit=100')];
 const one = (id) => R[ev(`/${encodeURIComponent(id)}`)];
 const REPLAY_PATH = (id) => ev(`/${encodeURIComponent(id)}/replay`);
+// /me and the run document are recorded shapes (fixtures/me.json, fixtures/run.json: alice owns the run); only the runId is re-targeted.
+const ME = JSON.parse(readFileSync(join(FIXTURES_DIR, 'me.json'), 'utf8')).body;
+const RUN_DOC = { ...JSON.parse(readFileSync(join(FIXTURES_DIR, 'run.json'), 'utf8')).body, runId: RUN };
+const accessRoutes = () => ({ 'GET /api/sim/me': clone(ME), [`GET /api/sim/runs/${encodeURIComponent(RUN)}`]: clone(RUN_DOC) });
+
 const MONGO_CONN = REC.mongoConnectionIds.find((id) => REC.messageCounts[id] === 12);
 const REDIS_CONN = REC.redisConnectionId;
 
@@ -23,7 +28,7 @@ function fixtures(extra = {}) {
   const map = {};
   for (const [path, body] of Object.entries(R)) map[`GET ${path}`] = clone(body);
   map[`POST ${REPLAY_PATH(REC.httpEventId)}`] = clone(FIXTURE.replay.ok);
-  return fixtureFetch({ ...map, ...extra });
+  return fixtureFetch({ ...accessRoutes(), ...map, ...extra });
 }
 
 /** `event` opens the drawer for that id (hash ?event=), `query` adds hash filters (the table is virtualized). */
@@ -234,4 +239,61 @@ test('narrow viewport: the drawer renders the replay box and the messages tab wi
     await r.unmount();
   }
   assertNoErrors(r);
+});
+
+// Replay gating (§G): owner or admin, and only while the run is running|degraded.
+const hasButton = (r) => !!r.query('[data-testid=replay-button]');
+async function replayAccess(extra, { expectButton }) {
+  const r = await render({ event: REC.httpEventId, extra });
+  try {
+    await openRow(r, REC.httpEventId);
+    await r.waitFor(() => r.requests.some((q) => q.url.endsWith('/api/sim/me')) && r.requests.some((q) => q.url.endsWith(`/api/sim/runs/${encodeURIComponent(RUN)}`)));
+    if (expectButton) await r.waitFor(() => hasButton(r));
+    else await new Promise((res) => setTimeout(res, 50));
+    return { has: hasButton(r), hint: r.query('[data-testid=replay-hint]') && r.textOf(r.query('[data-testid=replay-hint]')), disabled: r.query('[data-testid=replay-button-disabled]')?.disabled };
+  } finally {
+    await r.unmount();
+  }
+}
+
+test('replay gating: the run owner sees the button', async () => {
+  const res = await replayAccess({}, { expectButton: true });
+  assert.equal(res.has, true);
+  assert.equal(res.hint, null);
+});
+
+test('replay gating: another member does not see the button nor the hint', async () => {
+  const other = clone(ME);
+  other.user.id = 'someone-else';
+  other.user.email = 'bob@team.test';
+  const res = await replayAccess({ 'GET /api/sim/me': other }, { expectButton: false });
+  assert.equal(res.has, false);
+  assert.equal(res.hint, null);
+});
+
+test('replay gating: a stopped run shows the disabled hint instead of the button', async () => {
+  const stopped = { ...clone(RUN_DOC), status: 'stopped' };
+  const r = await render({ event: REC.httpEventId, extra: { [`GET /api/sim/runs/${encodeURIComponent(RUN)}`]: stopped } });
+  try {
+    await openRow(r, REC.httpEventId);
+    const hint = await r.waitFor(() => r.query('[data-testid=replay-hint]'));
+    assert.ok(r.textOf(hint).includes('실행 중인 Run에서만 재전송할 수 있습니다'), r.textOf(hint));
+    assert.equal(hasButton(r), false);
+    assert.equal(r.query('[data-testid=replay-button-disabled]').disabled, true);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('replay gating: an admin who is not the owner sees the button', async () => {
+  const admin = clone(ME);
+  admin.user.id = 'admin-id';
+  admin.user.role = 'admin';
+  const res = await replayAccess({ 'GET /api/sim/me': admin }, { expectButton: true });
+  assert.equal(res.has, true);
+});
+
+test('replay gating: a failed /me hides the button', async () => {
+  const res = await replayAccess({ 'GET /api/sim/me': { status: 500, body: { error: { code: 'x', message: 'boom' } } } }, { expectButton: false });
+  assert.equal(res.has, false);
 });

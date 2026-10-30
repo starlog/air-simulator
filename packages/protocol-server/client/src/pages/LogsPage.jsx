@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { apiGet, openStream, postJSON } from '../api.js';
+import { apiGet, getJSON, openStream, postJSON } from '../api.js';
 import { addMessages, getLanguage, t, useLang } from '../i18n.js';
 import { CopyButton, Drawer, ErrorBanner, JsonView, KeyValue, Pill, Tabs } from '../components/ui.jsx';
 import './logs.css';
@@ -128,6 +128,7 @@ export const messages = {
     'logs.tab.document': '문서',
     'logs.replay': '재전송 (Replay)',
     'logs.replay.running': '재전송 중…',
+    'logs.replay.notRunning': '실행 중인 Run에서만 재전송할 수 있습니다',
     'logs.replay.done': '재전송 완료: 새 이벤트',
     'logs.replay.open': '새 이벤트 열기',
     'logs.replay.skipped': '재전송에서 제외된 헤더 ({n})',
@@ -327,6 +328,7 @@ export const messages = {
     'logs.tab.document': 'Document',
     'logs.replay': 'Replay',
     'logs.replay.running': 'Replaying…',
+    'logs.replay.notRunning': 'Replay is only available while the run is running',
     'logs.replay.done': 'Replayed: new event',
     'logs.replay.open': 'Open new event',
     'logs.replay.skipped': 'Headers left out of the replay ({n})',
@@ -1761,8 +1763,44 @@ function TcpMessageDocument({ e }) {
   );
 }
 
+const normEmail = (v) => String(v ?? '').trim().toLowerCase();
+
+/** Mirrors server/auth canControlRun: admin, the owner, or a maintainer (by e-mail) of a service-owned run. */
+export function canControlRun(user, run) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  const owner = run?.owner;
+  if (!owner || owner.id === undefined || owner.id === null) return false;
+  if (owner.kind === 'service') {
+    const email = normEmail(user.email);
+    if (!email || !Array.isArray(owner.maintainers)) return false;
+    return owner.maintainers.some((m) => normEmail(m) === email);
+  }
+  return owner.id === user.id;
+}
+
+/** Loads /me and the run; returns null while unknown (loading / failed), else { allowed, active }. */
+function useReplayAccess(runId) {
+  const [access, setAccess] = useState(null);
+  useEffect(() => {
+    const ac = new AbortController();
+    setAccess(null);
+    Promise.all([
+      getJSON('/me', undefined, { signal: ac.signal }),
+      getJSON(`/runs/${encodeURIComponent(runId)}`, undefined, { signal: ac.signal }),
+    ])
+      .then(([me, run]) => {
+        if (ac.signal.aborted) return;
+        setAccess({ allowed: canControlRun(me?.user, run), active: run?.status === 'running' || run?.status === 'degraded' });
+      })
+      .catch(() => {});
+    return () => ac.abort();
+  }, [runId]);
+  return access;
+}
+
 /** Replay button and result of the drawer (POST /runs/:runId/events/:eventId/replay). */
-function ReplayBox({ runId, event, onOpenEvent }) {
+function ReplayBox({ runId, event, onOpenEvent, access }) {
   const [state, setState] = useState({ busy: false, result: null, error: null });
   useEffect(() => { setState({ busy: false, result: null, error: null }); }, [event._id]);
   const go = () => {
@@ -1772,6 +1810,10 @@ function ReplayBox({ runId, event, onOpenEvent }) {
       .catch((error) => setState({ busy: false, result: null, error }));
   };
   const { busy, result, error } = state;
+  if (!access?.allowed) return null; // unknown or not permitted: hidden
+  if (!access.active) {
+    return <div className="logs-replay muted" data-testid="replay-hint" style={{ margin: '6px 0', fontSize: 12.5 }}><button type="button" className="btn btn-sm" disabled data-testid="replay-button-disabled">{t('logs.replay')}</button> {t('logs.replay.notRunning')}</div>;
+  }
   const skipped = Array.isArray(result?.skippedHeaders) ? result.skippedHeaders : [];
   return (
     <div className="logs-replay" data-testid="replay-box" style={{ margin: '6px 0' }}>
@@ -1921,6 +1963,7 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFi
   const [event, setEvent] = useState(null);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('overview');
+  const replayAccess = useReplayAccess(runId);
 
   useEffect(() => {
     if (!eventId) return undefined;
@@ -1980,7 +2023,7 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFi
               <EventBadges badges={eventBadgesOf(event)} suffix="-event" />
               {canCurl && <CopyButton text={() => buildCurl(event)} label={t('logs.curl')} />}
             </div>
-            {isReplayable(event) && <ReplayBox runId={runId} event={event} onOpenEvent={open} />}
+            {isReplayable(event) && <ReplayBox runId={runId} event={event} onOpenEvent={open} access={replayAccess} />}
             <Tabs tabs={tabs} active={activeTab} onChange={setTab} />
             {activeTab === 'overview' && <OverviewPane e={event} onFilterTrace={onFilterTrace} onOpenEvent={open} />}
             {activeTab === 'batch' && <BatchTree runId={runId} event={event} onOpenEvent={open} onFilter={onFilter} />}

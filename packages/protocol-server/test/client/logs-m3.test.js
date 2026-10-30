@@ -2,7 +2,9 @@
 // and chunk timeline. Every response comes from fixtures/logs-m3.json (record-logs-m3.mjs, real proxy capture + ingest).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertNoErrors, clone, fixtureFetch, loadFixture, renderPage } from './harness.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { FIXTURES_DIR, assertNoErrors, clone, fixtureFetch, loadFixture, renderPage } from './harness.js';
 
 const FIXTURE = loadFixture('logs-m3');
 const RUN = FIXTURE._recorded.runId;
@@ -10,6 +12,11 @@ const IDS = FIXTURE._recorded.ids;
 const R = FIXTURE.responses;
 const ev = (suffix) => `/api/sim/runs/${encodeURIComponent(RUN)}/events${suffix}`;
 const one = (id) => R[ev(`/${id}`)];
+
+// /me and the run document are recorded shapes (fixtures/me.json, fixtures/run.json: alice owns the run); only the runId is re-targeted.
+const ME = JSON.parse(readFileSync(join(FIXTURES_DIR, 'me.json'), 'utf8')).body;
+const RUN_DOC = { ...JSON.parse(readFileSync(join(FIXTURES_DIR, 'run.json'), 'utf8')).body, runId: RUN };
+const accessRoutes = () => ({ 'GET /api/sim/me': clone(ME), [`GET /api/sim/runs/${encodeURIComponent(RUN)}`]: clone(RUN_DOC) });
 
 function fixtures() {
   const map = {};
@@ -20,7 +27,7 @@ function fixtures() {
       map[`GET ${path}`] = clone(body);
     }
   }
-  return fixtureFetch(map);
+  return fixtureFetch({ ...accessRoutes(), ...map });
 }
 
 const render = () => renderPage('pages/LogsPage.jsx', { hash: `#/runs/${encodeURIComponent(RUN)}/logs?event=`, props: { runId: RUN }, fetch: fixtures() });
