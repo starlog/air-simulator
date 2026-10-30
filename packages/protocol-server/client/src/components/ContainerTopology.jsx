@@ -12,11 +12,15 @@
 //
 // Every element (proxy, Target, driver, host, Protocol Server, lane labels, svc network boxes, edges) is a
 // button: clicking it (or Enter / Space) opens a centered dialog with the details of that element. The view
-// itself never navigates; only the dialog's "서비스 화면 열기" / "트래픽 로그 보기" buttons do.
+// never navigates: the dialog's "서비스 화면 열기" / "트래픽 로그 보기" buttons push the real service page /
+// traffic log page onto a small view stack INSIDE the dialog ("← 뒤로" pops it), the URL hash stays untouched.
+// Only an in-page link of an embedded page (e.g. "Plan 격차", a trace link) navigates; the dialog closes first.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getJSON } from '../api.js';
 import { getLanguage } from '../i18n.js';
+import ServicePage from '../pages/ServicePage.jsx';
+import LogsPage from '../pages/LogsPage.jsx';
 import './container-topology.css';
 
 const L = {
@@ -58,6 +62,10 @@ const L = {
     closeAria: '대화상자 닫기',
     openService: '서비스 화면 열기',
     openLogs: '트래픽 로그 보기',
+    back: '← 뒤로',
+    backAria: '요소 정보로 돌아가기',
+    serviceViewTitle: (id) => `${id} · 서비스 화면`,
+    logsViewTitle: (id) => `${id} · 트래픽 로그`,
     copy: '복사',
     copied: '복사됨',
     yes: '예',
@@ -213,6 +221,10 @@ const L = {
     closeAria: 'Close dialog',
     openService: 'Open service page',
     openLogs: 'View traffic logs',
+    back: '← Back',
+    backAria: 'Back to the element details',
+    serviceViewTitle: (id) => `${id} · service page`,
+    logsViewTitle: (id) => `${id} · traffic logs`,
     copy: 'Copy',
     copied: 'Copied',
     yes: 'yes',
@@ -715,9 +727,6 @@ function edgeClass(e) {
   return rate >= 0.05 ? 'bad' : rate > 0 ? 'warn' : 'ok';
 }
 
-const serviceHash = (runId, serviceId) => `#/runs/${encodeURIComponent(runId)}/services/${encodeURIComponent(serviceId)}`;
-const logsHash = (runId, serviceId) => `#/runs/${encodeURIComponent(runId)}/logs${serviceId ? `?${new URLSearchParams({ service: serviceId })}` : ''}`;
-
 /** One edge: path, optional count label, tooltip; a button that opens the edge dialog. */
 function Edge({ edge, d, label, marker, kind, extra = {}, tip, act }) {
   const cls = edgeClass(edge);
@@ -764,17 +773,30 @@ function LaneLabel({ x, y, text, act, lane }) {
 // ---------------------------------------------------------------------------------------------------------
 // Dialog
 
-/** Centered modal dialog: backdrop / Escape / ✕ close, focus moved in and trapped, restored by the caller. */
-function Dialog({ title, kind, onClose, children, footer, T }) {
+/**
+ * Centered modal dialog: backdrop / Escape / ✕ close, focus moved in and trapped, restored by the caller.
+ * `onBack` adds a "← 뒤로" button to the header; `wide` grows the panel for an embedded page; `view` is the kind
+ * of the current view ('' = element details) and `viewKey` identifies it in the dialog's stack (focus moves back
+ * into the panel when it changes).
+ */
+function Dialog({ title, kind, onClose, onBack, wide = false, view = '', viewKey = '', children, footer, T }) {
   const panel = useRef(null);
   const titleId = `ctopo-dlg-title-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
+    // A view change removes the button that pushed / popped it: keep the focus inside the dialog.
+    const el = panel.current;
+    if (el && !el.contains(document.activeElement)) el.focus();
+  }, [viewKey]);
+  useEffect(() => {
     const el = panel.current;
     if (el && !el.contains(document.activeElement)) el.focus();
     const onKey = (ev) => {
       if (ev.key === 'Escape') {
+        // An inner drawer / dialog of an embedded page (e.g. the logs event drawer) closes itself on Escape
+        // (window listener): leave the key to it so only the innermost layer closes.
+        if (ev.defaultPrevented || (el && el.querySelector('[role="dialog"], .drawer'))) return;
         ev.preventDefault();
         ev.stopPropagation();
         closeRef.current();
@@ -809,14 +831,29 @@ function Dialog({ title, kind, onClose, children, footer, T }) {
         if (ev.target === ev.currentTarget) onClose();
       }}
     >
-      <div className="ctopo-dlg" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panel} data-testid="ctopo-dialog" data-kind={kind}>
+      <div
+        className={`ctopo-dlg${wide ? ' ctopo-dlg-wide' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        ref={panel}
+        data-testid="ctopo-dialog"
+        data-kind={kind}
+        data-view={view || 'info'}
+      >
         <header className="ctopo-dlg-head">
+          {onBack ? (
+            <button type="button" className="btn btn-sm ctopo-dlg-back" data-action="back" aria-label={T.backAria} title={T.backAria} onClick={onBack}>
+              {T.back}
+            </button>
+          ) : null}
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="ctopo-dlg-x" data-testid="ctopo-dialog-x" aria-label={T.closeAria} title={T.closeAria} onClick={onClose}>
             ✕
           </button>
         </header>
-        <div className="ctopo-dlg-body">{children}</div>
+        <div className={`ctopo-dlg-body${wide ? ' ctopo-dlg-body-wide' : ''}`}>{children}</div>
         <footer className="ctopo-dlg-foot">
           {footer}
           <button type="button" className="btn" data-action="close" onClick={onClose}>
@@ -1475,14 +1512,61 @@ function dialogContent(sel, ctx) {
 }
 
 /**
- * @param {{ runId: string, run: object, peers: object[]|object, layout?: object, statusOverrides?: Record<string,string> }} props
+ * Embedded page of the dialog's view stack: the real ServicePage / LogsPage (no URL hash reads or writes). A click on
+ * an in-app link (`#/...`) inside it closes the dialog first and then navigates, so no dialog is left over a new page.
  */
-export function ContainerTopology({ runId, run, peers, layout, statusOverrides }) {
+function EmbeddedView({ view, runId, me, onNavigate, onPush }) {
+  const onClickCapture = (ev) => {
+    // Modified clicks (new tab / window) keep the browser default and the dialog.
+    if (ev.defaultPrevented || ev.button > 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    const a = ev.target?.closest?.('a[href]');
+    if (!a || a.hasAttribute('download') || (a.target && a.target !== '_self')) return;
+    const href = a.getAttribute('href') || '';
+    if (!href.startsWith('#')) return;
+    ev.preventDefault();
+    onNavigate(href);
+  };
+  return (
+    <div className="ctopo-embed" data-testid="ctopo-embed" data-view={view.type} data-service={view.sid} onClickCapture={onClickCapture}>
+      {view.type === 'service' ? (
+        <ServicePage runId={runId} serviceId={view.sid} me={me ?? undefined} embedded onOpenLogs={() => onPush({ type: 'logs', sid: view.sid })} />
+      ) : (
+        <LogsPage runId={runId} embedded initialFilters={{ service: view.sid }} />
+      )}
+    </div>
+  );
+}
+
+/** `me` for the embedded service page: the given prop, else GET /me once (like App.jsx) when first needed. */
+function useMeFallback(given, needed) {
+  const [fetched, setFetched] = useState(undefined);
+  const want = given === undefined && needed && fetched === undefined;
+  useEffect(() => {
+    if (!want) return undefined;
+    let alive = true;
+    getJSON('/me')
+      .then((m) => alive && setFetched(m?.user ?? null))
+      .catch(() => alive && setFetched(null));
+    return () => {
+      alive = false;
+    };
+  }, [want]);
+  return given !== undefined ? given : fetched;
+}
+
+/**
+ * @param {{ runId: string, run: object, peers: object[]|object, layout?: object, statusOverrides?: Record<string,string>,
+ *   me?: object|null }} props `me` = the signed-in user (App's me.user) for the embedded service page; fetched when absent.
+ */
+export function ContainerTopology({ runId, run, peers, layout, statusOverrides, me }) {
   const lang = getLanguage();
   const T = L[lang] || L.ko;
   const [showCtl, setShowCtl] = useState(false);
   const [sel, setSel] = useState(null);
+  // View stack of the open dialog: [] = the element details, else [{ type: 'service'|'logs', sid }, ...].
+  const [stack, setStack] = useState([]);
   const opener = useRef(null);
+  const user = useMeFallback(me, stack.some((v) => v.type === 'service'));
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const marker = `ctopo-arrow-${uid}`;
   const model = useMemo(() => buildContainerModel(run, peers, layout, statusOverrides || {}), [run, peers, layout, statusOverrides]);
@@ -1490,10 +1574,12 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
 
   const open = useCallback((desc, el) => {
     opener.current = el || null;
+    setStack([]);
     setSel(desc);
   }, []);
   const close = useCallback(() => {
     setSel(null);
+    setStack([]);
     const el = opener.current;
     opener.current = null;
     if (el && el.isConnected && typeof el.focus === 'function') el.focus();
@@ -1551,11 +1637,16 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
     `${title}${net?.name ? ` · ${net.name}` : ''}${net?.subnet ? ` · ${net.subnet}` : ''}`;
 
   const content = sel ? dialogContent(sel, { T, model, run, layout, rid }) : null;
+  const push = (v) => setStack((s) => [...s, v]);
+  const back = () => setStack((s) => s.slice(0, -1));
+  /** Leaves the dashboard for an in-app link of an embedded page: the dialog closes first. */
   const navigate = (hash) => {
     setSel(null);
+    setStack([]);
     opener.current = null;
     globalThis.location.hash = hash;
   };
+  const top = stack.length ? stack[stack.length - 1] : null;
 
   return (
     <figure className="ctopo" data-testid="container-topology" aria-label={T.title} style={{ minWidth: 0, maxWidth: '100%' }}>
@@ -1876,22 +1967,30 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
           key={JSON.stringify(sel)}
           T={T}
           kind={content.kind}
-          title={content.title}
+          title={top ? (top.type === 'service' ? T.serviceViewTitle(top.sid) : T.logsViewTitle(top.sid)) : content.title}
           onClose={close}
+          onBack={top ? back : undefined}
+          wide={!!top}
+          view={top ? top.type : ''}
+          viewKey={top ? `${stack.length}:${top.type}:${top.sid}` : ''}
           footer={
-            content.serviceId ? (
+            !top && content.serviceId ? (
               <>
-                <button type="button" className="btn" data-action="open-service" onClick={() => navigate(serviceHash(rid, content.serviceId))}>
+                <button type="button" className="btn" data-action="open-service" onClick={() => push({ type: 'service', sid: content.serviceId })}>
                   {T.openService}
                 </button>
-                <button type="button" className="btn" data-action="open-logs" onClick={() => navigate(logsHash(rid, content.serviceId))}>
+                <button type="button" className="btn" data-action="open-logs" onClick={() => push({ type: 'logs', sid: content.serviceId })}>
                   {T.openLogs}
                 </button>
               </>
             ) : null
           }
         >
-          {content.body}
+          {top ? (
+            <EmbeddedView key={`${stack.length}:${top.type}:${top.sid}`} view={top} runId={rid} me={user} onNavigate={navigate} onPush={push} />
+          ) : (
+            content.body
+          )}
         </Dialog>
       ) : null}
     </figure>

@@ -964,7 +964,12 @@ function Overview({ svc, runId, connKey, canControl, egress = [], cfgServes = []
   );
 }
 
-export default function ServicePage({ runId, serviceId, me }) {
+/**
+ * Service page of a run (#/runs/:runId/services/:serviceId).
+ * `embedded` (container topology dialog): no "← 대시보드" back link (the dialog has its own back button); when
+ * `onOpenLogs` is given the "로그" button calls it instead of navigating to the logs page.
+ */
+export default function ServicePage({ runId, serviceId, me, embedded = false, onOpenLogs }) {
   useLang();
   const [tab, setTab] = useState('overview');
   const [svc, setSvc] = useState(null);
@@ -1067,9 +1072,9 @@ export default function ServicePage({ runId, serviceId, me }) {
   ];
 
   return (
-    <section className="page">
+    <section className={`page${embedded ? ' svc-embedded' : ''}`} data-embedded={embedded ? 'true' : undefined}>
       <div className="toolbar">
-        <a className="dash-link" href={`#/runs/${enc(runId)}`}>{t('svc.back')}</a>
+        {!embedded && <a className="dash-link" href={`#/runs/${enc(runId)}`}>{t('svc.back')}</a>}
         <h1 className="page-title">{serviceId}</h1>
         {svc && <Pill value={svc.status || 'unknown'}>{svc.status || 'unknown'}</Pill>}
         {svc?.virtual && <span className="badge badge-virtual">virtual</span>}
@@ -1081,7 +1086,9 @@ export default function ServicePage({ runId, serviceId, me }) {
         {runInfo.egress.length > 0 && <span className="badge badge-warn dash-egress-badge" title={runInfo.egress.join(', ')}>{t('svc.egress')}</span>}
         <span className="spacer" />
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/services/${enc(serviceId)}/plan`}>{t('svc.planGap')}</a>
-        <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs?service=${enc(serviceId)}`}>{t('svc.logs')}</a>
+        {embedded && onOpenLogs
+          ? <button type="button" className="btn btn-sm" data-action="svc-open-logs" onClick={onOpenLogs}>{t('svc.logs')}</button>
+          : <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs?service=${enc(serviceId)}`}>{t('svc.logs')}</a>}
         {canControl && <button type="button" className="btn btn-sm" disabled={busy} onClick={restart}>{t('svc.restart')}</button>}
       </div>
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadCoverage(); }} />

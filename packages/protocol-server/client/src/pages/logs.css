@@ -131,3 +131,7 @@
   .tl-row { grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 6px; }
   .tl-row .tl-time { display: none; }
 }
+
+/* Embedded in the container topology dialog (z-index 60): the event drawer must stack above that dialog. */
+.logs-embedded .drawer-backdrop { z-index: 80; }
+.logs-embedded .drawer { z-index: 81; }

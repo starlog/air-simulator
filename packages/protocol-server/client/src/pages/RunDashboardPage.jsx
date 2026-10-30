@@ -1420,7 +1420,7 @@ export default function RunDashboardPage({ runId, me }) {
                 ))}
               </div>
               {topoView === 'containers'
-                ? <ContainerTopology runId={runId} run={run} layout={topoLayout} peers={peers} statusOverrides={overrides} />
+                ? <ContainerTopology runId={runId} run={run} layout={topoLayout} peers={peers} statusOverrides={overrides} me={me} />
                 : <Topology runId={runId} layout={topoLayout} peers={peers} />}
             </>
           )}

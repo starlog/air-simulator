@@ -453,13 +453,29 @@ function writeHashQuery(runId, state) {
   if (window.location.hash !== next) window.history.replaceState(null, '', next);
 }
 
-function useHashQuery(runId) {
-  const [state, setState] = useState(readHashQuery);
+/** Filters given as a prop (embedded mode): only the known filter keys with a non-empty string value. */
+function pickFilters(src) {
+  const out = {};
+  if (!src || typeof src !== 'object') return out;
+  for (const k of [...FILTER_KEYS, 'q']) {
+    const v = src[k];
+    if (v !== undefined && v !== null && v !== '' && v !== false) out[k] = v === true ? 'true' : String(v);
+  }
+  return out;
+}
+
+/**
+ * Filter state of the page. Normally kept in the URL hash (`#/runs/:id/logs?service=...`, replaceState); with
+ * `embedded` it lives in component state only, seeded from `initial`, and the hash is never read or written.
+ */
+function useHashQuery(runId, embedded = false, initial = undefined) {
+  const [state, setState] = useState(() => (embedded ? pickFilters(initial) : readHashQuery()));
   useEffect(() => {
+    if (embedded) return undefined;
     const onChange = () => setState(readHashQuery());
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
-  }, []);
+  }, [embedded]);
   const update = useCallback((patch) => {
     setState((prev) => {
       const next = { ...prev };
@@ -467,14 +483,14 @@ function useHashQuery(runId) {
         if (v === '' || v === null || v === undefined || v === false) delete next[k];
         else next[k] = v === true ? 'true' : v;
       }
-      writeHashQuery(runId, next);
+      if (!embedded) writeHashQuery(runId, next);
       return next;
     });
-  }, [runId]);
+  }, [runId, embedded]);
   const reset = useCallback(() => {
-    writeHashQuery(runId, {});
+    if (!embedded) writeHashQuery(runId, {});
     setState({});
-  }, [runId]);
+  }, [runId, embedded]);
   return [state, update, reset];
 }
 
@@ -681,16 +697,21 @@ function sampleMatches(row, f) {
 
 // ---- main page ----
 
-export default function LogsPage({ runId }) {
+/**
+ * Traffic log explorer of a run (#/runs/:runId/logs?<filters>).
+ * `embedded` (container topology dialog): filters live in component state seeded from `initialFilters`
+ * (e.g. { service }), the URL hash is never read or written, and the event drawer stacks above the host dialog.
+ */
+export default function LogsPage({ runId, embedded = false, initialFilters }) {
   useLang();
-  const [filters, updateFilters, resetFilters] = useHashQuery(runId);
+  const [filters, updateFilters, resetFilters] = useHashQuery(runId, embedded, initialFilters);
   const [rows, setRows] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [live, setLive] = useState(true);
   const [buffered, setBuffered] = useState([]);
-  const [selectedId, setSelectedId] = useState(readHashEvent);
+  const [selectedId, setSelectedId] = useState(() => (embedded ? null : readHashEvent()));
   const [searchText, setSearchText] = useState(filters.q || '');
   const [searchInfo, setSearchInfo] = useState(null); // { q, from, to, truncated }
   const [searchError, setSearchError] = useState(null);
@@ -838,8 +859,8 @@ export default function LogsPage({ runId }) {
   const hasFilter = Object.keys(filterParams(filters)).length > 0;
 
   return (
-    <section className="page logs-page">
-      <h1 className="page-title">{t('logs.title')} <span className="muted mono" style={{ fontSize: 13 }}>{runId}</span></h1>
+    <section className={`page logs-page${embedded ? ' logs-embedded' : ''}`} data-embedded={embedded ? 'true' : undefined}>
+      {!embedded && <h1 className="page-title">{t('logs.title')} <span className="muted mono" style={{ fontSize: 13 }}>{runId}</span></h1>}
 
       <div className="logs-filters">
         <label>{t('logs.filter.service')}
@@ -951,7 +972,7 @@ export default function LogsPage({ runId }) {
         </button>
       )}
 
-      <div className="logs-table" ref={scrollRef} style={{ height: 'calc(100vh - 360px)', minHeight: 280 }}>
+      <div className="logs-table" ref={scrollRef} style={{ height: embedded ? 'calc(90vh - 400px)' : 'calc(100vh - 360px)', minHeight: 280 }}>
         <div className="logs-grid logs-head">
           <span>{t('logs.col.time')}</span>
           <span>{t('logs.col.direction')}</span>

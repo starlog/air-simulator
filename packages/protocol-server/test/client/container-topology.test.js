@@ -821,28 +821,151 @@ test('dialog: edges — observed calls with errors and p50/p95, chain segments, 
   }
 });
 
-test('dialog: "서비스 화면 열기" and "트래픽 로그 보기" are the only navigation', async () => {
+// Requests of the pages embedded in the dialog. The service page uses the recorded run + coverage of this recording
+// and the recorded (empty) open-connections list (fixtures/events-open.json); /me is fixtures/me.json. The
+// container-topology recording holds no traffic events, so the traffic log list and the event detail are the
+// ones recorded by record-logs-m4c.mjs (fixtures/logs-m4c.json, another run of the same server) served as is;
+// only the request URL is this run's.
+const m4c = loadFixture('logs-m4c');
+const m4cList = () => clone(m4c.responses[`/api/sim/runs/${m4c._recorded.runId}/events?limit=100`]);
+const m4cEventId = m4c._recorded.events.replica0;
+const m4cEvent = () => clone(m4c.responses[`/api/sim/runs/${m4c._recorded.runId}/events/${m4cEventId}`]);
+const meFx = loadFixture('me');
+const embedRoutes = (s) => ({
+  ...logRoutes(),
+  'GET /api/sim/me': () => clone(meFx.body),
+  [`GET ${BASE}`]: () => ({ status: 200, body: clone(s.run) }),
+  [`GET ${BASE}/coverage`]: () => clone(s.coverage),
+  [`GET ${BASE}/events?serviceId=inventory-api&phase=open&limit=200`]: () => clone(openEvents),
+  [`GET ${BASE}/events?service=inventory-api&limit=100`]: () => m4cList(),
+  [`GET ${BASE}/events?service=order-web&limit=100`]: () => m4cList(),
+  [`GET ${BASE}/events/${m4cEventId}`]: () => m4cEvent(),
+});
+const viewEmbed = (s, extra = {}, opts = {}) =>
+  view({ runId: RUN_ID, run: s.run, layout: s.layout, peers: s.peers.body.series, ...extra }, { fetch: fixtureFetch(embedRoutes(s)), ...opts });
+const eventRequests = (r) => r.requests.map((q) => new URL(q.url, 'http://localhost')).filter((u) => u.pathname.endsWith('/events'));
+
+test('dialog: "서비스 화면 열기" shows the real service page inside the dialog; the hash does not change; ← 뒤로 returns', async () => {
   const s = recorded();
-  let r = await viewLogs(s);
+  const r = await viewEmbed(s);
   try {
     await click(r, targetsOf(r, 'inventory-api')[0]);
     assert.equal(r.window.location.hash, '#/');
+    assert.equal(dlgTitle(r), 'inventory-api Target');
+    assert.equal(dialog(r).getAttribute('data-view'), 'info');
+    assert.ok(!dialog(r).classList.contains('ctopo-dlg-wide'));
+    assert.equal(dialog(r).querySelector('[data-action="back"]'), null);
     const btn = dialog(r).querySelector('[data-action="open-service"]');
     assert.equal(r.textOf(btn), '서비스 화면 열기');
     await r.click(btn);
-    assert.equal(r.window.location.hash, `#/runs/${RUN_ID}/services/inventory-api`);
-    assert.equal(dialog(r), null);
+
+    // Same dialog, large size, service page view with its own title, tabs and overview (recorded run document).
+    assert.ok(dialog(r));
+    assert.equal(r.window.location.hash, '#/');
+    assert.equal(dialog(r).getAttribute('data-view'), 'service');
+    assert.ok(dialog(r).classList.contains('ctopo-dlg-wide'));
+    assert.equal(dlgTitle(r), 'inventory-api · 서비스 화면');
+    const embed = dialog(r).querySelector('[data-testid="ctopo-embed"][data-view="service"]');
+    assert.ok(embed);
+    assert.equal(r.textOf(embed.querySelector('h1.page-title')), 'inventory-api');
+    assert.deepEqual([...embed.querySelectorAll('[role=tab]')].map((el) => r.textOf(el)), ['개요', '커버리지', '보낸 요청', '컨테이너 로그', '적합성', 'Plan']);
+    const doc = s.run.services.find((x) => x.serviceId === 'inventory-api');
+    await r.waitFor(() => r.textOf(embed).includes(doc.image.ref));
+    // Embedded: no "← 대시보드" link; the footer has no open-service / open-logs buttons.
+    assert.ok(!r.textOf(embed).includes('← 대시보드'));
+    assert.equal(embed.querySelector(`a[href="#/runs/${RUN_ID}"]`), null);
+    assert.equal(dialog(r).querySelector('[data-action="open-service"]'), null);
+    assert.equal(dialog(r).querySelector('[data-action="open-logs"]'), null);
+    // /me was fetched once for the page (no `me` prop) and the run, coverage and open connections were requested.
+    assert.equal(r.requests.filter((q) => q.url.endsWith('/api/sim/me')).length, 1);
+    assert.ok(r.requests.some((q) => q.url.endsWith(`${BASE}/coverage`)));
+    assert.equal(r.window.location.hash, '#/');
+
+    // ← 뒤로 returns to the element details (same dialog, normal size).
+    const back = dialog(r).querySelector('[data-action="back"]');
+    assert.equal(r.textOf(back), '← 뒤로');
+    await r.click(back);
+    assert.equal(dialog(r).getAttribute('data-view'), 'info');
+    assert.equal(dlgTitle(r), 'inventory-api Target');
+    assert.ok(!dialog(r).classList.contains('ctopo-dlg-wide'));
+    assert.equal(dialog(r).querySelector('[data-testid="ctopo-embed"]'), null);
+    assert.ok(dialog(r).querySelector('[data-action="open-service"]'));
+    assert.equal(r.window.location.hash, '#/');
+    assertNoErrors(r);
   } finally {
     await r.unmount();
   }
-  r = await viewLogs(s);
+});
+
+test('dialog: "트래픽 로그 보기" shows the logs table filtered to the service; the hash does not change; Escape closes the drawer only', async () => {
+  const s = recorded();
+  const r = await viewEmbed(s);
   try {
-    await click(r, proxyEl(r, 'order-web'));
+    await click(r, proxyEl(r, 'inventory-api'));
     const btn = dialog(r).querySelector('[data-action="open-logs"]');
     assert.equal(r.textOf(btn), '트래픽 로그 보기');
     await r.click(btn);
-    assert.equal(r.window.location.hash, `#/runs/${RUN_ID}/logs?service=order-web`);
+    assert.equal(r.window.location.hash, '#/');
+    assert.equal(dialog(r).getAttribute('data-view'), 'logs');
+    assert.ok(dialog(r).classList.contains('ctopo-dlg-wide'));
+    assert.equal(dlgTitle(r), 'inventory-api · 트래픽 로그');
+    const embed = dialog(r).querySelector('[data-testid="ctopo-embed"][data-view="logs"]');
+    assert.ok(embed.querySelector('.logs-page.logs-embedded'));
+
+    // The events request carries service=inventory-api and the service filter input shows it.
+    const list = m4cList();
+    await r.waitFor(() => embed.querySelectorAll('.logs-row').length === list.items.length);
+    const reqs = eventRequests(r).filter((u) => u.pathname === `${BASE}/events`);
+    // (StrictMode runs the load effect twice; every request carries the filter.)
+    assert.ok(reqs.length >= 1);
+    for (const u of reqs) assert.equal(u.search, '?service=inventory-api&limit=100');
+    assert.equal(embed.querySelector('.logs-filters input').value, 'inventory-api');
+    assert.equal(r.window.location.hash, '#/');
+
+    // Event drawer above the dialog; Escape closes only the drawer, a second Escape the dialog.
+    await r.click(embed.querySelector(`.logs-row[data-event-id="${m4cEventId}"]`));
+    await r.waitFor(() => embed.querySelector('.drawer .logs-drawer .actions'));
+    assert.ok(embed.querySelector('.logs-embedded .drawer'));
+    assert.equal(r.window.location.hash, '#/');
+    await press(r, embed.querySelector('.drawer'), 'Escape');
+    assert.equal(embed.querySelector('.drawer'), null);
+    assert.ok(dialog(r));
+    assert.equal(dialog(r).getAttribute('data-view'), 'logs');
+    await press(r, dialog(r), 'Escape');
     assert.equal(dialog(r), null);
+    assert.equal(r.window.location.hash, '#/');
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('dialog: service page "로그" opens the logs view in the dialog; an in-page link closes the dialog, then navigates', async () => {
+  const s = recorded();
+  const r = await viewEmbed(s, { me: meFx.body.user });
+  try {
+    await click(r, proxyEl(r, 'inventory-api'));
+    await r.click(dialog(r).querySelector('[data-action="open-service"]'));
+    await r.waitFor(() => r.requests.some((q) => q.url.endsWith(`${BASE}/coverage`)));
+    // `me` was given: the service page needs no /me request.
+    assert.equal(r.requests.filter((q) => q.url.endsWith('/api/sim/me')).length, 0);
+    const svcLogs = dialog(r).querySelector('[data-action="svc-open-logs"]');
+    assert.equal(r.textOf(svcLogs), '로그');
+    await r.click(svcLogs);
+    assert.equal(dialog(r).getAttribute('data-view'), 'logs');
+    assert.equal(r.window.location.hash, '#/');
+    await r.waitFor(() => eventRequests(r).some((u) => u.pathname === `${BASE}/events` && u.searchParams.get('service') === 'inventory-api'));
+    // Back pops one level (logs -> service page -> element details).
+    await r.click(dialog(r).querySelector('[data-action="back"]'));
+    assert.equal(dialog(r).getAttribute('data-view'), 'service');
+
+    // "Plan 격차" is a page link: the dialog closes and the hash moves to the plan gap page.
+    const planLink = [...dialog(r).querySelectorAll('a')].find((a) => r.textOf(a) === 'Plan 격차');
+    assert.ok(planLink);
+    await r.click(planLink);
+    assert.equal(dialog(r), null);
+    assert.equal(r.window.location.hash, `#/runs/${RUN_ID}/services/inventory-api/plan`);
+    assertNoErrors(r);
   } finally {
     await r.unmount();
   }

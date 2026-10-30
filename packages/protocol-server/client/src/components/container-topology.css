@@ -272,6 +272,21 @@
   font-size: 16px;
   overflow-wrap: anywhere;
 }
+/* Large size while the dialog shows an embedded page (service page / traffic logs); the body scrolls inside. */
+.ctopo-dlg.ctopo-dlg-wide {
+  max-width: min(1400px, 96vw);
+  height: 90vh;
+  max-height: 90vh;
+  font-size: 14px;
+}
+.ctopo-dlg-back { flex: none; white-space: nowrap; }
+.ctopo-dlg-body-wide { padding: 4px 16px 16px; }
+.ctopo-embed { min-width: 0; }
+.ctopo-embed > .page { margin: 0; padding: 0; min-width: 0; }
+.ctopo-embed .page-title { margin: 0; font-size: 18px; }
+/* Embedded pages keep their own link / button colours (not the accent of the dialog's detail links). */
+.ctopo-dlg .ctopo-embed a.btn { color: var(--fg); overflow-wrap: normal; }
+.ctopo-dlg .ctopo-embed a.btn-primary { color: var(--accent-fg); }
 .ctopo-dlg-x {
   flex: none;
   width: 30px;
@@ -334,6 +349,7 @@
   .ctopo-dl-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .ctopo-dlg-backdrop { padding: 8px; }
   .ctopo-dlg { max-height: calc(100vh - 16px); }
+  .ctopo-dlg.ctopo-dlg-wide { max-width: 100%; height: calc(100vh - 16px); max-height: calc(100vh - 16px); }
 }
 .ctopo-id { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
 .ctopo-id-full { flex-basis: 100%; color: var(--fg-muted); font-size: 11px; overflow-wrap: anywhere; }
