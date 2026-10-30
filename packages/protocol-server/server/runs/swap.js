@@ -7,7 +7,8 @@
 //   3. stop (and remove) the old Target;
 //   4. save the new plan as revision +1 and send `plan.updated`;
 //   5. create/start the new Target (files re-injected) - virtual -> real first creates the service network and
-//      connects the proxy to it;
+//      recreates the service's proxy with it (the proxy binds its interfaces only at start), waits for its ready
+//      report and repeats swap.begin to it, all before plan.updated;
 //   6. health -> `{ type: 'swap.end' }` -> status healthy.
 // A failure after the stop rolls back to the previous image id and plan (saved as a new revision).
 //
@@ -98,7 +99,8 @@ async function patchSwap(store, runId, swapId, patch) {
  *   { store, publish(runId, type, data), log,
  *     acquire(runId, serviceId) -> handle, release(handle), validate(handle, to) -> candidate,
  *     snapshot(handle) -> previous state, setStatus(handle, status, reason?, extra?), control(handle, command),
- *     removeTarget(handle), ensureServiceNetwork(handle), applyPlan(handle, plan) -> revision,
+ *     removeTarget(handle), ensureServiceNetwork(handle), refreshProxy?(handle) -> recreated (boolean),
+ *     applyPlan(handle, plan) -> revision,
  *     applyService(handle, state), startTarget(handle), targetHealth(handle) -> { state, ... },
  *     aborted(handle) -> boolean, finished(handle), replicas?(handle) -> number }
  * @param {{ runId: string, serviceId: string, to: object, actor?: object, swapId?: string }} req
@@ -159,7 +161,7 @@ export async function runSwap(ops, { runId, serviceId, to, actor, swapId } = {})
 
 async function execute(ops, h, { runId, serviceId, swapId, candidate, from, record }) {
   const log = ops.log || {};
-  const stage = { begun: false, stopped: false, planApplied: false, newTarget: false };
+  const stage = { begun: false, stopped: false, planApplied: false, newTarget: false, proxyFailed: false };
   let outcome;
   try {
     // 2. swapping + swap.begin (the proxy answers bypass requests with 503 swapping).
@@ -174,7 +176,21 @@ async function execute(ops, h, { runId, serviceId, swapId, candidate, from, reco
     }
     abortCheck(ops, h);
     // virtual -> real: service network + proxy connect before the Target exists.
-    if (!candidate.virtual) await ops.ensureServiceNetwork(h);
+    if (!candidate.virtual) {
+      await ops.ensureServiceNetwork(h);
+      // The proxy discovers its interfaces only at start: a proxy without the svc subnet is recreated with it and
+      // must be ready (and swapping) before the new plan and Target. Real -> real keeps its proxy untouched.
+      if (from.virtual && typeof ops.refreshProxy === 'function') {
+        let recreated;
+        try {
+          recreated = await ops.refreshProxy(h);
+        } catch (err) {
+          stage.proxyFailed = !ops.aborted(h);
+          throw err;
+        }
+        if (recreated) await ops.control(h, { type: 'swap.begin', swapId });
+      }
+    }
     // 4. New plan (revision +1) + plan.updated.
     stage.planApplied = true;
     stage.planRevision = await ops.applyPlan(h, candidate.plan);
@@ -240,7 +256,8 @@ async function rollback(ops, h, { swapId, from, stage, error }) {
     if (stage.newTarget) await ops.removeTarget(h);
     if (stage.planApplied) out.rollbackPlanRevision = await ops.applyPlan(h, from.plan, { rollback: true });
     if (stage.planApplied) await ops.applyService(h, from);
-    let state = 'healthy';
+    // A proxy that was recreated but never became ready cannot be restored.
+    let state = stage.proxyFailed ? 'proxy-failed' : 'healthy';
     if (!from.virtual && stage.stopped) {
       await ops.startTarget(h);
       const health = await ops.targetHealth(h);
@@ -251,7 +268,10 @@ async function rollback(ops, h, { swapId, from, stage, error }) {
       await ops.setStatus(h, 'healthy', `swap ${swapId} rolled back`);
     } else {
       out.status = 'failed';
-      out.rollbackError = { code: 'rollback-unhealthy', message: `the previous Target is ${state} after the rollback` };
+      out.rollbackError = {
+        code: 'rollback-unhealthy',
+        message: state === 'proxy-failed' ? 'the service proxy is not ready after the rollback' : `the previous Target is ${state} after the rollback`,
+      };
       await ops.setStatus(h, state === 'aborted' ? 'exited' : state, 'rollback-unhealthy');
     }
   } catch (err) {

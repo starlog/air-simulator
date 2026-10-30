@@ -258,6 +258,9 @@ function fakeDocker({ images = defaultImages(), registry = {}, pullError = null 
     async stop(id) {
       const c = containers.get(id);
       calls.push(['stop', c?.name ?? id]);
+      // d.stopError(container) -> error to throw (real adapter shapes), undefined to stop normally.
+      const err = d.stopError?.(c);
+      if (err) throw err;
       if (c) c.state = 'exited';
     },
     async remove(id) {
@@ -266,10 +269,15 @@ function fakeDocker({ images = defaultImages(), registry = {}, pullError = null 
     },
     async inspectContainer(id) {
       const c = containers.get(id);
-      if (!c) throw new HttpError(502, 'docker-error', `no such container: ${id}`);
+      // Real adapter shape (docker.js toHttpError): engine 404 -> HttpError 502 docker-error + details.engineStatus.
+      if (!c) throw new HttpError(502, 'docker-error', `(HTTP code 404) no such container - No such container: ${id}`, { engineStatus: 404 });
+      // d.inspectError(container) -> error to throw, undefined to answer normally.
+      const failure = d.inspectError?.(c);
+      if (failure) throw failure;
       return {
         Id: c.id,
         Name: `/${c.name}`,
+        Config: { Env: Object.entries(c.spec.env || {}).map(([k, v]) => `${k}=${v}`), Labels: clone(c.spec.labels) },
         RestartCount: 0,
         State: { Status: c.state, Running: c.state === 'running', Restarting: false, ExitCode: c.state === 'exited' ? 137 : 0 },
         HostConfig: { NetworkMode: c.spec.network?.name, PortBindings: {} },
@@ -659,34 +667,66 @@ test('new Target health failure rolls back to the previous image id and plan (ne
 
 // ── virtual <-> real ─────────────────────────────────────────────────────────
 
-test('virtual -> real: creates the service network, connects the proxy, then starts the Target', async () => {
+/**
+ * Makes waitForProxyReady observable: records ['ready', serviceId] in the docker calls and, like the real ingest
+ * (handleReady), marks the service record ready. `fail(serviceId)` -> rejection message (never ready).
+ */
+function observeReady(env, { fail } = {}) {
+  env.ingest.waitForProxyReady = async (runId, serviceId) => {
+    env.docker.calls.push(['ready', serviceId]);
+    const msg = fail?.(serviceId);
+    if (msg) throw new Error(msg);
+    await env.store.services.upsert(runId, serviceId, { 'proxy.ready': true, 'proxy.status': 'ready' });
+    return true;
+  };
+}
+
+const envOf = (c) => c.spec.env || {};
+
+test('virtual -> real: creates the service network, recreates the proxy with the svc subnet, waits ready, then starts the Target', async () => {
   const env = setup();
   const runId = await startRunning(env);
+  observeReady(env);
   const before = await env.store.runs.get(runId);
   const ledgerTopo = before.topology.services.find((t) => t.serviceId === 'ledger');
   assert.equal(ledgerTopo.networks.svc, undefined);
   const proxyName = `airsim_${runId}_ledger_proxy`;
-  const proxyId = containerOf(env, proxyName).id;
+  const oldProxy = clone(containerOf(env, proxyName));
+  const oldSubnets = JSON.parse(envOf(oldProxy).AIRSIM_SUBNETS);
+  assert.equal(oldSubnets.svc, undefined, 'the virtual proxy starts without a svc subnet');
+  const tokenHash = (await env.store.services.get(runId, 'ledger')).tokenHash;
   const netName = `airsim_${runId}_svc_ledger`;
   const targetName = `airsim_${runId}_ledger`;
   const mark = env.docker.calls.length;
+  const sentMark = env.ingest.sent.length;
 
-  const { done } = await env.controller.swapService(runId, 'ledger', { image: 'acme/ledger:1' }, { actor: ACTOR });
+  const { swapId, done } = await env.controller.swapService(runId, 'ledger', { image: 'acme/ledger:1' }, { actor: ACTOR });
   const final = await done;
   assert.equal(final.status, 'done', JSON.stringify(final.error));
   assert.deepEqual(final.from, { image: null, imageId: null, planRevision: 1, virtual: true });
   assert.deepEqual(final.to, { image: 'acme/ledger:1', imageId: 'sha256:ledger-v1', planRevision: 2, virtual: false });
 
+  // Order: network, proxy recreated (old one stopped + removed first, same name), ready awaited, swap.begin again
+  // to the new proxy, and only then plan.updated, the Target and swap.end.
   const calls = env.docker.calls.slice(mark).filter((c) => c[0] !== 'imageInspect');
   assert.deepEqual(calls, [
     ['control', 'ledger', 'swap.begin'],
     ['createNetwork', netName],
     ['connectNetwork', proxyName, netName],
+    ['stop', proxyName],
+    ['remove', proxyName],
+    ['createContainer', proxyName, 'proxy'],
+    ['connectNetwork', proxyName, ledgerTopo.networks.sim.name],
+    ['connectNetwork', proxyName, netName],
+    ['start', proxyName],
+    ['ready', 'ledger'],
+    ['control', 'ledger', 'swap.begin'],
     ['control', 'ledger', 'plan.updated'],
     ['createContainer', targetName, 'target'],
     ['start', targetName],
     ['control', 'ledger', 'swap.end'],
   ]);
+  assert.deepEqual(env.ingest.sent.slice(sentMark).filter((x) => x.command.type === 'swap.begin').map((x) => x.command.swapId), [swapId, swapId]);
   // The new network is an internal /26 inside the run /20 that no other network uses.
   const net = env.docker.networks.get(netName);
   assert.equal(net.internal, true);
@@ -695,10 +735,26 @@ test('virtual -> real: creates the service network, connects the proxy, then sta
   assert.equal(others.includes(net.subnet), false);
   const base = before.topology.subnet.split('/')[0].split('.').slice(0, 2).join('.');
   assert.ok(net.subnet.startsWith(`${base}.`) && net.subnet.endsWith('/26'), net.subnet);
-  // Proxy connected with the other services as aliases; Target on the new network.
-  const proxy = env.docker.containers.get(proxyId);
+  // New proxy: AIRSIM_SUBNETS with the svc subnet, same token / env / volumes / labels / ctl + sim addresses,
+  // connected to the svc network with the other services as aliases. Target on the new network.
+  assert.equal(env.docker.containers.has(oldProxy.id), false, 'old proxy removed');
+  const proxy = containerOf(env, proxyName);
+  assert.notEqual(proxy.id, oldProxy.id);
+  assert.equal(proxy.state, 'running');
   const run = await env.store.runs.get(runId);
   const topo = run.topology.services.find((t) => t.serviceId === 'ledger');
+  assert.deepEqual(JSON.parse(envOf(proxy).AIRSIM_SUBNETS), { ...oldSubnets, svc: net.subnet });
+  const { AIRSIM_SUBNETS: _n, ...newRest } = envOf(proxy);
+  const { AIRSIM_SUBNETS: _o, ...oldRest } = envOf(oldProxy);
+  assert.deepEqual(newRest, oldRest, 'same env apart from AIRSIM_SUBNETS (ingest token kept)');
+  assert.equal(envOf(proxy).AIRSIM_TOKEN, 'tok-ledger');
+  assert.equal((await env.store.services.get(runId, 'ledger')).tokenHash, tokenHash, 'no new token issued');
+  assert.deepEqual(proxy.spec.mounts, oldProxy.spec.mounts, 'same spool volume');
+  assert.ok(proxy.spec.mounts.some((m) => m.source === `airsim_${runId}_ledger_spool`));
+  assert.deepEqual(proxy.spec.labels, oldProxy.spec.labels);
+  assert.deepEqual(proxy.spec.network, oldProxy.spec.network);
+  assert.deepEqual(proxy.spec.publish, oldProxy.spec.publish);
+  assert.equal(proxy.networks[ledgerTopo.networks.sim.name].IPAddress, ledgerTopo.networks.sim.ip);
   assert.equal(proxy.networks[netName].IPAddress, topo.networks.svc.proxyIp);
   assert.deepEqual(proxy.networks[netName].Aliases.sort(), ['store', 'web']);
   const target = containerOf(env, targetName);
@@ -718,15 +774,92 @@ test('virtual -> real: creates the service network, connects the proxy, then sta
   assert.equal(rec.image.id, 'sha256:ledger-v1');
   assert.equal(rec.docker.targetId, target.id);
   assert.equal(rec.docker.targetIp, topo.networks.svc.targetIp);
+  assert.equal(rec.docker.proxyId, proxy.id, 'services doc follows the new proxy');
+  assert.equal(rec.proxy.ready, true);
   assert.equal(rec.serves[0].supportedVersion, '1.0.0');
   const plan = planOf(env, runId, 'ledger', 2);
   assert.equal(plan.protocols[0].supported.version, '1.0.0');
   assert.equal(planOf(env, runId, 'ledger', 1).protocols[0].supported, null);
   for (const sid of ['web', 'store']) assert.deepEqual(callsAbout(env.docker.calls.slice(mark), sid), []);
 
-  // Teardown removes the new network with the run.
+  // Docker events of the replaced proxy are ignored; the new one is the tracked proxy of the service.
+  const ctlRun = await env.controller.getRun(runId);
+  assert.equal(ctlRun.status, 'running');
+
+  // Teardown removes the new network and the new proxy with the run.
   await env.controller.stopRun(runId);
   assert.equal(env.docker.networks.has(netName), false);
+  assert.equal(containerOf(env, proxyName), undefined);
+});
+
+test('virtual -> real: the new proxy never becomes ready -> failed, proxy-failed, no plan.updated and no Target', async () => {
+  const env = setup();
+  const runId = await startRunning(env);
+  observeReady(env, { fail: (sid) => (sid === 'ledger' ? 'proxy not ready within 1000ms' : null) });
+  const proxyName = `airsim_${runId}_ledger_proxy`;
+  const targetName = `airsim_${runId}_ledger`;
+  const mark = env.docker.calls.length;
+  const frameMark = env.frames.length;
+  const { done } = await env.controller.swapService(runId, 'ledger', { image: 'acme/ledger:1' }, { actor: ACTOR });
+  const final = await done;
+  assert.equal(final.status, 'failed');
+  assert.equal(final.error.code, 'proxy-not-ready');
+  assert.equal(final.error.details.serviceId, 'ledger');
+  assert.match(final.error.details.logs, /ingest-unreachable/);
+  assert.equal(final.error.rollback.code, 'rollback-unhealthy');
+
+  const calls = env.docker.calls.slice(mark).filter((c) => c[0] !== 'imageInspect');
+  const at = (c) => calls.findIndex((x) => JSON.stringify(x) === JSON.stringify(c));
+  assert.ok(at(['ready', 'ledger']) > at(['start', proxyName]), JSON.stringify(calls));
+  assert.equal(calls.some((c) => c[0] === 'control' && c[2] === 'plan.updated'), false, 'no plan.updated');
+  assert.equal(containerOf(env, targetName), undefined, 'no Target created');
+  assert.deepEqual(calls[calls.length - 1], ['control', 'ledger', 'swap.end']);
+  assert.deepEqual(revisionsOf(env, runId, 'ledger'), [1]);
+  const rec = await env.store.services.get(runId, 'ledger');
+  assert.equal(rec.status, 'proxy-failed');
+  assert.equal(rec.virtual, true, 'still virtual');
+  assert.equal(rec.planRevision, 1);
+  assert.equal(rec.docker.proxyId, containerOf(env, proxyName).id);
+  const run = await env.store.runs.get(runId);
+  assert.equal(run.config.services.find((s) => s.id === 'ledger').virtual, true);
+  assert.equal(run.swaps[0].status, 'failed');
+  assert.deepEqual(env.frames.slice(frameMark).filter((f) => f.type === 'swap').map((f) => f.data.status), ['running', 'failed']);
+  assert.equal(env.frames.slice(frameMark).some((f) => f.type === 'plan.updated'), false);
+  await env.controller.stopRun(runId);
+});
+
+test('virtual -> real: engine errors on the old proxy (real adapter shapes) still end with a recreated proxy', async () => {
+  const env = setup();
+  const runId = await startRunning(env);
+  observeReady(env);
+  const proxyName = `airsim_${runId}_ledger_proxy`;
+  const oldId = containerOf(env, proxyName).id;
+  const netName = `airsim_${runId}_svc_ledger`;
+  // inspect and stop fail like docker.js toHttpError: HttpError 502 docker-error + details.engineStatus.
+  env.docker.inspectError = (c) => (c.id === oldId ? new HttpError(502, 'docker-error', '(HTTP code 500) server error - inspect failed', { engineStatus: 500 }) : undefined);
+  env.docker.stopError = (c) => (c?.id === oldId ? new HttpError(502, 'docker-error', '(HTTP code 500) server error - stop failed', { engineStatus: 500 }) : undefined);
+  const issued = [];
+  const issue = env.ingest.issueToken;
+  env.ingest.issueToken = async (rid, sid) => {
+    issued.push(sid);
+    return issue(rid, sid);
+  };
+  const { done } = await env.controller.swapService(runId, 'ledger', { image: 'acme/ledger:1' }, { actor: ACTOR });
+  const final = await done;
+  env.docker.inspectError = null;
+  env.docker.stopError = null;
+  assert.equal(final.status, 'done', JSON.stringify(final.error));
+  const proxy = containerOf(env, proxyName);
+  assert.notEqual(proxy.id, oldId);
+  assert.equal(env.docker.containers.has(oldId), false);
+  const net = env.docker.networks.get(netName);
+  assert.equal(JSON.parse(envOf(proxy).AIRSIM_SUBNETS).svc, net.subnet);
+  // The old env was unreadable: a new ingest token was issued for the new proxy.
+  assert.deepEqual(issued, ['ledger']);
+  assert.equal(envOf(proxy).AIRSIM_TOKEN, 'tok-ledger');
+  assert.equal((await env.store.services.get(runId, 'ledger')).docker.proxyId, proxy.id);
+  assert.equal((await env.store.services.get(runId, 'ledger')).status, 'healthy');
+  await env.controller.stopRun(runId);
 });
 
 test('real -> virtual: removes the Target, compiles an all-simulate plan, no new container', async () => {
@@ -760,9 +893,21 @@ test('real -> virtual: removes the Target, compiles an all-simulate plan, no new
   // The audit tick ignores the (now virtual) service and the run stays running.
   await env.controller.audit(runId);
   assert.equal((await env.store.runs.get(runId)).status, 'running');
-  // ...and it can be swapped back to a real image on the kept service network.
+  // ...and it can be swapped back to a real image on the kept service network; its proxy already has the svc
+  // subnet, so it is neither recreated nor reconnected.
+  const proxyId = containerOf(env, `airsim_${runId}_store_proxy`).id;
+  const backMark = env.docker.calls.length;
   const back = await env.controller.swapService(runId, 'store', { image: 'acme/store:1' }, { actor: ACTOR });
   assert.equal((await back.done).status, 'done');
+  assert.equal(containerOf(env, `airsim_${runId}_store_proxy`).id, proxyId);
+  assert.deepEqual(env.docker.calls.slice(backMark).filter((c) => c[0] !== 'imageInspect'), [
+    ['control', 'store', 'swap.begin'],
+    ['control', 'store', 'plan.updated'],
+    ['createContainer', targetName, 'target'],
+    ['putFiles', targetName],
+    ['start', targetName],
+    ['control', 'store', 'swap.end'],
+  ]);
   assert.equal(containerOf(env, targetName).spec.image, 'sha256:store-v1');
   assert.deepEqual(revisionsOf(env, runId, 'store'), [1, 2, 3]);
   await env.controller.stopRun(runId);

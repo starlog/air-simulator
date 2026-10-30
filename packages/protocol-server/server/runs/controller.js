@@ -234,7 +234,8 @@ export function willRestart(policy, exitCode, restartCount = 0) {
  * Creates the run controller.
  * @param {object} ctx { config, store, docker, catalog, ingest, hub, log, controllerOptions? }.
  *   controllerOptions: { healthPollMs, auditIntervalMs, proxyReadyTimeoutMs, flushTimeoutMs,
- *   eventsRetryMs, eventsRetryMaxMs, dieVerifyMs, createRunTls? (Run CA factory, default tls/index.js) }.
+ *   eventsRetryMs, eventsRetryMaxMs, dieVerifyMs, controlConnectTimeoutMs, createRunTls? (Run CA factory, default
+ *   tls/index.js) }.
  * @returns {object} Controller API (prepare, createRun, getRun, listRuns, stopRun, restartService, swapService,
  *   deleteRun, reconcile, orphans, listOrphans, prune, audit, settled, close).
  */
@@ -247,6 +248,7 @@ export function createRunController(ctx) {
     eventsRetryMs: 500, // first resubscribe delay after the Docker event stream failed (doubles per failure)
     eventsRetryMaxMs: 30000,
     dieVerifyMs: 1000, // re-inspect a Target this long after a 'die' announced as 'restarting'
+    controlConnectTimeoutMs: 5000, // swap: wait this long for a recreated proxy's control channel
     ...(ctx.controllerOptions || {}),
   };
   const log = ctx.log || { info() {}, warn() {}, error() {}, debug() {} };
@@ -1068,6 +1070,43 @@ export function createRunController(ctx) {
     return new HttpError(504, 'proxy-not-ready', `air-proxy of ${serviceId} did not become ready: ${err.message}`, { serviceId, logs });
   }
 
+  /**
+   * Creates (not starts) the air-proxy container of a service from its current topology entry: AIRSIM_SUBNETS of
+   * every attached network (ctl, sim, svc when the service has one), TLS files, sim + svc network connections.
+   * Tracks the container and sets `s.proxyId`.
+   * @param {object} rt
+   * @param {object} s service runtime.
+   * @param {{ token: string, publish?: object[] }} o ingest token and host port bindings (expose).
+   * @returns {Promise<string>} container id.
+   */
+  async function createServiceProxy(rt, s, { token, publish: pub }) {
+    const t = s.topo;
+    // Replicas (M4 §S5, §X5): the proxy balances over every Target IP.
+    const targetHosts = s.replicaCount > 1 ? { AIRSIM_TARGET_HOSTS: JSON.stringify(repsOf(s).map((r) => r.ip)) } : {};
+    const tlsIds = proxyTlsServiceIds(rt, s);
+    const spec = proxyBaseSpec(rt, {
+      name: t.containers.proxy,
+      serviceId: s.serviceId,
+      role: 'proxy',
+      token,
+      mode: 'proxy',
+      subnetsEnv: { ...interfacesEnv(t, rt.topology), ...targetHosts },
+      ctl: t.networks.ctl,
+      publish: pub,
+      tls: tlsIds.length > 0,
+    });
+    const id = await docker().createContainer(spec);
+    track(rt, id, t.containers.proxy, 'proxy', s.serviceId);
+    s.proxyId = id;
+    // TLS files go into the mounted volume between create and start; the archive path must be the mount point.
+    if (tlsIds.length) await docker().putFiles(id, proxyTlsFiles(rt, tlsIds), { path: TLS_DIR });
+    await docker().connectNetwork(id, t.networks.sim.name, { ip: t.networks.sim.ip });
+    if (t.networks.svc) {
+      await docker().connectNetwork(id, t.networks.svc.name, { ip: t.networks.svc.proxyIp, aliases: t.proxyAliasesOnSvc || [] });
+    }
+    return id;
+  }
+
   async function startInfrastructure(rt) {
     const { runId, topology } = rt;
     for (const n of topology.networks) {
@@ -1091,31 +1130,8 @@ export function createRunController(ctx) {
     // Proxies (one per service, virtual included).
     for (const s of rt.services.values()) {
       checkStop(rt);
-      const t = s.topo;
       const token = await ctx.ingest.issueToken(runId, s.serviceId);
-      // Replicas (M4 §S5, §X5): the proxy balances over every Target IP.
-      const targetHosts = s.replicaCount > 1 ? { AIRSIM_TARGET_HOSTS: JSON.stringify(repsOf(s).map((r) => r.ip)) } : {};
-      const tlsIds = proxyTlsServiceIds(rt, s);
-      const spec = proxyBaseSpec(rt, {
-        name: t.containers.proxy,
-        serviceId: s.serviceId,
-        role: 'proxy',
-        token,
-        mode: 'proxy',
-        subnetsEnv: { ...interfacesEnv(t, topology), ...targetHosts },
-        ctl: t.networks.ctl,
-        publish: publishBy.get(s.serviceId),
-        tls: tlsIds.length > 0,
-      });
-      const id = await docker().createContainer(spec);
-      track(rt, id, t.containers.proxy, 'proxy', s.serviceId);
-      s.proxyId = id;
-      // TLS files go into the mounted volume between create and start; the archive path must be the mount point.
-      if (tlsIds.length) await docker().putFiles(id, proxyTlsFiles(rt, tlsIds), { path: TLS_DIR });
-      await docker().connectNetwork(id, t.networks.sim.name, { ip: t.networks.sim.ip });
-      if (t.networks.svc) {
-        await docker().connectNetwork(id, t.networks.svc.name, { ip: t.networks.svc.proxyIp, aliases: t.proxyAliasesOnSvc || [] });
-      }
+      const id = await createServiceProxy(rt, s, { token, publish: publishBy.get(s.serviceId) });
       await docker().start(id);
       await setServiceStatus(rt, s.serviceId, 'starting', 'proxy-starting', { 'docker.proxyId': id });
     }
@@ -2131,8 +2147,102 @@ export function createRunController(ctx) {
         : t)),
     };
     s.topo = rt.topology.services.find((t) => t.serviceId === serviceId);
+    h.networkCreated = true;
     await store().runs.update(runId, { topology: rt.topology, [`network.services.${serviceId}`]: net.subnet });
     await store().services.upsert(runId, serviceId, { 'docker.targetIp': net.targetIp });
+  }
+
+  /** `NAME=value` env list of a container inspect -> object ({} when unknown). */
+  function containerEnv(info) {
+    const out = {};
+    for (const e of Array.isArray(info?.Config?.Env) ? info.Config.Env : []) {
+      const i = String(e).indexOf('=');
+      if (i > 0) out[e.slice(0, i)] = e.slice(i + 1);
+    }
+    return out;
+  }
+
+  /** svc subnet of an AIRSIM_SUBNETS env value (undefined when absent or unreadable). */
+  function svcSubnetOf(value) {
+    try {
+      return JSON.parse(value)?.svc ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Waits until the proxy's control channel is connected (best effort, bounded). */
+  async function waitControlConnected(rt, serviceId) {
+    const connected = ctx.ingest?.control?.connected;
+    if (typeof connected !== 'function') return false;
+    const deadline = Date.now() + (opts.controlConnectTimeoutMs ?? 5000);
+    while (!connected(rt.runId, serviceId)) {
+      if (Date.now() >= deadline || rt.stopRequested || rt.closed) return false;
+      await sleep(50);
+    }
+    return true;
+  }
+
+  /**
+   * virtual -> real (FR-1.12b): the proxy discovers its interfaces (AIRSIM_SUBNETS) only at start, so a proxy
+   * created without the service network never binds its egress listeners / DNS stub / Target forwarding there.
+   * Recreates it (same name, ingest token, spool + TLS volumes, labels, expose ports) with the svc subnet, connects
+   * it to every run network and waits for its ready report. A proxy whose env already has the svc subnet (a
+   * service that started real) is left alone.
+   * @returns {Promise<boolean>} true when the proxy was recreated.
+   * @throws {HttpError} 504 proxy-not-ready, 409 run-stopping.
+   */
+  async function swapRefreshProxy(h) {
+    const { rt, s, runId, serviceId } = h;
+    const t = s.topo;
+    if (!t?.networks?.svc || !s.proxyId) return false;
+    const want = svcSubnetOf(interfacesEnv(t, rt.topology).AIRSIM_SUBNETS);
+    let info = null;
+    try {
+      info = await docker().inspectContainer(s.proxyId);
+    } catch (err) {
+      log.warn?.({ runId, serviceId, err: err?.message }, 'proxy inspect failed');
+    }
+    const env = containerEnv(info);
+    const known = env.AIRSIM_SUBNETS !== undefined;
+    if (known ? svcSubnetOf(env.AIRSIM_SUBNETS) === want : !h.networkCreated) return false;
+
+    // Same ingest token (only its hash is stored); a new one when the old env is unreadable.
+    const token = env.AIRSIM_TOKEN || (await ctx.ingest.issueToken(runId, serviceId));
+    const oldId = s.proxyId;
+    // Graceful stop: the proxy flushes its ingest queue; unsent batches stay in the spool volume for the new one.
+    await docker().stop(oldId, 10).catch((err) => {
+      log.warn?.({ runId, serviceId, err: err?.message }, 'proxy stop failed');
+    });
+    await docker().remove(oldId, { force: true });
+    rt.resources.containers.delete(oldId);
+    s.proxyId = null;
+    await store().services.upsert(runId, serviceId, { 'docker.proxyId': null, 'proxy.ready': false, 'proxy.status': 'starting' });
+
+    const host = ctx.config?.exposeHost || '127.0.0.1';
+    const pub = (rt.expose || [])
+      .filter((e) => e.serviceId === serviceId)
+      .map((e) => ({ containerPort: e.port, hostPort: e.hostPort, hostIp: host }));
+    const id = await createServiceProxy(rt, s, { token, publish: pub });
+    s.proxyDown = false;
+    s.proxyRestartCount = 0;
+    await docker().start(id);
+    await store().services.upsert(runId, serviceId, { 'docker.proxyId': id });
+    try {
+      await untilStop(rt, ctx.ingest.waitForProxyReady(runId, serviceId, opts.proxyReadyTimeoutMs));
+    } catch (err) {
+      if (err === STOP) throw new HttpError(409, 'run-stopping', 'the run is stopping');
+      let logs = '';
+      try {
+        logs = await docker().logs(id, { tail: 50 });
+      } catch (e) {
+        logs = `(logs unavailable: ${e.message})`;
+      }
+      throw new HttpError(504, 'proxy-not-ready', `air-proxy of ${serviceId} did not become ready: ${err.message}`, { serviceId, logs });
+    }
+    // Control commands (swap.begin, plan.updated) need the new proxy's control channel.
+    await waitControlConnected(rt, serviceId);
+    return true;
   }
 
   /** Saves `plan` as the next revision, pushes plan.updated to the proxy and publishes it. */
@@ -2212,6 +2322,7 @@ export function createRunController(ctx) {
     control: swapControl,
     removeTarget: swapRemoveTarget,
     ensureServiceNetwork: swapEnsureServiceNetwork,
+    refreshProxy: swapRefreshProxy,
     applyPlan: swapApplyPlan,
     applyService: swapApplyService,
     startTarget: swapStartTarget,

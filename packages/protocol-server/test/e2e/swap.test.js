@@ -1,7 +1,9 @@
 // AC-P1-12: live image swap of one service during a run (M3 §S6, §X7, PRD FR-1.12b).
 // Full golden config (examples/golden-store/sim.yaml): store-api 3.4.1 (Online Store API 1.1.0 against T = 2.0.0)
 // is swapped to 3.6.0 (S = 2.0.0) while a client keeps calling a bypass operation through store-web and a fleet-gw
-// WebSocket connection stays open. A swap to a missing image changes nothing.
+// WebSocket connection stays open. A swap to a missing image changes nothing. The virtual ledger is swapped to the
+// real aircode/ledger:1.1.0 module during JSON-RPC traffic from store-web: its proxy is recreated on the new service
+// network and the calls reach the new Target (bypass).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -15,6 +17,7 @@ const OLD_IMAGE = 'aircode/store-api:3.4.1';
 const NEW_IMAGE = 'aircode/store-api:3.6.0';
 const OTHER_TARGETS = ['store-db', 'fleet-gw', 'store-web'];
 const PROXIES = ['store-api', 'store-db', 'fleet-gw', 'ledger', 'store-web'];
+const LEDGER_IMAGE = 'aircode/ledger:1.1.0';
 
 let stack;
 let runId;
@@ -65,9 +68,17 @@ function openSse(url) {
   return { events, close: () => ac.abort() };
 }
 
-/** Full golden config with fleet-gw:9000 exposed and a 1 s etaUpdated trigger. */
+/**
+ * Full golden config with fleet-gw:9000 exposed and a 1 s etaUpdated trigger. The run pins Wallet Ledger RPC 1.1.0
+ * (the version aircode/ledger:1.1.0 serves, ledger.yaml compat rule) so the virtual -> real ledger swap ends with
+ * every method bypassed.
+ */
 function goldenConfig() {
   return loadGolden('sim', (config) => {
+    config.protocols = config.protocols.map((p) => (p.ref === 'Wallet Ledger RPC' ? { ...p, version: '1.1.0' } : p));
+    config.compat = [...(config.compat || []), {
+      serverName: 'ledger', releaseRange: '>=1.0.0 <2.0.0', protocol: 'Wallet Ledger RPC', protocolVersion: '1.1.0',
+    }];
     for (const svc of config.services) {
       if (svc.id === 'store-api') svc.image = OLD_IMAGE; // ignore a STORE_API_IMAGE from the environment
       if (svc.id === 'fleet-gw') {
@@ -337,5 +348,169 @@ t('AC-P1-12: store-api 3.4.1 -> 3.6.0 during traffic (503 swapping, revision +1,
     assert.equal(fleet.closed, null);
   } finally {
     await closeWs(fleet.ws);
+  }
+});
+
+// ── virtual -> real ─────────────────────────────────────────────────────────
+
+/** Env of a container as an object. */
+function containerEnv(id) {
+  const list = JSON.parse(stack.docker(['inspect', '-f', '{{json .Config.Env}}', id]));
+  return Object.fromEntries(list.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
+}
+
+/** Named volumes mounted by a container. */
+function containerVolumes(id) {
+  return JSON.parse(stack.docker(['inspect', '-f', '{{json .Mounts}}', id]))
+    .filter((m) => m.Type === 'volume').map((m) => `${m.Name}:${m.Destination}`).sort();
+}
+
+/** GETs a stub debug route from inside a container (the route is not part of the protocol). */
+function stubGet(containerId, port, path) {
+  const script = `fetch('http://127.0.0.1:${port}${path}').then((r) => r.text()).then((t) => process.stdout.write(t))`;
+  return JSON.parse(stack.docker(['exec', containerId, 'node', '-e', script]));
+}
+
+let webUrl;
+/** One JSON-RPC `system.ping` call store-web -> ledger:7000/rpc: { status, decision, rpcError, hasResult, error }. */
+async function ledgerCall(id) {
+  webUrl ??= await stack.expose(runId, 'store-web', 3000);
+  const u = new URL('/call', webUrl);
+  u.searchParams.set('method', 'POST');
+  u.searchParams.set('base', 'http://ledger:7000');
+  u.searchParams.set('path', '/rpc');
+  u.searchParams.set('body', JSON.stringify({ jsonrpc: '2.0', id, method: 'system.ping' }));
+  const r = await (await fetch(u)).json();
+  return {
+    at: Date.now(),
+    id,
+    status: r.status ?? null,
+    decision: r.headers?.['x-air-decision'] ?? null,
+    rpcError: r.body?.error?.code ?? null,
+    hasResult: !!r.body && typeof r.body === 'object' && 'result' in r.body,
+    error: r.error ?? null,
+  };
+}
+
+const isSimulated = (c) => c.status === 200 && c.decision === 'simulate' && c.hasResult;
+const isBypassed = (c) => c.status === 200 && c.decision === 'bypass' && c.hasResult;
+const isSwapping = (c) => c.rpcError === -32050;
+
+t('virtual -> real: ledger swapped to aircode/ledger:1.1.0 during JSON-RPC traffic; the recreated proxy serves the new Target', async () => {
+  if (startError) throw startError;
+  try { stack.docker(['image', 'inspect', LEDGER_IMAGE]); } catch {
+    throw new Error(`Missing image ${LEDGER_IMAGE}. Run \`bash examples/golden-store/fixtures/build.sh\`.`);
+  }
+  const before = { containers: containers(), run: await getRun() };
+  assert.equal(serviceOf(before.run, 'ledger')?.virtual, true, JSON.stringify(serviceOf(before.run, 'ledger')));
+  assert.equal(before.containers['target:ledger'], undefined, 'a virtual service has no Target');
+  const oldProxy = before.containers['proxy:ledger'];
+  assert.ok(oldProxy, JSON.stringify(before.containers));
+  const oldEnv = containerEnv(oldProxy);
+  assert.equal(JSON.parse(oldEnv.AIRSIM_SUBNETS).svc, undefined, 'the virtual proxy has no svc subnet');
+  const oldVolumes = containerVolumes(oldProxy);
+  assert.ok(oldVolumes.some((v) => v.endsWith(':/spool')), JSON.stringify(oldVolumes));
+
+  // The virtual ledger simulates.
+  let seq = 0;
+  const first = await ledgerCall(++seq);
+  assert.ok(isSimulated(first), JSON.stringify(first));
+
+  // JSON-RPC traffic until the swap has finished.
+  let swapFinished = false;
+  const calls = [];
+  const traffic = (async () => {
+    while (!swapFinished) {
+      try {
+        calls.push(await ledgerCall(++seq));
+      } catch (err) {
+        calls.push({ at: Date.now(), status: null, error: err.message });
+      }
+      await sleep(50);
+    }
+  })();
+  await sleep(300);
+
+  const r = await stack.api(`/api/sim/runs/${runId}/services/ledger/swap`, { method: 'POST', body: { image: LEDGER_IMAGE } });
+  let record;
+  try {
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    record = await poll(async () => {
+      const run = await getRun();
+      const rec = (run.swaps || []).find((s) => s.swapId === r.body.swapId);
+      return rec && rec.status !== 'running' ? rec : null;
+    }, 180000, 'ledger swap finished');
+  } finally {
+    swapFinished = true;
+    await traffic;
+  }
+  const swapId = r.body.swapId;
+  assert.equal(record.status, 'done', JSON.stringify(record));
+  assert.equal(record.serviceId, 'ledger');
+  assert.equal(record.from?.virtual, true, JSON.stringify(record.from));
+  assert.equal(record.to?.virtual, false, JSON.stringify(record.to));
+  assert.equal(record.to?.image, LEDGER_IMAGE, JSON.stringify(record.to));
+
+  // Traffic: simulated before the switch; during it only simulate / swapping / bypass answers or short errors
+  // while the proxy is recreated.
+  assert.ok(calls.length > 0 && isSimulated(calls[0]), JSON.stringify(calls.slice(0, 3)));
+  const odd = calls.filter((c) => !isSimulated(c) && !isBypassed(c) && !isSwapping(c) && c.status === 200);
+  assert.deepEqual(odd, [], `unexpected 200 answers during the swap (${calls.length} calls)`);
+
+  // The ledger proxy was recreated with the svc subnet; same spool volume, same ingest token.
+  const now = containers();
+  const newProxy = now['proxy:ledger'];
+  assert.ok(newProxy && newProxy !== oldProxy, JSON.stringify(now));
+  const netName = `airsim_${runId}_svc_ledger`;
+  const subnet = stack.docker(['network', 'inspect', '-f', '{{(index .IPAM.Config 0).Subnet}}', netName]).trim();
+  const newEnv = containerEnv(newProxy);
+  assert.equal(JSON.parse(newEnv.AIRSIM_SUBNETS).svc, subnet, newEnv.AIRSIM_SUBNETS);
+  assert.equal(newEnv.AIRSIM_TOKEN, oldEnv.AIRSIM_TOKEN, 'ingest token kept');
+  assert.deepEqual(containerVolumes(newProxy), oldVolumes);
+  const nets = JSON.parse(stack.docker(['inspect', '-f', '{{json .NetworkSettings.Networks}}', newProxy]));
+  assert.ok(nets[netName], `new proxy on ${netName}: ${Object.keys(nets).join(', ')}`);
+
+  // A new running Target on the ledger image id.
+  const target = now['target:ledger'];
+  assert.ok(target, JSON.stringify(now));
+  const imageId = stack.docker(['image', 'inspect', '-f', '{{.Id}}', LEDGER_IMAGE]).trim();
+  assert.equal(stack.docker(['inspect', '-f', '{{.Image}}', target]).trim(), imageId);
+  assert.equal(stack.docker(['inspect', '-f', '{{.State.Running}}', target]).trim(), 'true');
+
+  // After the swap: JSON-RPC calls through store-web are bypassed to the new Target (it may still be starting:
+  // the ledger has no healthcheck, so wait for the first answer).
+  await poll(async () => isBypassed(await ledgerCall(++seq)), 20000, 'first bypassed ledger call');
+  const afterIds = [];
+  for (let i = 0; i < 10; i += 1) {
+    const c = await ledgerCall(++seq);
+    assert.ok(isBypassed(c), JSON.stringify(c));
+    afterIds.push(c.id);
+  }
+  const received = stubGet(target, 7000, '/__requests')
+    .filter((q) => q.method === 'POST' && q.path === '/rpc' && q.body?.method === 'system.ping').map((q) => q.body.id);
+  for (const id of afterIds) assert.ok(received.includes(id), `Target received call ${id}: ${JSON.stringify(received)}`);
+
+  // Plan: Wallet Ledger RPC served by the module (S = T = 1.1.0), system.ping bypassed.
+  const p = await stack.api(`/api/sim/runs/${runId}/services/ledger/plan`);
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  const proto = (p.body.protocols || []).find((x) => x.name === 'Wallet Ledger RPC');
+  assert.equal(proto?.supported?.version, '1.1.0', JSON.stringify(proto?.supported));
+  assert.equal(proto.operations.find((op) => op.key === 'system.ping')?.decision, 'bypass',
+    JSON.stringify(proto.operations.map((op) => [op.key, op.decision])));
+
+  // SSE + service record; every other proxy is unchanged.
+  const swapEvents = await poll(() => {
+    const list = sse.events.filter((e) => e.name === 'swap' && e.data.swapId === swapId);
+    return list.some((e) => e.data.status === 'done') ? list : null;
+  }, 10000, 'SSE ledger swap done');
+  assert.deepEqual(swapEvents.map((e) => e.data.status), ['running', 'done']);
+  const run = await getRun();
+  assert.equal(run.status, 'running');
+  const svc = serviceOf(run, 'ledger');
+  assert.equal(svc.status, 'healthy', JSON.stringify(svc));
+  assert.notEqual(svc.virtual, true);
+  assert.equal(svc.image?.ref, LEDGER_IMAGE, JSON.stringify(svc.image));
+  for (const id of PROXIES.filter((x) => x !== 'ledger')) {
+    assert.equal(now[`proxy:${id}`], before.containers[`proxy:${id}`], `${id} proxy unchanged`);
   }
 });
