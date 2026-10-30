@@ -190,7 +190,25 @@ export function namesOf(plan) {
 }
 
 /**
- * Answers one query against a names table.
+ * IP of a name in a names table: the exact entry, else the closest wildcard entry `*.<suffix>` (M4 §X8: allowed
+ * external hosts such as `*.example.com` cover every name below `example.com`, not `example.com` itself).
+ * @param {Map<string, string>} names
+ * @param {string} name normalized name.
+ * @returns {string|undefined}
+ */
+export function lookupName(names, name) {
+  const exact = names.get(name);
+  if (exact) return exact;
+  const labels = String(name || '').split('.');
+  for (let i = 1; i < labels.length; i += 1) {
+    const ip = names.get(`*.${labels.slice(i).join('.')}`);
+    if (ip) return ip;
+  }
+  return undefined;
+}
+
+/**
+ * Answers one query against a names table (exact names and `*.` wildcards, see lookupName).
  * @param {object} query parseQuery() result.
  * @param {Map<string, string>} names
  * @returns {{ rcode: number, answers: object[], name: string|null, known: boolean }}
@@ -200,7 +218,7 @@ export function answerQuery(query, names) {
   const q = query.question;
   if (!q) return { rcode: RCODE.FORMERR, answers: [], name: null, known: false };
   const name = normalizeName(q.name);
-  const ip = names.get(name);
+  const ip = lookupName(names, name);
   if (!ip) return { rcode: RCODE.NXDOMAIN, answers: [], name, known: false };
   const answers = [];
   if (q.class === CLASS_IN || q.class === 255) {

@@ -130,11 +130,12 @@ export function ingestEndpoint(cfg, path) {
  * AIRSIM_SPOOL_DIR (ingest disk spool directory; unset = spool off), AIRSIM_SPOOL_MAX_BYTES (spool byte cap,
  * default 209715200), AIRSIM_DNS_STUB ('1' enables the DNS stub, §X12), AIRSIM_DNS_PORT (stub UDP port, default 53),
  * AIRSIM_TARGET_HOSTS (M4 §X5: JSON array of Target replica IPs; absent → [targetHost]),
- * AIRSIM_TLS_DIR (M4 §X9: TLS files; default /run/airsim/tls when present, else null).
+ * AIRSIM_TLS_DIR (M4 §X9: TLS files; default /run/airsim/tls when present, else null),
+ * AIRSIM_EGRESS_ALLOW_PRIVATE (M4 §X8/§X9: '1' lets external egress connect to private addresses; default off).
  * @param {Record<string, string | undefined>} [env=process.env]
  * @param {{ exists?: (path: string) => boolean }} [options] `exists` checks the default TLS directory (tests).
  * @returns {object} { runId, serviceId, token, ingestUrl, planUrl, subnets, mode, targetHost, targetHosts, ringSize, heartbeatMs,
- *   spoolDir, spoolMaxBytes, dnsStub, dnsPort, tlsDir, version }
+ *   spoolDir, spoolMaxBytes, dnsStub, dnsPort, tlsDir, egressAllowPrivate, version }
  */
 export function loadProxyConfig(env = process.env, options = {}) {
   const e = env || {};
@@ -167,6 +168,7 @@ export function loadProxyConfig(env = process.env, options = {}) {
     dnsStub: flag(e, 'AIRSIM_DNS_STUB'),
     dnsPort: portNumber(e, 'AIRSIM_DNS_PORT', DEFAULT_DNS_PORT),
     tlsDir: tlsDirOf(e, options?.exists),
+    egressAllowPrivate: flag(e, 'AIRSIM_EGRESS_ALLOW_PRIVATE'),
     version: PROXY_VERSION,
   };
   cfg.targetHosts = parseTargetHosts(e.AIRSIM_TARGET_HOSTS) || [cfg.targetHost];

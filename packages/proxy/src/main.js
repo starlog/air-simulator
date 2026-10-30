@@ -12,6 +12,7 @@ import { createMatcher } from './matcher.js';
 import { startIngress } from './ingress.js';
 import { startEgress } from './egress.js';
 import { startTcpRelay } from './tcp.js';
+import { startExternalEgress } from './external.js';
 import { createProber } from './probe.js';
 import { runConformance, runScenario, runLoad, stopLoad } from './driver.js';
 import { injectMessage } from './ws.js';
@@ -113,6 +114,16 @@ export function listenerKinds(plan) {
     egress: egress.some((m) => m !== 'tcp'),
     tcp: ingress.includes('tcp') || egress.includes('tcp'),
   };
+}
+
+/**
+ * Whether a plan asks for the external egress relay (M4 §P/§X8: `plan.system.externalEgress` present).
+ * @param {object} plan
+ * @returns {boolean}
+ */
+export function hasExternalEgress(plan) {
+  const ext = plan?.system?.externalEgress;
+  return !!ext && typeof ext === 'object';
 }
 
 function listenersOf(plan, ips) {
@@ -378,8 +389,12 @@ async function start(options) {
     }
     if (need.egress) servers.push(await startEgress(deps));
     if (need.tcp) servers.push(await startTcpRelay(deps));
+    // M4 §X8: external egress listeners on the svc IP for the allowed ports no peer egress listener uses.
+    const external = hasExternalEgress(state.plan);
+    if (external) servers.push(await startExternalEgress({ ...deps, log }));
     // §X12: DNS stub on the svc IP (no `listeners` property: not part of the ready listener report).
-    const dns = await startDnsIfEnabled(cfg, deps, log);
+    // M4 §P: a service with external egress always gets the stub (allowed names resolve to the svc IP).
+    const dns = await startDnsIfEnabled(external && !cfg.dnsStub ? { ...cfg, dnsStub: true } : cfg, deps, log);
     if (dns) servers.push({ close: () => dns.close() });
     try {
       state.prober = createProber({
