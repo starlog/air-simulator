@@ -7,7 +7,7 @@ import { parseArgs } from '../src/args.js';
 import { createApi, ApiError } from '../src/api.js';
 import { loadConfigFile } from '../src/load-config.js';
 
-export const COMMANDS = ['validate', 'plan', 'up', 'down', 'status', 'logs', 'prune', 'restart', 'conform', 'export', 'login', 'image', 'baseline', 'extend', 'swap', 'assert', 'scenario', 'archive'];
+export const COMMANDS = ['validate', 'plan', 'up', 'down', 'status', 'logs', 'prune', 'restart', 'conform', 'export', 'login', 'image', 'baseline', 'extend', 'swap', 'assert', 'scenario', 'archive', 'replay', 'mcp'];
 
 export const USAGE = `사용법: airsim <명령> [옵션]
 
@@ -28,8 +28,11 @@ export const USAGE = `사용법: airsim <명령> [옵션]
   extend <runId>        Run 수명 연장 (--ttl 2h)
   swap <runId> <svc> --image <ref>|--virtual   실행 중인 서비스를 실제 이미지/가상으로 교체
   assert <runId> [--service] [--max-simulate-ratio n] [--max-violations n] [--conformance pass]  Run 결과 단언
-  scenario run <runId> <file> [--service]      시나리오 파일 실행
+  scenario run <runId> <file> [--service] [--load --concurrency N --duration 60s]  시나리오 파일 실행 (부하 모드)
+  scenario stop <runId> <reportId>             실행 중인 부하 시나리오 중지
   archive ls|get <runId> [-o file]|import <runId>  Run 아카이브 관리
+  replay <runId> <eventId>   기록된 이벤트 재전송
+  mcp                   stdio MCP 서버 실행
 
 공통 옵션:
   --set k=v             설정 변수 (반복 가능)

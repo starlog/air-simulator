@@ -31,6 +31,9 @@ const OPTIONS = {
   'max-violations': { type: 'string' },
   conformance: { type: 'string' },
   protocol: { type: 'string' },
+  load: { type: 'boolean' },
+  concurrency: { type: 'string' },
+  duration: { type: 'string' },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };
