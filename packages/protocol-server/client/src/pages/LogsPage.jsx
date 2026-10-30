@@ -134,6 +134,29 @@ export const messages = {
     'logs.replay.none': '제외된 헤더 없음',
     'logs.replay.of': '재전송',
     'logs.replay.original': '원본 이벤트 열기',
+    'logs.badge.h2': 'HTTP/2',
+    'logs.badge.h2.title': 'HTTP/2 요청 (h2c 또는 TLS ALPN)',
+    'logs.badge.tls': 'TLS',
+    'logs.badge.tls.title': 'TLS {mode} · SNI {sni} · {version}',
+    'logs.badge.replica': '레플리카 {n}',
+    'logs.badge.replica.title': '이 요청을 처리한 Target 레플리카 {n} ({host})',
+    'logs.badge.load': '부하',
+    'logs.badge.load.title': '부하 시험 요청 (리포트 {id})',
+    'logs.badge.external': '외부',
+    'logs.badge.external.title': '외부 egress: {host}',
+    'logs.badge.blocked': '차단됨',
+    'logs.badge.blocked.title': '외부 egress가 허용 목록에 없어 차단됨',
+    'logs.badge.privateBlocked': '사설 주소 차단',
+    'logs.badge.privateBlocked.title': '사설 주소로 향하는 외부 egress가 차단됨 (egressAllowPrivate)',
+    'logs.badge.handshake': 'TLS 핸드셰이크 실패',
+    'logs.field.httpVersion': 'HTTP 버전',
+    'logs.field.tls': 'TLS',
+    'logs.field.tlsSni': 'TLS SNI',
+    'logs.field.tlsVersion': 'TLS 버전',
+    'logs.field.tlsMode': 'TLS 모드',
+    'logs.field.replica': 'Target 레플리카',
+    'logs.field.load': '부하 리포트',
+    'logs.field.external': '외부 호스트',
     'logs.tcpmsg.title': '디코딩된 메시지 {n}개',
     'logs.tcpmsg.empty': '이 연결의 디코딩된 메시지가 없습니다.',
     'logs.tcpmsg.loading': '메시지를 불러오는 중…',
@@ -310,6 +333,29 @@ export const messages = {
     'logs.replay.none': 'No headers were left out',
     'logs.replay.of': 'replay',
     'logs.replay.original': 'Open original event',
+    'logs.badge.h2': 'HTTP/2',
+    'logs.badge.h2.title': 'HTTP/2 request (h2c or TLS ALPN)',
+    'logs.badge.tls': 'TLS',
+    'logs.badge.tls.title': 'TLS {mode} · SNI {sni} · {version}',
+    'logs.badge.replica': 'replica {n}',
+    'logs.badge.replica.title': 'Target replica {n} served this request ({host})',
+    'logs.badge.load': 'load',
+    'logs.badge.load.title': 'Load test request (report {id})',
+    'logs.badge.external': 'external',
+    'logs.badge.external.title': 'External egress: {host}',
+    'logs.badge.blocked': 'blocked',
+    'logs.badge.blocked.title': 'External egress blocked: not in the allow list',
+    'logs.badge.privateBlocked': 'private blocked',
+    'logs.badge.privateBlocked.title': 'External egress to a private address was blocked (egressAllowPrivate)',
+    'logs.badge.handshake': 'TLS handshake failed',
+    'logs.field.httpVersion': 'HTTP version',
+    'logs.field.tls': 'TLS',
+    'logs.field.tlsSni': 'TLS SNI',
+    'logs.field.tlsVersion': 'TLS version',
+    'logs.field.tlsMode': 'TLS mode',
+    'logs.field.replica': 'Target replica',
+    'logs.field.load': 'Load report',
+    'logs.field.external': 'External host',
     'logs.tcpmsg.title': '{n} decoded messages',
     'logs.tcpmsg.empty': 'This connection has no decoded messages.',
     'logs.tcpmsg.loading': 'Loading messages…',
@@ -536,7 +582,71 @@ function toRow(e) {
     system: !!e.system,
     serviceId: e.serviceId,
     replayOf: e.replayOf ? String(e.replayOf) : null,
+    badges: eventBadgesOf(e),
   };
+}
+
+const EXTERNAL_PREFIX = 'external:';
+const ERROR_BADGES = { 'egress-blocked': 'blocked', 'egress-private-blocked': 'privateBlocked', 'tls-handshake-failed': 'handshake' };
+
+/** M4 badge data of an event (docs/m4-contracts.md §G): http.version 2, tls, target.replica, load, external egress. */
+function eventBadgesOf(e) {
+  const tls = e.tls && typeof e.tls === 'object' ? e.tls : null;
+  const to = typeof e.peer?.to === 'string' ? e.peer.to : '';
+  const code = typeof e.error?.code === 'string' ? e.error.code : null;
+  return {
+    h2: txt(e.http?.version) === '2',
+    tls: tls ? { mode: txt(tls.mode), sni: txt(tls.sni), version: txt(tls.version) } : null,
+    replica: Number.isInteger(e.target?.replica) ? { n: e.target.replica, host: txt(e.target.host) } : null,
+    load: e.load && typeof e.load === 'object' ? { id: txt(e.load.reportId) } : null,
+    external: to.startsWith(EXTERNAL_PREFIX) ? to.slice(EXTERNAL_PREFIX.length) : null,
+    error: code && ERROR_BADGES[code] ? ERROR_BADGES[code] : null,
+  };
+}
+
+/** Small pills for the M4 event fields; `suffix` distinguishes the drawer ('-event') from the table rows. */
+function EventBadges({ badges, suffix = '' }) {
+  if (!badges || !(badges.h2 || badges.tls || badges.replica || badges.load || badges.external || badges.error)) return null;
+  const id = (n) => `badge-${n}${suffix}`;
+  return (
+    <span className="tl-badges" style={{ marginLeft: 6, gap: 4 }}>
+      {badges.h2 && <span className="tl-badge logs-badge logs-badge-h2" style={{ color: 'var(--accent)' }} data-testid={id('h2')} title={t('logs.badge.h2.title')}>{t('logs.badge.h2')}</span>}
+      {badges.tls && (
+        <span
+          className="tl-badge logs-badge logs-badge-tls" style={{ color: 'var(--ok)' }}
+          data-testid={id('tls')}
+          title={t('logs.badge.tls.title', { mode: badges.tls.mode ?? '—', sni: badges.tls.sni ?? '—', version: badges.tls.version ?? '—' })}
+        >
+          {t('logs.badge.tls')}{badges.tls.sni ? ` ${badges.tls.sni}` : ''}
+        </span>
+      )}
+      {badges.replica && (
+        <span
+          className="tl-badge logs-badge logs-badge-replica" style={{ color: 'var(--accent)' }}
+          data-testid={id('replica')}
+          title={t('logs.badge.replica.title', { n: badges.replica.n, host: badges.replica.host ?? '—' })}
+        >
+          {t('logs.badge.replica', { n: badges.replica.n })}
+        </span>
+      )}
+      {badges.load && <span className="tl-badge logs-badge logs-badge-load" style={{ color: 'var(--muted)' }} data-testid={id('load')} title={t('logs.badge.load.title', { id: badges.load.id ?? '—' })}>{t('logs.badge.load')}</span>}
+      {badges.external && (
+        <span className="tl-badge logs-badge logs-badge-external" style={{ color: 'var(--warn)' }} data-testid={id('external')} title={t('logs.badge.external.title', { host: badges.external })}>
+          {t('logs.badge.external')}
+        </span>
+      )}
+      {badges.error && (
+        <span
+          className="tl-badge tl-badge-err logs-badge"
+          data-testid={id('error')}
+          data-code={badges.error}
+          title={t(`logs.badge.${badges.error}.title`) === `logs.badge.${badges.error}.title` ? undefined : t(`logs.badge.${badges.error}.title`)}
+        >
+          {t(`logs.badge.${badges.error}`)}
+        </span>
+      )}
+    </span>
+  );
 }
 
 function filterParams(f) {
@@ -876,6 +986,7 @@ export default function LogsPage({ runId }) {
                   )}
                   {r.op || '—'}
                   {r.replayOf && <span className="tl-badge logs-replay-badge" title={r.replayOf} data-testid="replay-badge">{t('logs.replay.of')}</span>}
+                  <EventBadges badges={r.badges} />
                 </span>
                 <span>{r.decision ? <Pill value={r.decision}>{r.decision}</Pill> : '—'}</span>
                 <span className={`num ${statusClass(r.status)}`}>{r.status ?? '—'}</span>
@@ -1761,6 +1872,19 @@ function OverviewPane({ e, onFilterTrace, onOpenEvent }) {
       items.push([t('logs.tcpmsg.connection'), <RelatedButton id={m.connectionEventId} label={t('logs.tcpmsg.connection')} onOpen={onOpenEvent} />]);
     }
   }
+  if (e.http?.version) items.push([t('logs.field.httpVersion'), `HTTP/${txt(e.http.version)}`]);
+  if (e.tls && typeof e.tls === 'object') {
+    items.push(
+      [t('logs.field.tlsSni'), txt(e.tls.sni)],
+      [t('logs.field.tlsVersion'), txt(e.tls.version)],
+      [t('logs.field.tlsMode'), txt(e.tls.mode)],
+    );
+  }
+  if (e.target && typeof e.target === 'object' && Number.isInteger(e.target.replica)) {
+    items.push([t('logs.field.replica'), `#${e.target.replica}${e.target.host ? ` · ${txt(e.target.host)}` : ''}`]);
+  }
+  if (e.load && typeof e.load === 'object') items.push([t('logs.field.load'), <span className="mono">{txt(e.load.reportId)}</span>]);
+  if (typeof e.peer?.to === 'string' && e.peer.to.startsWith(EXTERNAL_PREFIX)) items.push([t('logs.field.external'), e.peer.to.slice(EXTERNAL_PREFIX.length)]);
   if (e.replayOf) {
     items.push([t('logs.replay.of'), <RelatedButton id={e.replayOf} label={t('logs.replay.original')} onOpen={onOpenEvent} />]);
   }
@@ -1853,6 +1977,7 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFi
                 <RelatedButton id={event.connectionId} label={t('logs.rel.connection')} onOpen={open} />
               )}
               {event.replayOf && <span className="tl-badge logs-replay-badge" data-testid="replay-badge-event" title={txt(event.replayOf)}>{t('logs.replay.of')}</span>}
+              <EventBadges badges={eventBadgesOf(event)} suffix="-event" />
               {canCurl && <CopyButton text={() => buildCurl(event)} label={t('logs.curl')} />}
             </div>
             {isReplayable(event) && <ReplayBox runId={runId} event={event} onOpenEvent={open} />}

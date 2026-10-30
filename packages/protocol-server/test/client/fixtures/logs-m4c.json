@@ -1,0 +1,2819 @@
+{
+  "_recorded": {
+    "at": "2026-10-30T03:46:21.558Z",
+    "by": "packages/protocol-server/test/client/record-logs-m4c.mjs",
+    "runId": "r-20261030-logsm4c",
+    "loadReportId": "sc-20261030-load1",
+    "events": {
+      "replica0": "01a18aea-6c02-737f-adc4-124dcfa32c8e",
+      "replica1": "01a18aea-6c06-727f-ab70-20724377212e",
+      "replica2": "01a18aea-6c07-725e-9653-6e08eb953dae",
+      "h2c": "01a18aea-6c09-72ca-8f70-cda3d02f7530",
+      "load": "01a18aea-6c0b-7015-b9d6-4767197ff617",
+      "tls": "01a18aea-6c0f-730c-946d-65f6ed78e94f",
+      "tlsH2": "01a18aea-6c12-7242-9cf6-6653b114f979",
+      "ingressHandshake": "01a18aea-6c14-705a-9ae3-00c4dc317881",
+      "egressTls": "01a18aea-6c16-7191-ab53-2d7f6831ffa2",
+      "egressHandshake": "01a18aea-6c19-7240-9dc0-589f2c68d28d",
+      "externalHttp": "01a18aea-6c44-70b9-8e47-86a05261cfa5",
+      "externalTls": "01a18aea-6c45-72be-b89f-298e85cfd7da",
+      "externalBlocked": "01a18aea-6c48-7164-a898-56694d783774",
+      "externalPrivate": "01a18aea-6c48-7167-b255-e2eb847cb9d4"
+    }
+  },
+  "responses": {
+    "/api/sim/runs/r-20261030-logsm4c/events?limit=100": {
+      "items": [
+        {
+          "_id": "01a18aea-6c48-7167-b255-e2eb847cb9d4",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.384Z",
+          "endTs": "2026-10-30T03:46:21.385Z",
+          "kind": "http",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "external:private.example.test"
+          },
+          "traceId": "01a18aea-6c48-7168-947a-d66de3199e84",
+          "spanId": "01a18aea-6c48-7169-8328-8b31466b4ee2",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "reject",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": "egress-private-blocked",
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/private",
+            "query": "",
+            "headers": {
+              "host": "private.example.test:50014",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 502,
+            "headers": {
+              "content-type": "application/json",
+              "content-length": "167",
+              "x-air-trace-id": "01a18aea-6c48-7168-947a-d66de3199e84"
+            },
+            "bodySize": 167,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "error": {
+            "code": "egress-private-blocked",
+            "message": "\"private.example.test\" resolves to the private address 127.0.0.1 (external egress to private addresses is not allowed)"
+          }
+        },
+        {
+          "_id": "01a18aea-6c48-7164-a898-56694d783774",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.384Z",
+          "endTs": "2026-10-30T03:46:21.384Z",
+          "kind": "http",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "external:evil.example.org"
+          },
+          "traceId": "01a18aea-6c48-7165-9db9-bd4d9f0132cc",
+          "spanId": "01a18aea-6c48-7166-82a7-0fc463038a01",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "reject",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": "egress-blocked",
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/spoof",
+            "query": "",
+            "headers": {
+              "host": "evil.example.org",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "error": {
+            "code": "egress-blocked",
+            "message": "host \"evil.example.org\" is not allowed on external egress port 50014"
+          }
+        },
+        {
+          "_id": "01a18aea-6c45-72be-b89f-298e85cfd7da",
+          "phase": "closed",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.381Z",
+          "endTs": "2026-10-30T03:46:21.383Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "external:api.example.test"
+          },
+          "traceId": "01a18aea-6c46-725b-b9d5-7dd1c1caae89",
+          "spanId": "01a18aea-6c46-725c-b5dd-08e1105170e9",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 1768,
+            "bytesOut": 3393,
+            "durationMs": 2,
+            "closeReason": "end"
+          },
+          "timing": {
+            "totalMs": 2,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": "api.example.test",
+            "version": "TLSv1.3",
+            "mode": "passthrough"
+          }
+        },
+        {
+          "_id": "01a18aea-6c44-70b9-8e47-86a05261cfa5",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.380Z",
+          "endTs": "2026-10-30T03:46:21.381Z",
+          "kind": "http",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "external:api.example.test"
+          },
+          "traceId": "01a18aea-6c44-70ba-a149-bd23e761d040",
+          "spanId": "01a18aea-6c44-70bb-8a19-f938f0cb5d01",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/orders",
+            "query": "",
+            "headers": {
+              "host": "api.example.test:50014",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c44-70ba-a149-bd23e761d040"
+            },
+            "bodySize": 91,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          }
+        },
+        {
+          "_id": "01a18aea-6c19-7240-9dc0-589f2c68d28d",
+          "phase": "closed",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.337Z",
+          "endTs": "2026-10-30T03:46:21.337Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c19-7241-b3db-54bb138b4b13",
+          "spanId": "01a18aea-6c19-7242-bbf5-f957380ea0ec",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 0,
+            "bytesOut": 0,
+            "durationMs": 0,
+            "closeReason": "tls-handshake-failed"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": "store-api",
+            "version": null,
+            "mode": "terminate"
+          },
+          "error": {
+            "code": "tls-handshake-failed",
+            "message": "client aborted handshake (certificate not trusted or name mismatch?)"
+          }
+        },
+        {
+          "_id": "01a18aea-6c17-7010-9730-edfd21e105eb",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.335Z",
+          "endTs": "2026-10-30T03:46:21.335Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c16-7192-a37a-6766aee0911d",
+          "spanId": "01a18aea-6c17-7011-b130-cee6e049233b",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/egress-tls",
+            "query": "",
+            "headers": {
+              "host": "store-api:49998",
+              "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+              "x-air-span-id": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+              "connection": "keep-alive"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 66,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "parentSpanId": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+          "target": {
+            "replica": 1,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c16-7191-ab53-2d7f6831ffa2",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.334Z",
+          "endTs": "2026-10-30T03:46:21.335Z",
+          "kind": "http",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c16-7192-a37a-6766aee0911d",
+          "spanId": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/egress-tls",
+            "query": "",
+            "headers": {
+              "host": "store-api:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 66,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 1,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": "store-api",
+            "version": "TLSv1.3",
+            "mode": "terminate"
+          }
+        },
+        {
+          "_id": "01a18aea-6c14-705a-9ae3-00c4dc317881",
+          "phase": "closed",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.331Z",
+          "endTs": "2026-10-30T03:46:21.332Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c14-705b-bc37-af70836ddcae",
+          "spanId": "01a18aea-6c14-705c-8d15-41630673cea8",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 0,
+            "bytesOut": 0,
+            "durationMs": 1,
+            "closeReason": "tls-handshake-failed"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": null,
+            "version": null,
+            "mode": "terminate"
+          },
+          "error": {
+            "code": "tls-handshake-failed",
+            "message": "ERR_SSL_HTTP_REQUEST"
+          }
+        },
+        {
+          "_id": "01a18aea-6c12-7242-9cf6-6653b114f979",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.330Z",
+          "endTs": "2026-10-30T03:46:21.330Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c12-7243-aa88-e2f1c1e2d637",
+          "spanId": "01a18aea-6c12-7244-925e-5a774e812201",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/tls-h2",
+            "query": "",
+            "headers": {
+              "host": "localhost:49998"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c12-7243-aa88-e2f1c1e2d637",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 62,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "http": {
+            "version": "2"
+          },
+          "tls": {
+            "sni": "localhost",
+            "version": "TLSv1.3",
+            "mode": "terminate"
+          },
+          "target": {
+            "replica": 0,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c0f-730c-946d-65f6ed78e94f",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.327Z",
+          "endTs": "2026-10-30T03:46:21.328Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c0f-730d-a135-2eb75d6335d6",
+          "spanId": "01a18aea-6c0f-730e-8471-57460eb5be29",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/tls",
+            "query": "",
+            "headers": {
+              "host": "[::1]:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c0f-730d-a135-2eb75d6335d6",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 59,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": "localhost",
+            "version": "TLSv1.3",
+            "mode": "terminate"
+          },
+          "target": {
+            "replica": 2,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c0b-7015-b9d6-4767197ff617",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.323Z",
+          "endTs": "2026-10-30T03:46:21.324Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c0b-7016-ba90-052d9635b2a1",
+          "spanId": "01a18aea-6c0b-7017-acfe-a07b209dad2d",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/load",
+            "query": "",
+            "headers": {
+              "x-air-load": "sc-20261030-load1",
+              "host": "127.0.0.1:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c0b-7016-ba90-052d9635b2a1",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 60,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "load": {
+            "reportId": "sc-20261030-load1"
+          },
+          "target": {
+            "replica": 1,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c09-72ca-8f70-cda3d02f7530",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.321Z",
+          "endTs": "2026-10-30T03:46:21.322Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c09-72cb-a29a-623cc86ea3e5",
+          "spanId": "01a18aea-6c09-72cc-93a3-596c1007ebf8",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/h2",
+            "query": "",
+            "headers": {
+              "host": "127.0.0.1:49998"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c09-72cb-a29a-623cc86ea3e5",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 58,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "http": {
+            "version": "2"
+          },
+          "target": {
+            "replica": 0,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c07-725e-9653-6e08eb953dae",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.319Z",
+          "endTs": "2026-10-30T03:46:21.320Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c07-725f-b931-b00057d12985",
+          "spanId": "01a18aea-6c07-7260-852c-2d3d8bd6793c",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/2",
+            "query": "",
+            "headers": {
+              "host": "127.0.0.1:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c07-725f-b931-b00057d12985",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 57,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 1,
+            "simulatedDelayMs": 0
+          },
+          "target": {
+            "replica": 2,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c06-727f-ab70-20724377212e",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.318Z",
+          "endTs": "2026-10-30T03:46:21.319Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c06-7280-874f-c7edf03d0a17",
+          "spanId": "01a18aea-6c06-7281-bf69-3bb5cc03ac4b",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/1",
+            "query": "",
+            "headers": {
+              "host": "127.0.0.1:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c06-7280-874f-c7edf03d0a17",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 57,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 1,
+            "simulatedDelayMs": 0
+          },
+          "target": {
+            "replica": 1,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c02-737f-adc4-124dcfa32c8e",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.314Z",
+          "endTs": "2026-10-30T03:46:21.317Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c02-7380-ad5a-61a348c39456",
+          "spanId": "01a18aea-6c02-7381-93f2-0d3bdf2813f8",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/0",
+            "query": "",
+            "headers": {
+              "host": "127.0.0.1:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c02-7380-ad5a-61a348c39456",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 57,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 3,
+            "upstreamMs": 3,
+            "simulatedDelayMs": 0
+          },
+          "target": {
+            "replica": 0,
+            "host": "127.0.0.1"
+          }
+        }
+      ],
+      "nextCursor": null
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events?kind=http&limit=100": {
+      "items": [
+        {
+          "_id": "01a18aea-6c48-7167-b255-e2eb847cb9d4",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.384Z",
+          "endTs": "2026-10-30T03:46:21.385Z",
+          "kind": "http",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "external:private.example.test"
+          },
+          "traceId": "01a18aea-6c48-7168-947a-d66de3199e84",
+          "spanId": "01a18aea-6c48-7169-8328-8b31466b4ee2",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "reject",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": "egress-private-blocked",
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/private",
+            "query": "",
+            "headers": {
+              "host": "private.example.test:50014",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 502,
+            "headers": {
+              "content-type": "application/json",
+              "content-length": "167",
+              "x-air-trace-id": "01a18aea-6c48-7168-947a-d66de3199e84"
+            },
+            "bodySize": 167,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "error": {
+            "code": "egress-private-blocked",
+            "message": "\"private.example.test\" resolves to the private address 127.0.0.1 (external egress to private addresses is not allowed)"
+          }
+        },
+        {
+          "_id": "01a18aea-6c48-7164-a898-56694d783774",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.384Z",
+          "endTs": "2026-10-30T03:46:21.384Z",
+          "kind": "http",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "external:evil.example.org"
+          },
+          "traceId": "01a18aea-6c48-7165-9db9-bd4d9f0132cc",
+          "spanId": "01a18aea-6c48-7166-82a7-0fc463038a01",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "reject",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": "egress-blocked",
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/spoof",
+            "query": "",
+            "headers": {
+              "host": "evil.example.org",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "error": {
+            "code": "egress-blocked",
+            "message": "host \"evil.example.org\" is not allowed on external egress port 50014"
+          }
+        },
+        {
+          "_id": "01a18aea-6c44-70b9-8e47-86a05261cfa5",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.380Z",
+          "endTs": "2026-10-30T03:46:21.381Z",
+          "kind": "http",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "external:api.example.test"
+          },
+          "traceId": "01a18aea-6c44-70ba-a149-bd23e761d040",
+          "spanId": "01a18aea-6c44-70bb-8a19-f938f0cb5d01",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/orders",
+            "query": "",
+            "headers": {
+              "host": "api.example.test:50014",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c44-70ba-a149-bd23e761d040"
+            },
+            "bodySize": 91,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          }
+        },
+        {
+          "_id": "01a18aea-6c17-7010-9730-edfd21e105eb",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.335Z",
+          "endTs": "2026-10-30T03:46:21.335Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c16-7192-a37a-6766aee0911d",
+          "spanId": "01a18aea-6c17-7011-b130-cee6e049233b",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/egress-tls",
+            "query": "",
+            "headers": {
+              "host": "store-api:49998",
+              "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+              "x-air-span-id": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+              "connection": "keep-alive"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 66,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "parentSpanId": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+          "target": {
+            "replica": 1,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c16-7191-ab53-2d7f6831ffa2",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.334Z",
+          "endTs": "2026-10-30T03:46:21.335Z",
+          "kind": "http",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c16-7192-a37a-6766aee0911d",
+          "spanId": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/egress-tls",
+            "query": "",
+            "headers": {
+              "host": "store-api:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 66,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 1,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": "store-api",
+            "version": "TLSv1.3",
+            "mode": "terminate"
+          }
+        },
+        {
+          "_id": "01a18aea-6c12-7242-9cf6-6653b114f979",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.330Z",
+          "endTs": "2026-10-30T03:46:21.330Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c12-7243-aa88-e2f1c1e2d637",
+          "spanId": "01a18aea-6c12-7244-925e-5a774e812201",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/tls-h2",
+            "query": "",
+            "headers": {
+              "host": "localhost:49998"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c12-7243-aa88-e2f1c1e2d637",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 62,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "http": {
+            "version": "2"
+          },
+          "tls": {
+            "sni": "localhost",
+            "version": "TLSv1.3",
+            "mode": "terminate"
+          },
+          "target": {
+            "replica": 0,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c0f-730c-946d-65f6ed78e94f",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.327Z",
+          "endTs": "2026-10-30T03:46:21.328Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c0f-730d-a135-2eb75d6335d6",
+          "spanId": "01a18aea-6c0f-730e-8471-57460eb5be29",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/tls",
+            "query": "",
+            "headers": {
+              "host": "[::1]:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c0f-730d-a135-2eb75d6335d6",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 59,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": "localhost",
+            "version": "TLSv1.3",
+            "mode": "terminate"
+          },
+          "target": {
+            "replica": 2,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c0b-7015-b9d6-4767197ff617",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.323Z",
+          "endTs": "2026-10-30T03:46:21.324Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c0b-7016-ba90-052d9635b2a1",
+          "spanId": "01a18aea-6c0b-7017-acfe-a07b209dad2d",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/load",
+            "query": "",
+            "headers": {
+              "x-air-load": "sc-20261030-load1",
+              "host": "127.0.0.1:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c0b-7016-ba90-052d9635b2a1",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 60,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "load": {
+            "reportId": "sc-20261030-load1"
+          },
+          "target": {
+            "replica": 1,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c09-72ca-8f70-cda3d02f7530",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.321Z",
+          "endTs": "2026-10-30T03:46:21.322Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c09-72cb-a29a-623cc86ea3e5",
+          "spanId": "01a18aea-6c09-72cc-93a3-596c1007ebf8",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/h2",
+            "query": "",
+            "headers": {
+              "host": "127.0.0.1:49998"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c09-72cb-a29a-623cc86ea3e5",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 58,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "http": {
+            "version": "2"
+          },
+          "target": {
+            "replica": 0,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c07-725e-9653-6e08eb953dae",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.319Z",
+          "endTs": "2026-10-30T03:46:21.320Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c07-725f-b931-b00057d12985",
+          "spanId": "01a18aea-6c07-7260-852c-2d3d8bd6793c",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/2",
+            "query": "",
+            "headers": {
+              "host": "127.0.0.1:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c07-725f-b931-b00057d12985",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 57,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 1,
+            "simulatedDelayMs": 0
+          },
+          "target": {
+            "replica": 2,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c06-727f-ab70-20724377212e",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.318Z",
+          "endTs": "2026-10-30T03:46:21.319Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c06-7280-874f-c7edf03d0a17",
+          "spanId": "01a18aea-6c06-7281-bf69-3bb5cc03ac4b",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/1",
+            "query": "",
+            "headers": {
+              "host": "127.0.0.1:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c06-7280-874f-c7edf03d0a17",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 57,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 1,
+            "simulatedDelayMs": 0
+          },
+          "target": {
+            "replica": 1,
+            "host": "127.0.0.1"
+          }
+        },
+        {
+          "_id": "01a18aea-6c02-737f-adc4-124dcfa32c8e",
+          "phase": "complete",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.314Z",
+          "endTs": "2026-10-30T03:46:21.317Z",
+          "kind": "http",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c02-7380-ad5a-61a348c39456",
+          "spanId": "01a18aea-6c02-7381-93f2-0d3bdf2813f8",
+          "protocolId": null,
+          "protocolType": null,
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unknown",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": "GET",
+            "path": "/items/0",
+            "query": "",
+            "headers": {
+              "host": "127.0.0.1:49998",
+              "connection": "close"
+            },
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+              "x-air-trace-id": "01a18aea-6c02-7380-ad5a-61a348c39456",
+              "x-air-decision": "passthrough"
+            },
+            "bodySize": 57,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "timing": {
+            "totalMs": 3,
+            "upstreamMs": 3,
+            "simulatedDelayMs": 0
+          },
+          "target": {
+            "replica": 0,
+            "host": "127.0.0.1"
+          }
+        }
+      ],
+      "nextCursor": null
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events?kind=tcp&limit=100": {
+      "items": [
+        {
+          "_id": "01a18aea-6c45-72be-b89f-298e85cfd7da",
+          "phase": "closed",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.381Z",
+          "endTs": "2026-10-30T03:46:21.383Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "external:api.example.test"
+          },
+          "traceId": "01a18aea-6c46-725b-b9d5-7dd1c1caae89",
+          "spanId": "01a18aea-6c46-725c-b5dd-08e1105170e9",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 1768,
+            "bytesOut": 3393,
+            "durationMs": 2,
+            "closeReason": "end"
+          },
+          "timing": {
+            "totalMs": 2,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": "api.example.test",
+            "version": "TLSv1.3",
+            "mode": "passthrough"
+          }
+        },
+        {
+          "_id": "01a18aea-6c19-7240-9dc0-589f2c68d28d",
+          "phase": "closed",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-web",
+          "ts": "2026-10-30T03:46:21.337Z",
+          "endTs": "2026-10-30T03:46:21.337Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "egress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c19-7241-b3db-54bb138b4b13",
+          "spanId": "01a18aea-6c19-7242-bbf5-f957380ea0ec",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 0,
+            "bytesOut": 0,
+            "durationMs": 0,
+            "closeReason": "tls-handshake-failed"
+          },
+          "timing": {
+            "totalMs": 0,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": "store-api",
+            "version": null,
+            "mode": "terminate"
+          },
+          "error": {
+            "code": "tls-handshake-failed",
+            "message": "client aborted handshake (certificate not trusted or name mismatch?)"
+          }
+        },
+        {
+          "_id": "01a18aea-6c14-705a-9ae3-00c4dc317881",
+          "phase": "closed",
+          "runId": "r-20261030-logsm4c",
+          "serviceId": "store-api",
+          "ts": "2026-10-30T03:46:21.331Z",
+          "endTs": "2026-10-30T03:46:21.332Z",
+          "kind": "tcp",
+          "system": false,
+          "direction": "ingress",
+          "peer": {
+            "from": "store-web",
+            "to": "store-api"
+          },
+          "traceId": "01a18aea-6c14-705b-bc37-af70836ddcae",
+          "spanId": "01a18aea-6c14-705c-8d15-41630673cea8",
+          "protocolId": null,
+          "protocolType": "tcp",
+          "operationKey": null,
+          "routeKey": null,
+          "classification": "unchanged",
+          "decision": "passthrough",
+          "decidedBy": "policy",
+          "declared": false,
+          "decisionReason": null,
+          "planRevision": 1,
+          "request": {
+            "method": null,
+            "path": null,
+            "query": "",
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "response": {
+            "status": null,
+            "headers": {},
+            "bodySize": 0,
+            "truncated": false,
+            "encoding": "utf-8"
+          },
+          "tcp": {
+            "bytesIn": 0,
+            "bytesOut": 0,
+            "durationMs": 1,
+            "closeReason": "tls-handshake-failed"
+          },
+          "timing": {
+            "totalMs": 1,
+            "upstreamMs": 0,
+            "simulatedDelayMs": 0
+          },
+          "tls": {
+            "sni": null,
+            "version": null,
+            "mode": "terminate"
+          },
+          "error": {
+            "code": "tls-handshake-failed",
+            "message": "ERR_SSL_HTTP_REQUEST"
+          }
+        }
+      ],
+      "nextCursor": null
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c48-7167-b255-e2eb847cb9d4": {
+      "_id": "01a18aea-6c48-7167-b255-e2eb847cb9d4",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-web",
+      "ts": "2026-10-30T03:46:21.384Z",
+      "endTs": "2026-10-30T03:46:21.385Z",
+      "kind": "http",
+      "system": false,
+      "direction": "egress",
+      "peer": {
+        "from": "store-web",
+        "to": "external:private.example.test"
+      },
+      "traceId": "01a18aea-6c48-7168-947a-d66de3199e84",
+      "spanId": "01a18aea-6c48-7169-8328-8b31466b4ee2",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "reject",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": "egress-private-blocked",
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/private",
+        "query": "",
+        "headers": {
+          "host": "private.example.test:50014",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 502,
+        "headers": {
+          "content-type": "application/json",
+          "content-length": "167",
+          "x-air-trace-id": "01a18aea-6c48-7168-947a-d66de3199e84"
+        },
+        "body": "{\"error\":\"egress-private-blocked\",\"message\":\"\\\"private.example.test\\\" resolves to the private address 127.0.0.1 (external egress to private addresses is not allowed)\"}",
+        "bodySize": 167,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "error": {
+        "code": "egress-private-blocked",
+        "message": "\"private.example.test\" resolves to the private address 127.0.0.1 (external egress to private addresses is not allowed)"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c48-7164-a898-56694d783774": {
+      "_id": "01a18aea-6c48-7164-a898-56694d783774",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-web",
+      "ts": "2026-10-30T03:46:21.384Z",
+      "endTs": "2026-10-30T03:46:21.384Z",
+      "kind": "http",
+      "system": false,
+      "direction": "egress",
+      "peer": {
+        "from": "store-web",
+        "to": "external:evil.example.org"
+      },
+      "traceId": "01a18aea-6c48-7165-9db9-bd4d9f0132cc",
+      "spanId": "01a18aea-6c48-7166-82a7-0fc463038a01",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "reject",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": "egress-blocked",
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/spoof",
+        "query": "",
+        "headers": {
+          "host": "evil.example.org",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": null,
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 0,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "error": {
+        "code": "egress-blocked",
+        "message": "host \"evil.example.org\" is not allowed on external egress port 50014"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c45-72be-b89f-298e85cfd7da": {
+      "_id": "01a18aea-6c45-72be-b89f-298e85cfd7da",
+      "phase": "closed",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-web",
+      "ts": "2026-10-30T03:46:21.381Z",
+      "endTs": "2026-10-30T03:46:21.383Z",
+      "kind": "tcp",
+      "system": false,
+      "direction": "egress",
+      "peer": {
+        "from": "store-web",
+        "to": "external:api.example.test"
+      },
+      "traceId": "01a18aea-6c46-725b-b9d5-7dd1c1caae89",
+      "spanId": "01a18aea-6c46-725c-b5dd-08e1105170e9",
+      "protocolId": null,
+      "protocolType": "tcp",
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unchanged",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": null,
+        "path": null,
+        "query": "",
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": null,
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "tcp": {
+        "bytesIn": 1768,
+        "bytesOut": 3393,
+        "durationMs": 2,
+        "closeReason": "end"
+      },
+      "timing": {
+        "totalMs": 2,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "tls": {
+        "sni": "api.example.test",
+        "version": "TLSv1.3",
+        "mode": "passthrough"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c44-70b9-8e47-86a05261cfa5": {
+      "_id": "01a18aea-6c44-70b9-8e47-86a05261cfa5",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-web",
+      "ts": "2026-10-30T03:46:21.380Z",
+      "endTs": "2026-10-30T03:46:21.381Z",
+      "kind": "http",
+      "system": false,
+      "direction": "egress",
+      "peer": {
+        "from": "store-web",
+        "to": "external:api.example.test"
+      },
+      "traceId": "01a18aea-6c44-70ba-a149-bd23e761d040",
+      "spanId": "01a18aea-6c44-70bb-8a19-f938f0cb5d01",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/orders",
+        "query": "",
+        "headers": {
+          "host": "api.example.test:50014",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c44-70ba-a149-bd23e761d040"
+        },
+        "body": "{\"external\":true,\"proto\":\"http\",\"host\":\"api.example.test:50014\",\"path\":\"/orders\",\"echo\":\"\"}",
+        "bodySize": 91,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c19-7240-9dc0-589f2c68d28d": {
+      "_id": "01a18aea-6c19-7240-9dc0-589f2c68d28d",
+      "phase": "closed",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-web",
+      "ts": "2026-10-30T03:46:21.337Z",
+      "endTs": "2026-10-30T03:46:21.337Z",
+      "kind": "tcp",
+      "system": false,
+      "direction": "egress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c19-7241-b3db-54bb138b4b13",
+      "spanId": "01a18aea-6c19-7242-bbf5-f957380ea0ec",
+      "protocolId": null,
+      "protocolType": "tcp",
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unchanged",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": null,
+        "path": null,
+        "query": "",
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": null,
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "tcp": {
+        "bytesIn": 0,
+        "bytesOut": 0,
+        "durationMs": 0,
+        "closeReason": "tls-handshake-failed"
+      },
+      "timing": {
+        "totalMs": 0,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "tls": {
+        "sni": "store-api",
+        "version": null,
+        "mode": "terminate"
+      },
+      "error": {
+        "code": "tls-handshake-failed",
+        "message": "client aborted handshake (certificate not trusted or name mismatch?)"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c17-7010-9730-edfd21e105eb": {
+      "_id": "01a18aea-6c17-7010-9730-edfd21e105eb",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.335Z",
+      "endTs": "2026-10-30T03:46:21.335Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c16-7192-a37a-6766aee0911d",
+      "spanId": "01a18aea-6c17-7011-b130-cee6e049233b",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/egress-tls",
+        "query": "",
+        "headers": {
+          "host": "store-api:49998",
+          "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+          "x-air-span-id": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+          "connection": "keep-alive"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":1,\"method\":\"GET\",\"url\":\"/items/egress-tls\",\"body\":null}",
+        "bodySize": 66,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 0,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "parentSpanId": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+      "target": {
+        "replica": 1,
+        "host": "127.0.0.1"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c16-7191-ab53-2d7f6831ffa2": {
+      "_id": "01a18aea-6c16-7191-ab53-2d7f6831ffa2",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-web",
+      "ts": "2026-10-30T03:46:21.334Z",
+      "endTs": "2026-10-30T03:46:21.335Z",
+      "kind": "http",
+      "system": false,
+      "direction": "egress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c16-7192-a37a-6766aee0911d",
+      "spanId": "01a18aea-6c16-7193-a0bd-dd77f241b736",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/egress-tls",
+        "query": "",
+        "headers": {
+          "host": "store-api:49998",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c16-7192-a37a-6766aee0911d",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":1,\"method\":\"GET\",\"url\":\"/items/egress-tls\",\"body\":null}",
+        "bodySize": 66,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 1,
+        "simulatedDelayMs": 0
+      },
+      "tls": {
+        "sni": "store-api",
+        "version": "TLSv1.3",
+        "mode": "terminate"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c14-705a-9ae3-00c4dc317881": {
+      "_id": "01a18aea-6c14-705a-9ae3-00c4dc317881",
+      "phase": "closed",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.331Z",
+      "endTs": "2026-10-30T03:46:21.332Z",
+      "kind": "tcp",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c14-705b-bc37-af70836ddcae",
+      "spanId": "01a18aea-6c14-705c-8d15-41630673cea8",
+      "protocolId": null,
+      "protocolType": "tcp",
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unchanged",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": null,
+        "path": null,
+        "query": "",
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": null,
+        "headers": {},
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "tcp": {
+        "bytesIn": 0,
+        "bytesOut": 0,
+        "durationMs": 1,
+        "closeReason": "tls-handshake-failed"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "tls": {
+        "sni": null,
+        "version": null,
+        "mode": "terminate"
+      },
+      "error": {
+        "code": "tls-handshake-failed",
+        "message": "ERR_SSL_HTTP_REQUEST"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c12-7242-9cf6-6653b114f979": {
+      "_id": "01a18aea-6c12-7242-9cf6-6653b114f979",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.330Z",
+      "endTs": "2026-10-30T03:46:21.330Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c12-7243-aa88-e2f1c1e2d637",
+      "spanId": "01a18aea-6c12-7244-925e-5a774e812201",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/tls-h2",
+        "query": "",
+        "headers": {
+          "host": "localhost:49998"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c12-7243-aa88-e2f1c1e2d637",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":0,\"method\":\"GET\",\"url\":\"/items/tls-h2\",\"body\":null}",
+        "bodySize": 62,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 0,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "http": {
+        "version": "2"
+      },
+      "tls": {
+        "sni": "localhost",
+        "version": "TLSv1.3",
+        "mode": "terminate"
+      },
+      "target": {
+        "replica": 0,
+        "host": "127.0.0.1"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c0f-730c-946d-65f6ed78e94f": {
+      "_id": "01a18aea-6c0f-730c-946d-65f6ed78e94f",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.327Z",
+      "endTs": "2026-10-30T03:46:21.328Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c0f-730d-a135-2eb75d6335d6",
+      "spanId": "01a18aea-6c0f-730e-8471-57460eb5be29",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/tls",
+        "query": "",
+        "headers": {
+          "host": "[::1]:49998",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c0f-730d-a135-2eb75d6335d6",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":2,\"method\":\"GET\",\"url\":\"/items/tls\",\"body\":null}",
+        "bodySize": 59,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "tls": {
+        "sni": "localhost",
+        "version": "TLSv1.3",
+        "mode": "terminate"
+      },
+      "target": {
+        "replica": 2,
+        "host": "127.0.0.1"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c0b-7015-b9d6-4767197ff617": {
+      "_id": "01a18aea-6c0b-7015-b9d6-4767197ff617",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.323Z",
+      "endTs": "2026-10-30T03:46:21.324Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c0b-7016-ba90-052d9635b2a1",
+      "spanId": "01a18aea-6c0b-7017-acfe-a07b209dad2d",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/load",
+        "query": "",
+        "headers": {
+          "x-air-load": "sc-20261030-load1",
+          "host": "127.0.0.1:49998",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c0b-7016-ba90-052d9635b2a1",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":1,\"method\":\"GET\",\"url\":\"/items/load\",\"body\":null}",
+        "bodySize": 60,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "load": {
+        "reportId": "sc-20261030-load1"
+      },
+      "target": {
+        "replica": 1,
+        "host": "127.0.0.1"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c09-72ca-8f70-cda3d02f7530": {
+      "_id": "01a18aea-6c09-72ca-8f70-cda3d02f7530",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.321Z",
+      "endTs": "2026-10-30T03:46:21.322Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c09-72cb-a29a-623cc86ea3e5",
+      "spanId": "01a18aea-6c09-72cc-93a3-596c1007ebf8",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/h2",
+        "query": "",
+        "headers": {
+          "host": "127.0.0.1:49998"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c09-72cb-a29a-623cc86ea3e5",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":0,\"method\":\"GET\",\"url\":\"/items/h2\",\"body\":null}",
+        "bodySize": 58,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 0,
+        "simulatedDelayMs": 0
+      },
+      "http": {
+        "version": "2"
+      },
+      "target": {
+        "replica": 0,
+        "host": "127.0.0.1"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c07-725e-9653-6e08eb953dae": {
+      "_id": "01a18aea-6c07-725e-9653-6e08eb953dae",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.319Z",
+      "endTs": "2026-10-30T03:46:21.320Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c07-725f-b931-b00057d12985",
+      "spanId": "01a18aea-6c07-7260-852c-2d3d8bd6793c",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/2",
+        "query": "",
+        "headers": {
+          "host": "127.0.0.1:49998",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c07-725f-b931-b00057d12985",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":2,\"method\":\"GET\",\"url\":\"/items/2\",\"body\":null}",
+        "bodySize": 57,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 1,
+        "simulatedDelayMs": 0
+      },
+      "target": {
+        "replica": 2,
+        "host": "127.0.0.1"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c06-727f-ab70-20724377212e": {
+      "_id": "01a18aea-6c06-727f-ab70-20724377212e",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.318Z",
+      "endTs": "2026-10-30T03:46:21.319Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c06-7280-874f-c7edf03d0a17",
+      "spanId": "01a18aea-6c06-7281-bf69-3bb5cc03ac4b",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/1",
+        "query": "",
+        "headers": {
+          "host": "127.0.0.1:49998",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c06-7280-874f-c7edf03d0a17",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":1,\"method\":\"GET\",\"url\":\"/items/1\",\"body\":null}",
+        "bodySize": 57,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 1,
+        "upstreamMs": 1,
+        "simulatedDelayMs": 0
+      },
+      "target": {
+        "replica": 1,
+        "host": "127.0.0.1"
+      }
+    },
+    "/api/sim/runs/r-20261030-logsm4c/events/01a18aea-6c02-737f-adc4-124dcfa32c8e": {
+      "_id": "01a18aea-6c02-737f-adc4-124dcfa32c8e",
+      "phase": "complete",
+      "runId": "r-20261030-logsm4c",
+      "serviceId": "store-api",
+      "ts": "2026-10-30T03:46:21.314Z",
+      "endTs": "2026-10-30T03:46:21.317Z",
+      "kind": "http",
+      "system": false,
+      "direction": "ingress",
+      "peer": {
+        "from": "store-web",
+        "to": "store-api"
+      },
+      "traceId": "01a18aea-6c02-7380-ad5a-61a348c39456",
+      "spanId": "01a18aea-6c02-7381-93f2-0d3bdf2813f8",
+      "protocolId": null,
+      "protocolType": null,
+      "operationKey": null,
+      "routeKey": null,
+      "classification": "unknown",
+      "decision": "passthrough",
+      "decidedBy": "policy",
+      "declared": false,
+      "decisionReason": null,
+      "planRevision": 1,
+      "request": {
+        "method": "GET",
+        "path": "/items/0",
+        "query": "",
+        "headers": {
+          "host": "127.0.0.1:49998",
+          "connection": "close"
+        },
+        "body": null,
+        "bodySize": 0,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "date": "Fri, 30 Oct 2026 03:46:21 GMT",
+          "x-air-trace-id": "01a18aea-6c02-7380-ad5a-61a348c39456",
+          "x-air-decision": "passthrough"
+        },
+        "body": "{\"replica\":0,\"method\":\"GET\",\"url\":\"/items/0\",\"body\":null}",
+        "bodySize": 57,
+        "truncated": false,
+        "encoding": "utf-8"
+      },
+      "timing": {
+        "totalMs": 3,
+        "upstreamMs": 3,
+        "simulatedDelayMs": 0
+      },
+      "target": {
+        "replica": 0,
+        "host": "127.0.0.1"
+      }
+    }
+  }
+}
