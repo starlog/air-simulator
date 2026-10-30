@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 문서 버전 | 0.7.1 |
+| 문서 버전 | 0.8 |
 | 작성일 | 2026-10-29 |
 | 대상 저장소 | `~/aircode/air-simulator` (신규) |
 | 연관 저장소 | `~/aircode/protocol` (Protocol Designer — 프로토콜 저작 도구, 라이브러리로 재사용) |
@@ -1369,7 +1369,7 @@ air-simulator/
 | **M1.5 — 팀 서버** (1~2주) | Google OAuth 로그인·역할·개인 토큰·권한 규칙, 로컬 모드 정리, **이미지 push**(플랫폼 확인, config digest 중복 확인, 안전한 적재)·관리·repository 소유·태그 규칙·adopt, **서버 baseline**(revision·인라인 저장·변수·이미지 고정/drift·maintainers), image ID 고정 restart, 사용자 개수 한도, TTL/유휴 종료·남긴 리소스 정리, expose 자동 포트, `files` 주입, 감사 로그 기록, GUI(로그인/내 정보, 이미지, baseline, 관리-사용자·한도), 리버스 프록시·방화벽 설치 가이드(`run.sh doctor`) | AC-35~46 통과 + **팀 서버로 전환(§7.0 오른쪽 열, `AUTH_MODE=google`)해 팀원 2명 이상이 로그인·push·Run을 수행**. 이 시점부터 팀이 REST 모듈로 실제 사용을 시작한다 |
 | **M2 — 전 프로토콜 + 동적 GUI** (2~3주) | JSON-RPC(배치), WebSocket(연결 처리, 메시지 판정, forward/synthesize 변환, 트리거, 합성 채널), 가상 서비스(JSON-RPC/WS), 메타데이터 엔드포인트 검증 + 재컴파일 반영, 동적 레이아웃(그룹/정렬/위젯/크기/토폴로지/compact), 서비스 상세·커버리지 표 | AC-1(전체), 8, 11, 12, 13, 15, 23, 28 통과. 서비스 수를 3→20으로 바꿔도 GUI 코드 변경 없음 |
 | **M3 — 팀 확장** (2~3주) | P1 전체: **버전 준비도 뷰**, **실행 중 이미지 교체(swap)**, JSON-RPC/WS 적합성, 서비스 토큰, 이미지 GC·저장소 한도, 수용 검사, baseline diff·관리 자원/감사 화면, **Run 아카이브·전체 본문 보존·TCP 내용 캡처**, **시나리오 테스트**, **CI assert**, **프로토콜 분할 소유(scope)**, **stateful 시뮬레이션**, 호환성 레지스트리 DB + GUI, adapt, 조건부 stub, 지연·오류 주입, enforce, 디스크 스풀, DNS 스텁, Designer 새 버전 감지, Trace·Plan/격차 뷰, WS 주입, 컨테이너 로그, Export, 사용자 레이아웃 저장, Last-Event-ID, 레지스트리 pull, 비밀값 가리기, forward-auth | AC-P1-1~18 통과 |
-| **M4 — 후속** | P2 항목 (TLS, h2c, 외부 egress, replicas, 부하 모드, Replay, MCP, TCP 프로토콜 해석기) | 별도 계획 |
+| **M4 — 후속** (3~4주) | P2 항목: TLS·h2c(FR-4.7), 외부 egress(FR-4.8), replicas(FR-1.13), 부하 모드(FR-10.4), Replay(FR-8.10), MCP(§7.3), TCP 프로토콜 해석기(FR-7.14), Slack 알림(FR-11.15). 단계: M4-A 관측·운영 → M4-B 트래픽 → M4-C 네트워크(스파이크 먼저) | AC-P2-1~12 통과 (§13.3) |
 
 ---
 
@@ -1449,7 +1449,28 @@ air-simulator/
 | AC-P1-17 | `capture.fullBody: true`인 서비스의 5 MiB 응답은 이벤트에는 앞 64 KiB만, 상세 드로어의 "전체 본문 내려받기"로는 5 MiB 전체(sha256 일치)가 나오고, 내보내기·아카이브에도 포함된다 |
 | AC-P1-18 | store-db에 `capture.payload: true`를 켜면 store-api → mongo 연결 이벤트에서 방향별 앞 64 KiB의 원본 바이트를 hex로 볼 수 있고, 설정 검증 시 마스킹 불가 경고가 난다 |
 
-### 13.3 테스트 계층
+### 13.3 수용 기준 — P2 (M4)
+
+> **확정 (2026-10-30)**: 아래 기준은 §12 M4 행의 P2 항목을 검증 가능한 조건으로 옮긴 것이다. 굵게 표시한 설계 선택은 §14.2 Q9~Q13에서 기본안으로 확정했다. 네트워크 계열(AC-P2-2~5)은 구현 전에 `spikes/`에서 macOS·Linux 동작을 먼저 확인한다(M1의 docker 네트워크 검증과 같은 방식).
+
+| ID | 조건 | 검증 |
+| --- | --- | --- |
+| AC-P2-1 | **replicas** (FR-1.13): `store-api`에 `replicas: 3`을 주면 Target 컨테이너 3개가 같은 svc 네트워크에 붙고 프록시는 1개다. 요청 30건은 라운드로빈으로 replica마다 10건씩 가고, 이벤트에 `target.replica`(0~2)가 기록된다. replica 1개를 `POST /__crash`로 죽이면 이후 요청은 남은 2개로만 가고(실패 요청 0건), 서비스 상태는 `degraded` → 재시작 후 `healthy`가 된다. 수용 검사(AC-P1-15)는 reservation을 replica 수만큼 곱해 계산하고, `airsim down` 후 라벨 객체가 0개다 | E2E |
+| AC-P2-2 | **h2c** (FR-4.7): expose된 store-api에 `curl --http2-prior-knowledge`로 `GET /v2/categories`를 보내면 HTTP/1.1과 같은 판정(`bypass`)·응답이고 이벤트에 `http.version: "2"`가 기록된다. 한 연결의 동시 스트림 10개가 각각 이벤트 1건씩 남는다. Target으로는 **기본 HTTP/1.1**로 전달하고, `serves[].http2: true`이면 h2c로 전달한다. h2c bypass 오버헤드가 AC-15 기준(p95 ≤ 3 ms @1,000 req/s)을 지킨다 | 통합 + 벤치마크 |
+| AC-P2-3 | **TLS 종단** (FR-4.7): `run.tls.enabled: true`이면 Run마다 자체 CA를 발급해 Target에 주입하고(`/etc/airsim/ca.pem`, `NODE_EXTRA_CA_CERTS`·`SSL_CERT_FILE`), store-web이 인증서 검증을 끄지 않고 `https://store-api/v2/categories`를 호출해 성공한다. 프록시는 피어 이름(serviceId)용 인증서를 제시하고, 이벤트는 HTTP와 같은 판정에 `tls: {sni, version}`이 붙는다. CA를 신뢰하지 않는 클라이언트는 실패하고 `tls-handshake-failed` 이벤트가 남는다. CA 개인키는 DB·로그·내보내기에 나오지 않고 Run 종료 시 삭제된다 | E2E |
+| AC-P2-4 | **외부 egress 허용** (FR-4.8): `egress.allow: ["ext-api.test"]`인 서비스에서 Target이 그 이름으로 HTTP·HTTPS 요청을 보내면, DNS 스텁이 프록시 Service IP를 돌려주고 프록시가 Control 네트워크로 중계해 응답이 돌아온다. HTTP는 `kind: http`, `peer.to: external:ext-api.test`, 판정 `passthrough`로 기록되고, HTTPS는 **SNI 기반 L4 중계**(복호화 없음)로 `kind: tcp`·`tls.sni`가 기록된다. 목록에 없는 이름은 지금처럼 NXDOMAIN + `egress-blocked`다. 테스트는 인터넷 없이 Control 네트워크에 붙인 가짜 외부 서버로 한다 | E2E |
+| AC-P2-5 | egress 허용 보안: 허용 목록은 baseline 설정·Run 설정 검증 단계에서 와일드카드 `*` 단독·IP 리터럴·사설 대역 이름을 거부한다(admin 설정 `SIM_EGRESS_ALLOW_PRIVATE=true`일 때만 허용). 허용된 외부 호출이 있는 Run은 Run 상세에 "외부 egress 사용" 표시와 대상 목록이 보이고 감사 로그에 남는다 | 단위 + GUI |
+| AC-P2-6 | **TCP 해석기 — MongoDB** (FR-7.14): store-db에 `capture: {payload: true, decoder: mongodb}`를 켜면 store-api의 `find`·`insert`가 `kind: tcp-message` 이벤트(`command: find`, `summary: "find products (1 doc)"` 형태, 응답 문서 포함)로 남고, 연결 이벤트(`connectionEventId`)에 묶여 GUI 연결 상세에서 순서대로 보인다. `capture.redact: ["password", "card.*"]` 필드는 해석된 문서에서 `****`로 가려진다 | E2E |
+| AC-P2-7 | **TCP 해석기 — Redis·PostgreSQL**: `redis:7`에 `decoder: redis`면 `SET`/`GET` 명령과 응답이, `postgres:16`에 `decoder: postgres`면 쿼리 문자열·행 수(`rows: 3`)가 `tcp-message`로 남는다(테스트 픽스처 서비스는 Golden에 추가). 해석할 수 없는 바이트(예: TLS 연결, 잘못된 프레임)는 오류 없이 원본 바이트 캡처(AC-P1-18)로 되돌아가고 이벤트에 `decoder.status: fallback`이 기록된다 | E2E |
+| AC-P2-8 | **이벤트 Replay** (FR-8.10): 로그 탐색기에서 HTTP ingress 이벤트를 골라 Replay하면, Control channel `replay {eventId}`로 같은 프록시가 저장된 요청(메서드·경로·헤더·본문)을 다시 보내고, 새 이벤트에 `replayOf: <원 eventId>`·`decidedBy`가 원래 판정 규칙대로 남는다. 마스킹된 헤더(Authorization 등)는 원래 값이 없으므로 **보내지 않고** 결과 화면에 "마스킹 헤더 제외"가 표시된다. Run 소유자·admin만 할 수 있고(다른 member 403), 종료된 Run·import한 아카이브 Run에서는 `409 run-not-running`이다. JSON-RPC 호출과 WS 메시지(서버 방향 = 주입, 클라이언트 방향 = Target으로 재전송)도 같은 규칙이다 | E2E |
+| AC-P2-9 | **부하 모드** (FR-10.4): `airsim scenario run <run> examples/golden-store/scenarios/order-payment.yaml --load --concurrency 20 --duration 60s`는 Driver가 시나리오를 동시성 20으로 60초 반복하고, 리포트에 반복 수·단계별 p50/p95/p99·오류율·판정별 비율이 남는다. 실행 중 GUI에 초당 요청 수가 갱신된다. 동시성 상한(`SIM_LOAD_MAX_CONCURRENCY`, 기본 50)을 넘으면 `400`, 실행 중 `airsim scenario stop <run> <reportId>`(신규)나 Run 종료로 즉시 멈춘다. 부하 이벤트는 기본 **샘플링(1%)** 해 저장하고 지표는 전체를 센다 | E2E |
+| AC-P2-10 | **MCP** (§7.3): `airsim mcp`(stdio)와 `/api/sim/mcp`(Streamable HTTP, 토큰 인증)가 도구 7개(`sim_list_runs`, `sim_get_run`, `sim_start_run`, `sim_stop_run`, `sim_query_events`, `sim_get_coverage`, `sim_preview_plan`)를 노출한다. MCP 클라이언트로 `sim_preview_plan` → `sim_start_run`(Golden sim-rest) → `sim_query_events`(trace 필터) → `sim_stop_run`이 이어서 동작한다. 권한은 토큰 주인과 같고(다른 사람 Run stop은 오류), 결과의 비밀값·마스킹 규칙은 REST API와 같다 | 통합 (MCP SDK 클라이언트) |
+| AC-P2-11 | **Slack 알림** (FR-11.15): baseline `notify.slack.webhook`을 설정하면 그 baseline으로 만든 Run의 실패, 적합성 실패, baseline 변경, Designer 새 버전 감지가 각각 메시지 1건으로 간다(가짜 웹훅 서버로 검증). 같은 사건은 중복 전송하지 않고, 웹훅 실패는 3회 재시도 후 감사 로그에 남기며 Run 동작에는 영향이 없다. 웹훅 URL은 비밀값으로 저장되어 maintainer가 아니면 가려진다 | 통합 |
+| AC-P2-12 | **회귀**: M0~M3 테스트(`npm test`, 전체 E2E)가 모두 통과하고, P2 기능을 하나도 켜지 않은 설정의 Plan·이벤트 모양은 M3와 같다 | 전체 |
+
+**권장 진행 순서**: M4-A(관측·운영: AC-P2-6~8, 10, 11) → M4-B(트래픽: AC-P2-1, 9) → M4-C(네트워크: AC-P2-2~5, 스파이크 후). A는 기존 구조 위에서 동작하고, C는 프록시 리스너·DNS 스텁·인증서 관리를 바꾸므로 마지막에 둔다.
+
+### 13.4 테스트 계층
 
 - **단위**: Plan Compiler — 실제 샘플 3종 스냅샷을 픽스처로 고정한다(Online Store API 1.0.0/1.1.0/2.0.0, Wallet Ledger RPC 1.0.0/1.1.0/2.0.0, Fleet Dispatch 1.0.0/2.0.0). operation별 기대 분류·decision·serverImpact 표(golden file, any/impact 모드)와 비교한다. 경로 파라미터 rename, 채널 전개, direction 변경, server-ahead는 합성 픽스처로 다룬다. 이 밖에 매처(우선순위, 시스템 경로, HEAD/OPTIONS/405, legacy), 합성기(결정성, 에코 규칙, 첫 2xx, stub 병합), 변환기(FR-5-H 표 전체), 마스킹, semver floor/range(prerelease), heartbeat delta(epoch 리셋)를 테스트한다.
 - **통합**: 프록시 단독(가짜 업스트림 + 가짜 ingest/control)과 Run Controller(실제 docker, 경량 픽스처 이미지)를 테스트한다. 픽스처 이미지는 `examples/golden-store/fixtures/*`에 있으며, 받은 요청을 기록하는 echo 서버에 라벨만 다르게 붙인 여러 태그다. 응답 변조 모드는 AC-18용이다.
@@ -1496,6 +1517,11 @@ air-simulator/
 | Q6 | **배포 형태**: ① 개발자별 로컬 실행 vs ② 팀 공유 서버 | ✅ **결정 (2026-10-29): 팀 공유 서버.** FR-11, §10, M1.5로 반영. 아래는 결정 전 검토 내용 — 결정 전 본문은 ①을 전제로 했다(127.0.0.1 바인딩, 인증 없음, "이미지는 로컬에 존재"). ②라면 다음이 P0로 추가되어야 한다: GUI/API 인증과 사용자 식별(Run 소유자), 원격 바인딩, 이미지 업로드 경로(`airsim image push` = `docker save` 스트림 → 서버 `docker load`, 또는 사내 registry에서 pull 허용), 사용자별 동시 Run 한도, 공유 baseline 관리 권한. 버전 준비도 뷰(FR-8.21)는 ②에서 가치가 가장 크다 |
 | Q7 | 팀 서버에서 **Protocol Designer**(프로토콜 저작, GitHub 토큰 보관, loopback 전용)에 팀원이 어떻게 접근하는가 | ✅ **결정 (2026-10-29): 제안안 채택.** Designer도 같은 서버에서 실행하고, 리버스 프록시 forward-auth로 Protocol Server 세션(`/auth/verify`, FR-11.17)을 재사용해 보호한다. Designer 코드는 바꾸지 않는다. localhost 단계(Q8)에서는 Designer를 `http://localhost:4000`으로 직접 쓰고, 팀 도메인으로 옮길 때 forward-auth를 적용한다 |
 | Q8 | 허용 이메일 도메인, 최초 admin, 팀 서버 주소(`PUBLIC_URL`) | ✅ **결정 (2026-10-29): 당분간 localhost.** 초기 설치 값은 §7.0 표를 따른다. 허용 도메인·최초 admin·팀 도메인은 팀 서버로 옮길 때 환경변수만 바꿔 지정한다(코드·설계 변경 없음) |
+| Q9 | TLS 종단 방식(AC-P2-3): 프록시가 Run CA로 피어 인증서를 발급하고 Target에 CA를 주입 vs Target이 직접 TLS를 서빙하고 프록시는 L4 중계만 | ✅ **결정 (2026-10-30): 기본안 채택.** 프록시 종단 + CA 주입(판정·검증 유지). Target이 자기 인증서를 꼭 써야 하는 경우만 `serves[].tls: passthrough`로 L4 중계 |
+| Q10 | 외부 egress의 HTTPS 처리(AC-P2-4): SNI 기반 L4 중계(내용 미기록) vs Run CA로 복호화(내용 기록, Target에 CA 필요) | ✅ **결정 (2026-10-30): 기본안 채택.** L4 중계. 복호화는 Q9 결정 후 옵트인 검토 |
+| Q11 | 부하 모드 이벤트 저장(AC-P2-9): 전체 저장 vs 샘플링 | ✅ **결정 (2026-10-30): 기본안 채택.** 기본 1% 샘플링 + 오류·reject는 전부 저장, 지표는 heartbeat로 전체 집계 |
+| Q12 | Replay에서 마스킹된 헤더 처리(AC-P2-8): 제외 vs 사용자가 값을 다시 입력 | ✅ **결정 (2026-10-30): 기본안 채택.** 제외하고 표시. 재입력은 GUI에서만 선택적으로 허용(값은 저장하지 않음) |
+| Q13 | MCP 노출 위치(AC-P2-10): CLI stdio만 vs 서버 HTTP 엔드포인트도 | ✅ **결정 (2026-10-30): 기본안 채택.** 둘 다. HTTP는 개인/서비스 토큰 필수, 로컬 모드는 loopback만 |
 
 ---
 
@@ -1562,4 +1588,5 @@ flowchart TD
 | 0.6 | 3차 독립 리뷰 25건 반영: ① 적합성 테스트에 `conformance.auth`(쓰기 전용)·fixtures 확장(headers·WS payload)·timeout, 판정을 2xx 기준으로 강화(`inconclusive`, `skipped(no-fixture)`, `failed(auth)`), 리포트에 실행자·옵션·image ID·Plan revision ② 실데이터 정정: AC-30 16개, AC-31을 실제 bypass operation 기준으로, selector 예시 `POST /orders/*/payments`, FR-4.11 `tag:Customers` ③ 기능 선언에 `featuresVersion` 필수(`declared-stale`/`declared-ahead`), extra·pending 동시 금지, version 오버라이드 시 목록 폐기, 경로 계약(S base path, `declaredBasePath`), ②의 구 operation 처리 명시, `--declare` overlay ④ 이미지: 플랫폼 확인(arm64↔amd64, `docker save --platform`), config digest 중복 키, tar `RepoTags` 제거 후 적재, repository 소유·공동 소유자, `image adopt`, baseline 참조 태그 덮어쓰기 `--force`, 미등록 이미지 불간섭 ⑤ image ID 고정(restart), baseline 이미지 고정·drift 경고·`--pin` ⑥ 자원 limit/reservation 분리, 수용 검사 P1(프록시·Driver 포함, MemTotal 기준), 서버 사양 재계산 ⑦ 마일스톤: M1은 REST 부분 설정, AC-28→M2, compact 기준 16개 초과(AC-23 17개), M1.5 완료 조건에 팀 서버 전환·실사용 포함, localhost 단계는 1인 사용 명시 ⑧ `--only` 규칙 재정의(dependsOn 폐쇄, Designer 프로토콜만 virtual 대체, passthrough 제외, 명시 옵션 우선) ⑨ 서버 baseline은 인라인 저장·서버 측 `${VAR}` 치환·GUI 변수 폼, `extends` 필드 정정 ⑩ 서비스 토큰 P1·owner kind ⑪ GC·저장소 한도 P1, 로컬 모드 GC 비활성 ⑫ `allowUnsafe`·privileged 등 admin 전용 필드, `pidsLimit` ⑬ swap P1 + 검증 후 중지·`503 swapping`·롤백·`swapping` 상태 ⑭ 준비도: 담당 모듈 = baseline serviceId, `overridden` 상태, 최신 판정 규칙, image ID 근거 ⑮ scope 밖 요청 기본 reject ⑯ 이벤트 `decidedBy/declared`, 메타데이터 기능 필드, Driver IP 사전 확보·토큰, violations request/response 차원, bypass 요청 비동기 검증 ⑰ 서비스 상세 '보낸 요청' 탭 ⑱ 남긴 리소스 24시간 TTL·한도 포함 ⑲ files uid/gid/mode·내용 가림·재주입 ⑳ CLI/API 목록 정리(extend, restart, adopt, baseline PATCH/DELETE, `owner=` 필터), FR-11.16/17 순서 ㉑ P0 축소: 서비스 토큰·GC·수용 검사·baseline diff·관리 자원/감사 화면·swap·JSON-RPC/WS 적합성 → P1. AC-38·41·44 수정, AC-45~47·AC-P1-12~15 추가 |
 | 0.7 | 통신 데이터 분석 보강: **내보내기 NDJSON/HAR P1→P0**(FR-7.9, 스트리밍, CLI `airsim export`, AC-48), **Run 아카이브**(FR-7.11, P1 — 종료 시 tar.zst, 90일 보존, 읽기 전용 복원), **전체 본문 보존**(FR-7.12, P1 — GridFS, `bodyRef`), **TCP 내용 캡처**(FR-7.13, P1 — 방향별 원본 바이트·hex 보기, 마스킹 불가 경고), **TCP 프로토콜 해석기**(FR-7.14, P2 — MongoDB·Redis·PostgreSQL). 이벤트 모델·필드 레퍼런스·API·GUI(FR-8.27 아카이브)·보안·NFR·마일스톤·리스크 갱신, AC-P1-16~18 |
 | 0.7.1 | docker 네트워크 검증 결과 반영(macOS Docker Desktop 29.8.2, 16/16 통과, `spikes/docker-network/`): gw-priority 불필요, 호스트 요청 판별 = Control 게이트웨이 소스 IP, DNS 스텁 동작·즉시 NXDOMAIN 필요, Linux 재검증 항목 명시 |
+| 0.8 | M4 인수 기준 확정(2026-10-30): §13.3 AC-P2-1~12 신설(replicas, h2c, TLS 종단, 외부 egress 허용·보안, TCP 해석기 MongoDB/Redis/PostgreSQL, Replay, 부하 모드, MCP, Slack 알림, 회귀), §12 M4 행에 범위·단계(M4-A/B/C)·완료 조건, §14.2 Q9~Q13 결정(기본안 채택), 테스트 계층을 §13.4로 이동 |
 
