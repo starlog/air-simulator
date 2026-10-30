@@ -51,34 +51,34 @@ E2E 파일은 모두 `packages/protocol-server/test/e2e/` 아래에 있습니다
 
 E2E 노트, `spikes/m4-network/RESULTS.md`(43/43 통과)와 코드 검토에서 나온 항목입니다.
 
-### 코드 구조 (후속 정리 대상)
+### 후속 정리 (M4 실행 후 반영 완료)
 
-- `server/mcp/index.js` 가 `routes/runs.js` 의 POST /runs, stop 로직(검증, 쿼터, capacity, 암호화, 감사)을 복사해 가지고 있습니다. 공용 run 생성/정지 서비스로 빼야 두 경로가 어긋나지 않습니다.
-- `routes/notify.js` 가 `sim_baselines.notify` 를 직접 씁니다. 팀 저장소에 setter 가 없으므로 `ctx.team.baselines.setNotify` 추가가 필요합니다.
-- `prepare.js` 가 `planTopology` 에 replicas 를 넘기게 되어 컨트롤러의 `applyReplicas()` 보정은 중복입니다. 제거해도 결과는 같습니다.
-- 프록시 health probe(`probe.js`)가 아직 `targetHost`(`target` alias = replica 0)를 씁니다. `targetPoolOf(cfg).first()` 로 바꾸지 않으면 replica 0 이 죽을 때 replicated 서비스가 unhealthy 로 판정됩니다.
+M4 실행 뒤 남았던 후속 항목은 다음과 같이 처리했습니다(커밋 `59c0fef`, `a2fa6bf`, `ed22cdb`, `1aebaeb`).
 
-### 동작 결정 (문서화)
+- REST(`routes/runs.js`)와 MCP(`mcp/index.js`)의 Run 생성/중지가 공용 서비스 `server/runs/service.js` 를 씁니다. 응답·상태 코드·감사 기록은 그대로이고 MCP 감사만 `detail.via = 'mcp'` 입니다.
+- baseline 알림 설정은 팀 저장소 `team.baselines.setNotify()` 로 저장합니다.
+- 컨트롤러의 `applyReplicas()` 보정을 없앴습니다(`prepare.js` 가 replicas 를 토폴로지에 넘김).
+- 프록시 health probe 는 공유 target pool 의 첫 번째 정상 replica 를 봅니다. replica 0 이 죽어도 다른 replica 가 살아 있으면 서비스는 healthy/degraded 로 집계됩니다.
+- JSON-RPC 도 `http2: true` 리스너에서 Target 으로 h2c 를 쓰고, 배치 요소 이벤트에 `http`·`tls`·`listener` 가 붙습니다. WebSocket 이벤트에도 `tls` 가 붙습니다.
+- ingress 이벤트에 `listener: { port }` 를 기록하고 Replay 요청이 그 포트로 보냅니다(옛 이벤트는 Host 헤더로 추측). M3 모양 이벤트에 이 필드 하나가 더해집니다.
+- 로그 화면 Replay 버튼은 소유자·admin·서비스 maintainer 에게만 보이고, 실행 중(running/degraded)이 아닌 Run 에서는 비활성 안내만 보입니다.
+- 설정 검증: tcp serve 의 `tls: terminate` 는 오류(passthrough 만 지원), `egress.allow` 포트(포트 생략 시 80/443)가 다른 서비스의 serve 포트와 겹치면 오류입니다.
+
+### 동작 결정
 
 - replicas 서비스에서 일부 replica 만 건강하면 `degraded` 이고, `degraded` 도 나쁜 상태로 간주되어 Run 이 degraded 가 됩니다.
-- Slack 중복 제거 키 `baseline-changed:<name>:<revision>` 때문에, 같은 리비전의 PATCH(설명/maintainers) 변경은 알림이 가지 않습니다. PATCH 도 알릴지는 결정이 필요합니다.
+- Slack `baseline-changed` 알림은 리비전 단위입니다(키 `baseline-changed:<name>:<revision>`). 같은 리비전의 PATCH(설명·maintainers 변경)는 설정이 바뀌지 않으므로 알리지 않습니다.
 - TLS Run 은 서버를 재시작한 뒤 서비스를 `restartService` 하면 409 `tls-ca-unavailable` 입니다(swap 과 같음). CA 개인키는 저장하지 않기 때문입니다.
-- 컨트롤러가 주입하는 CA 환경 변수는 사용자가 지정한 `NODE_EXTRA_CA_CERTS` 를 덮어씁니다. virtual 서비스의 프록시도 leaf 인증서를 받습니다.
-- Replay 는 `buildReplayRequest` 가 포트를 보내지 않으므로 프록시가 Host 헤더의 포트(기본 80)로 listener 를 고르고, 없으면 첫 listener 를 씁니다. expose/hostPort 호출처럼 다른 포트로 들어온 이벤트는 다른 listener 로 재생될 수 있습니다. 이벤트에 listener 포트를 기록하고 replay 요청에 실어야 합니다.
+- 컨트롤러가 주입하는 CA 환경 변수는 사용자가 지정한 `NODE_EXTRA_CA_CERTS` 를 덮어씁니다. virtual 서비스의 프록시도 leaf 인증서를 받습니다(virtual → real swap 대비).
 - WebSocket 서버 방향 Replay 는 주입이므로 새 이벤트의 판정은 `simulate` / `decidedBy: override` 입니다(HTTP 와 WS 클라이언트 방향만 원래 판정을 재현).
-- 로그 페이지의 Replay 버튼은 재생 가능한 모든 이벤트에 보이고 소유자/admin + 실행 중 Run 으로 제한하지 않습니다. 403/409 는 오류 배너로 표시됩니다.
 
 ### 프로토콜
 
-- h2c: JSON-RPC upstream(`jsonrpc.js` `callTarget`)은 `http2: true` listener 에서도 HTTP/1.1 이고, JSON-RPC batch 요소 이벤트에는 `http.version` 이 없습니다.
-- TLS: JSON-RPC 와 WebSocket 이벤트에는 `tls` 필드가 없습니다. tcp serve 의 `tls: terminate` 는 종단되지 않습니다(passthrough 만 동작). 이 조합을 검증에서 거부할지 구현할지 결정이 필요합니다.
-  expose TLS listener 는 ctl IP 와 sim IP 가 같으면 평문으로 남습니다(테스트 환경에서만 발생).
+- expose TLS listener 는 ctl IP 와 sim IP 가 같으면 평문으로 남습니다(테스트 환경에서만 발생).
 - TLS 핸드셰이크 실패 중 클라이언트가 인증서를 거부해 끊은 경우는 alert 사유 없이 `ECONNRESET` 만 보입니다(스파이크 T12). 평문 HTTP 같은 잘못된 바이트는 `ERR_SSL_HTTP_REQUEST` 등으로 구분됩니다.
-- 외부 egress: 허용 포트가 peer egress 포트(예: peer 가 80/443 서빙)와 겹치면 해당 포트는 건너뜁니다. 테스트는 별도 `EXT_PORT` 를 씁니다. 겹침을 검증에서 거부하거나 egress.js 가 비 peer Host/SNI 를 external.js 로 넘기도록 해야 합니다. 외부 WebSocket upgrade 는 501 입니다.
-- 외부 HTTPS 는 L4 중계라 본문은 기록되지 않고 SNI 만 기록됩니다.
+- 외부 WebSocket upgrade 는 501 입니다. 외부 HTTPS 는 L4 중계라 본문은 기록되지 않고 SNI 만 기록됩니다.
 - Node `NODE_EXTRA_CA_CERTS` 는 프로세스 시작 때 한 번만 읽으므로 CA 는 항상 Target 시작 전에 넣어야 합니다(스파이크 T14). 컨트롤러는 create -> putFiles -> start 순서를 지킵니다.
-- 프록시는 읽기 전용 rootfs 라서 TLS 파일은 named volume `airsim_<run>_<svc>_tls` 로 `/run/airsim/tls` 에 넣습니다(스파이크 T2/T3).
-- 실제 엔진에서 read-only rootfs 에 쓰기를 시도하면 engineStatus 400 입니다.
+- 프록시는 읽기 전용 rootfs 라서 TLS 파일은 named volume `airsim_<run>_<svc>_tls` 로 `/run/airsim/tls` 에 넣습니다(스파이크 T2/T3). 실제 엔진에서 read-only rootfs 에 쓰기를 시도하면 engineStatus 400 입니다.
 - 스파이크 확인 항목: ClientHello 가 1.5 KB 를 넘을 수 있어 SNI 파싱 전에 첫 TLS 레코드 전체를 버퍼링합니다. AAAA 질의는 허용 이름에 NODATA 로 답합니다.
 
 ### 측정
