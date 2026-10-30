@@ -18,7 +18,8 @@ const BASELINES_COLLECTION = 'sim_baselines';
 
 /**
  * Persists notify.slack.webhook (already encrypted, or null) on the baseline doc.
- * The team store has no notify setter, so the baselines collection is updated directly when needed.
+ * Uses the team store setter (ctx.team.baselines.setNotify); stores without one (older or partial team
+ * stores) fall back to updating the baselines collection directly.
  * @returns {Promise<boolean>} false when the baseline does not exist.
  */
 async function storeWebhook(ctx, name, value) {

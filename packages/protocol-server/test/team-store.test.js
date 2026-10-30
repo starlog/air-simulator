@@ -185,6 +185,31 @@ test('baselines: CRUD and revisions', async () => {
   assert.equal(await team.baselines.getRevision('stable', 1), null);
 });
 
+test('baselines: setNotify merges notify fields and reports missing baselines', async () => {
+  await team.baselines.create({ name: 'notified', maintainers: ['a@x.com'], createdBy: 'a@x.com' });
+  const before = (await team.baselines.get('notified')).updatedAt;
+  await new Promise((r) => setTimeout(r, 5));
+
+  const set = await team.baselines.setNotify('notified', { slack: { webhook: 'enc:v1:abc' } });
+  assert.equal(set._id, 'notified');
+  assert.deepEqual(set.notify, { slack: { webhook: 'enc:v1:abc' } });
+  assert.ok(set.updatedAt > before, 'updatedAt moves');
+  assert.deepEqual(set.maintainers, ['a@x.com'], 'other fields kept');
+
+  // Fields not named are kept (field-wise merge, not a replacement of notify).
+  await db.collection('sim_baselines').updateOne({ _id: 'notified' }, { $set: { 'notify.slack.channel': '#ops' } });
+  const cleared = await team.baselines.setNotify('notified', { slack: { webhook: null } });
+  assert.deepEqual(cleared.notify, { slack: { webhook: null, channel: '#ops' } });
+
+  const raw = await db.collection('sim_baselines').findOne({ _id: 'notified' });
+  assert.equal(raw.notify.slack.webhook, null);
+  assert.equal(raw.notify.slack.channel, '#ops');
+
+  assert.equal(await team.baselines.setNotify('missing', { slack: { webhook: 'x' } }), null);
+  assert.equal(await team.baselines.get('missing'), null, 'no upsert');
+  await team.baselines.delete('notified');
+});
+
 test('audit: record and list filters, newest first', async () => {
   const t0 = new Date();
   await team.audit.record({ actor: { userId: 'u1', email: 'a@x.com' }, action: 'login', target: { kind: 'user', id: 'u1' }, ip: '1.1.1.1' });

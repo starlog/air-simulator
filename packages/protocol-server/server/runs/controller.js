@@ -20,7 +20,7 @@ import { compilePlan } from '../compiler/index.js';
 import { imagePlatform } from '../images/index.js';
 import { runSwap } from './swap.js';
 import { auditTarget, startAuditLoop, AUDIT_INTERVAL_MS } from './audit.js';
-import { interfacesEnv, applyReplicas, replicaTargets, replicaCountOf, withReplicas, tlsTerminateServiceIds } from './topology.js';
+import { interfacesEnv, replicaTargets, replicaCountOf, withReplicas, tlsTerminateServiceIds } from './topology.js';
 import { ENC_PREFIX } from '../secrets/index.js';
 import { createRunTls } from '../tls/index.js';
 
@@ -1001,8 +1001,8 @@ export function createRunController(ctx) {
 
   async function persistPrepared(rt, prep) {
     const { runId } = rt;
-    // Replica names/IPs (M4 §S5) are derived from the service configs (no-op without replicas > 1).
-    const topo = applyReplicas(prep.topology, rt.config.services || []);
+    // Replica names/IPs (M4 §S5) are already in the topology: prepareRun passes `replicas` to planTopology.
+    const topo = prep.topology;
     rt.topology = topo;
     rt.proxyImageId = prep.proxyImage?.id || null;
     const network = {
@@ -2252,7 +2252,7 @@ export function createRunController(ctx) {
       ...(dryRun ? {} : { runId: prep.runId }),
       services: prep.services.map((s) => ({ serviceId: s.serviceId, virtual: s.virtual, image: s.image, metadata: s.metadata, serves: s.serves, plan: s.plan })),
       protocols: prep.protocols,
-      topology: applyReplicas(prep.topology, config?.services || []),
+      topology: prep.topology,
       warnings: prep.warnings,
     };
   }

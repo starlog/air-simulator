@@ -257,6 +257,27 @@ export function createTeamStore(db) {
       for (const k of ['description', 'maintainers']) if (patch[k] !== undefined) $set[k] = patch[k];
       return col.baselines.findOneAndUpdate({ _id: name }, { $set }, { returnDocument: 'after' });
     },
+    /**
+     * Sets notification settings on the baseline doc (M4 §S4), e.g. { slack: { webhook } } with the webhook
+     * already encrypted (or null). Nested plain objects are merged field by field (notify.slack.webhook), so
+     * settings not named in `notify` are kept.
+     * @param {string} name Baseline name.
+     * @param {object} notify Settings to set.
+     * @returns {Promise<object|null>} The updated baseline doc, or null when the baseline does not exist.
+     */
+    async setNotify(name, notify = {}) {
+      const $set = { updatedAt: new Date() };
+      const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
+      const flatten = (obj, prefix) => {
+        for (const [k, v] of Object.entries(obj)) {
+          const path = `${prefix}.${k}`;
+          if (isPlain(v) && Object.keys(v).length) flatten(v, path);
+          else $set[path] = v === undefined ? null : v;
+        }
+      };
+      if (isPlain(notify)) flatten(notify, 'notify');
+      return col.baselines.findOneAndUpdate({ _id: name }, { $set }, { returnDocument: 'after' });
+    },
     async delete(name) {
       const r = await col.baselines.deleteOne({ _id: name });
       if (r.deletedCount > 0) await col.revs.deleteMany({ baselineId: name });

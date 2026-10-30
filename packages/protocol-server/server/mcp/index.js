@@ -4,10 +4,10 @@
 import { z } from 'zod';
 import { HttpError } from '../errors.js';
 import { createQuery } from '../query/index.js';
-import { requireValidConfig, requireValidConfigResult } from '../routes/configs.js';
+import { requireValidConfig } from '../routes/configs.js';
 import { previewService } from '../routes/plans.js';
-import { redactConfigFiles, DEFAULT_SERVICE_MAX_RUNS } from '../routes/runs.js';
-import { activeRunCount, checkQuota, restrictedFieldErrors } from '../runs/quota.js';
+import { redactConfigFiles } from '../routes/runs.js';
+import { createRunService } from '../runs/service.js';
 import { serviceTokenIdOf } from '../auth/service-tokens.js';
 
 /** Upper bound of sim_query_events `limit`. */
@@ -49,27 +49,11 @@ export function createMcpTools(ctx) {
   const query = () => ctx.query || (ownQuery ??= createQuery(ctx));
   const isGoogle = () => ctx.config?.authMode === 'google';
 
-  const canControl = (user, run) => {
-    if (typeof ctx.auth?.canControlRun === 'function') return ctx.auth.canControlRun(user, run);
-    if (!user) return false;
-    return user.role === 'admin' || (run?.owner?.id !== undefined && run.owner.id === user.id);
-  };
-  /** Audit with the REST record shape; the request (ip) is used when the transport passed one. */
-  const audit = async (extra, action, target, detail) => {
-    const req = extra?.req ?? { user: extra?.user, ip: null };
-    try {
-      await ctx.auth?.audit?.(req, action, target, { ...(detail || {}), via: 'mcp' });
-    } catch {
-      // audit failures never fail the request
-    }
-  };
-  const touch = (runId) => {
-    try {
-      Promise.resolve(ctx.lifecycle?.touch?.(runId)).catch(() => {});
-    } catch {
-      // ignore
-    }
-  };
+  // Create/stop share the REST route's service (validation, quota, capacity, secrets, audit).
+  const runs = createRunService(ctx);
+  const { canControl } = runs;
+  /** REST audit options of a tool call; records carry detail.via = 'mcp'. */
+  const callOpts = (extra) => ({ user: extra?.user, req: extra?.req, via: 'mcp' });
   const visibleConfig = (user, run) => (run?.config && !canControl(user, run) ? redactConfigFiles(run.config) : run?.config);
   const maskRun = async (user, run) => (run ? ((await ctx.secrets?.maskRun?.(run, user)) ?? run) : run);
   const publicRun = (r) => {
@@ -90,32 +74,10 @@ export function createMcpTools(ctx) {
       targetVersions: (r.protocols || []).map((p) => `${p.name}@${p.targetVersion}`),
     };
   };
-  const ownerOf = (user) => {
-    if (!user) return null;
-    const tokenId = serviceTokenIdOf(user);
-    if (tokenId) return { kind: 'service', id: tokenId, name: user.name ?? null };
-    return { kind: 'user', id: user.id, email: user.email };
-  };
-  const checkServiceQuota = async (tokenId) => {
-    const configured = ctx.config?.serviceMaxRuns;
-    const limit = Number.isInteger(configured) && configured >= 0 ? configured : DEFAULT_SERVICE_MAX_RUNS;
-    const active = await activeRunCount(ctx, tokenId);
-    if (active >= limit) {
-      throw new HttpError(429, 'quota-exceeded', `service token run limit exceeded: ${active} active run(s), limit ${limit}`, { limit, active });
-    }
-  };
   /** Same 404 as routes/events.js and routes/metrics.js. */
   const requireRun = async (runId) => {
     const run = await ctx.store.runs.get(runId);
     if (!run) throw new HttpError(404, 'not_found', `run not found: ${runId}`);
-    return run;
-  };
-  /** Same checks as the REST stop route: 404 run-not-found, 403 forbidden. */
-  const controlledRun = async (runId, user) => {
-    const run = await ctx.store.runs.get(runId);
-    if (!run) throw new HttpError(404, 'run-not-found', `Run ${runId} not found`);
-    if (run.owner?.kind === 'service') await ctx.serviceTokens?.ready?.();
-    if (!canControl(user, run)) throw new HttpError(403, 'forbidden', `you cannot control run ${runId}`);
     return run;
   };
 
@@ -150,60 +112,19 @@ export function createMcpTools(ctx) {
     return maskRun(user, out);
   }
 
-  /** POST /api/sim/runs */
+  /** POST /api/sim/runs (config object or baseline reference only). */
   async function startRun(args, extra) {
-    const user = extra?.user;
-    let config;
-    let baseline = null;
-    let warnings = [];
-    if (args?.baseline !== undefined && args.baseline !== null) {
-      if (typeof args.baseline !== 'string' || !args.baseline.trim()) {
-        throw new HttpError(400, 'config-invalid', 'baseline must be "name" or "name@revision"', {
-          errors: [{ path: 'baseline', message: 'baseline must be "name" or "name@revision"' }],
-        });
-      }
-      if (!ctx.baselines?.resolveRunConfig) throw new HttpError(501, 'not-implemented', 'baselines are not available');
-      const resolved = await ctx.baselines.resolveRunConfig({ ref: args.baseline.trim() });
-      config = resolved.config;
-      baseline = resolved.baseline ? { name: resolved.baseline.name, revision: resolved.baseline.revision } : null;
-      warnings = Array.isArray(resolved.warnings) ? resolved.warnings : [];
-    } else {
-      ({ config, warnings } = requireValidConfigResult({ config: isPlainObject(args?.config) ? args.config : undefined }));
-    }
-    const restricted = restrictedFieldErrors(config, user);
-    if (restricted.length) {
-      throw new HttpError(400, 'config-invalid', 'Simulation config uses admin-only fields', { errors: restricted });
-    }
-    const serviceTokenId = serviceTokenIdOf(user);
-    if (serviceTokenId) await checkServiceQuota(serviceTokenId);
-    else await checkQuota(ctx, user);
-    await ctx.capacity?.check?.(config, user);
-    const name = typeof args?.name === 'string' && args.name ? args.name : undefined;
-    const owner = ownerOf(user);
-    const storedConfig = ctx.secrets?.encryptConfig?.(config) ?? config;
-    const { runId } = await ctx.controller.createRun(storedConfig, { name, owner, ...(baseline ? { baseline } : {}) });
-    if (baseline && typeof ctx.store?.runs?.update === 'function') {
-      await ctx.store.runs.update(runId, { baseline });
-    }
-    if (typeof ctx.capacity?.reserve === 'function') {
-      try {
-        await ctx.capacity.reserve(runId, config);
-      } catch (err) {
-        ctx.log?.warn?.({ err: err?.message, runId }, 'capacity reservation could not be stored');
-      }
-    }
-    await audit(extra, 'run.create', { kind: 'run', id: runId }, { name: name ?? config?.name ?? null, ...(baseline ? { baseline } : {}) });
-    return { runId, warnings };
+    const body = {
+      config: isPlainObject(args?.config) ? args.config : undefined,
+      ...(args?.baseline !== undefined ? { baseline: args.baseline } : {}),
+      ...(args?.name !== undefined ? { name: args.name } : {}),
+    };
+    return runs.createRun(body, callOpts(extra));
   }
 
   /** POST /api/sim/runs/:runId/stop */
   async function stopRun(args, extra) {
-    const run = await controlledRun(args.runId, extra?.user);
-    if (run.archived === true) throw new HttpError(409, 'run-archived', `Run ${run._id} is a read-only archive`);
-    touch(run._id);
-    const out = await ctx.controller.stopRun(args.runId);
-    await audit(extra, 'run.stop', { kind: 'run', id: run._id });
-    return out;
+    return runs.stopRun(args?.runId, callOpts(extra));
   }
 
   /** GET /api/sim/runs/:runId/events, with inline bodies. */
