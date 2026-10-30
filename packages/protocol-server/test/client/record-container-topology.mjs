@@ -5,6 +5,9 @@
 //   GET /api/sim/runs/:id/layout                (the same layout document the dashboard loads)
 //   GET /api/sim/runs/:id/metrics?step=5s&from=<now-5m>&groupBy=serviceId,peer,direction
 //                                               (the peers request exactly as RunDashboardPage sends it)
+//   GET /api/sim/runs/:id/services/:sid/logs?container=target&tail=30   (Target container logs, every service)
+//   GET /api/sim/runs/:id/services/:sid/logs?container=proxy&tail=30    (proxy container logs, every service)
+//                                               (the requests the element dialog of the view sends)
 // plus the other requests the dashboard makes on load (ops metrics, coverage), so the whole page can be
 // rendered from recorded responses only.
 //
@@ -101,6 +104,18 @@ async function main() {
   prs.set('groupBy', PEERS_GROUP_BY);
   const peers = await record(`${R}/metrics?step=5s&groupBy=${PEERS_GROUP_BY}`, `${R}/metrics?${prs}`);
   await record(`${R}/coverage`, `${R}/coverage`);
+  // Container logs exactly as the element dialog requests them (virtual services have no Target container).
+  const logs = {};
+  for (const t of run.topology.services || []) {
+    const sid = String(t.serviceId);
+    const S = `${R}/services/${encodeURIComponent(sid)}/logs`;
+    const containers = t.virtual ? ['proxy'] : ['target', 'proxy'];
+    for (const container of containers) {
+      const path = `${S}?container=${container}&tail=30`;
+      const body = await record(path, path);
+      logs[`${sid}:${container}`] = Array.isArray(body?.items) ? body.items.length : 0;
+    }
+  }
 
   const series = Array.isArray(peers?.series) ? peers.series : [];
   if (!series.length) log('warning: no peers metrics in the last 5 minutes (use --traffic N to generate calls)');
@@ -114,6 +129,7 @@ async function main() {
       runName: run.name,
       services: (run.topology.services || []).map((s) => s.serviceId),
       peersRows: series.length,
+      logRows: logs,
     },
     responses,
   };

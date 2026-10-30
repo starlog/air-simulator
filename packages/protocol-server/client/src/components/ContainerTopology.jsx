@@ -9,7 +9,13 @@
 // driver -> proxy and, for a service-to-service call A -> B, the chain A Target -> A proxy (egress),
 // A proxy -> B proxy (sim) and B proxy -> B Target(s) (ingress). Expected edges (config consumes, layout
 // expectedEdges, expose) that were not observed are dashed grey. Control (ctl) connections are optional.
-import { useMemo, useId, useState } from 'react';
+//
+// Every element (proxy, Target, driver, host, Protocol Server, lane labels, svc network boxes, edges) is a
+// button: clicking it (or Enter / Space) opens a centered dialog with the details of that element. The view
+// itself never navigates; only the dialog's "서비스 화면 열기" / "트래픽 로그 보기" buttons do.
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { getJSON } from '../api.js';
 import { getLanguage } from '../i18n.js';
 import './container-topology.css';
 
@@ -19,6 +25,7 @@ const L = {
     empty: '이 Run에는 컨테이너 토폴로지 정보가 없습니다.',
     explain:
       'Target 컨테이너는 자기 svc 네트워크에만 연결되어 있어 모든 호출이 프록시를 거칩니다. 프록시끼리는 sim 네트워크로 통신하고, Protocol Server와는 ctl 네트워크로 연결됩니다.',
+    clickHint: '요소를 클릭하면 상세 정보가 열립니다.',
     showCtl: '제어 연결 보기',
     laneCtl: '외부 / 제어',
     laneSim: 'sim 네트워크 (서비스 간 통신)',
@@ -46,12 +53,135 @@ const L = {
     noSvcNet: 'svc 네트워크 없음',
     container: '컨테이너',
     id: 'ID',
+    // Dialog
+    close: '닫기',
+    closeAria: '대화상자 닫기',
+    openService: '서비스 화면 열기',
+    openLogs: '트래픽 로그 보기',
+    copy: '복사',
+    copied: '복사됨',
+    yes: '예',
+    no: '아니오',
+    proxyTitle: (id) => `${id} 프록시`,
+    targetTitle: (id, rep) => `${id} Target${rep === null ? '' : ` #${rep}`}`,
+    driverTitle: 'Driver 컨테이너',
+    hostTitle: '호스트 (개발자 PC)',
+    psTitle: 'Protocol Server',
+    netTitle: (name) => `네트워크 ${name}`,
+    svcNetsTitle: 'svc 네트워크 (서비스별 격리망)',
+    edgeTitle: (a, b) => `${a} → ${b}`,
+    secContainer: '컨테이너',
+    secReady: '프록시 준비 상태',
+    secProbe: 'Target 점검 상태',
+    probeNote: '프록시가 자기 Target 컨테이너를 점검한 결과입니다. 프록시 자체의 상태가 아닙니다.',
+    secNetworks: '네트워크 / IP',
+    secListeners: '리스너',
+    secCalls: '이 프록시를 거친 관측 호출',
+    secHeartbeat: '하트비트',
+    secProxyLogs: '프록시 컨테이너 로그 (최근 30줄)',
+    secTargetLogs: 'Target 컨테이너 로그 (최근 30줄)',
+    secImage: '이미지',
+    secNetwork: '네트워크',
+    secLabels: '서버 메타데이터 (이미지 라벨)',
+    secExpose: '노출 URL',
+    secProtocols: '제공 프로토콜',
+    secMembers: '연결된 컨테이너',
+    secPath: '트래픽 유입 경로',
+    secProxies: '연결된 프록시',
+    secEdge: '호출 구간',
+    fContainerName: '컨테이너 이름',
+    fContainerId: '컨테이너 ID',
+    fProxyImage: '프록시 이미지',
+    fImage: '이미지',
+    fImageId: '고정된 이미지 ID',
+    fPlatform: '플랫폼',
+    fState: '상태',
+    fRestarts: '재시작',
+    fReady: '준비됨',
+    fReadyAt: '준비 시각',
+    fVersion: '프록시 버전',
+    fEpoch: 'epoch',
+    fProbeStatus: 'Target 점검 상태',
+    fHealth: '헬스체크 결과',
+    fHealthDetail: '헬스체크 상세',
+    fIp: 'IP',
+    fNetName: 'Docker 네트워크',
+    fSubnet: '서브넷',
+    fGateway: '게이트웨이',
+    fKind: '종류',
+    fDirection: '방향',
+    fPort: '포트',
+    fMode: '모드',
+    fBind: '바인드 IP',
+    dirIn: 'in (수신)',
+    dirOut: 'out (송신)',
+    fIn: '들어온 호출',
+    fOut: '나간 호출',
+    fPeer: '상대',
+    fCalls: '호출 수',
+    fErrors: '오류',
+    fLastHeartbeat: '마지막 하트비트',
+    fPlanRevision: '플랜 리비전',
+    fQueue: '대기열 (queue)',
+    fDropped: '버려진 이벤트 (dropped)',
+    fSpoolBytes: '스풀 바이트',
+    fSpoolSegments: '스풀 세그먼트',
+    fGauge: (k) => `게이지 ${k}`,
+    fServerName: '서버 이름',
+    fServerVersion: '서버 버전',
+    fServerProtocols: '프로토콜 라벨',
+    fProtocol: '프로토콜',
+    fType: '유형',
+    fVersions: '버전 (S → T)',
+    fService: '서비스',
+    fUrl: 'URL',
+    fRoute: '경로',
+    fRole: '역할',
+    fFromTo: '구간',
+    fObserved: '관측 여부',
+    observedYes: '관측됨',
+    observedNo: '예상되었으나 관측되지 않음',
+    fP50: 'p50',
+    fP95: 'p95',
+    latNote: '대시보드 지표 구간 기준입니다. 여러 버킷이면 p50은 호출 수 가중 평균, p95는 최댓값입니다.',
+    roleProxy: '프록시',
+    roleTarget: 'Target',
+    roleDriver: 'Driver',
+    virtualNote: '가상 서비스입니다. Target 컨테이너 없이 프록시가 직접 응답(simulate)합니다.',
+    none: '없음',
+    noCalls: '관측된 호출이 없습니다.',
+    noProxies: '연결된 프록시가 없습니다.',
+    logsLoading: '로그를 불러오는 중…',
+    logsEmpty: '로그가 없습니다.',
+    logsError: '로그를 불러오지 못했습니다',
+    refresh: '새로고침',
+    kindCtl: 'ctl — 제어 및 외부 노출용 네트워크입니다. 프록시와 Driver가 이 네트워크로 Protocol Server에 이벤트·하트비트를 보내고 플랜을 받습니다. 호스트에 노출된 포트도 이 네트워크의 프록시 IP로 들어옵니다.',
+    kindSim: 'sim — 서비스 간 통신 네트워크입니다. 프록시끼리, 그리고 Driver가 프록시로 호출을 주고받습니다.',
+    kindSvc: 'svc — 서비스별 격리 네트워크입니다. 해당 서비스의 프록시와 Target 컨테이너만 연결되어 Target의 모든 입출력이 프록시를 거칩니다.',
+    driverAbout:
+      'Driver 컨테이너는 적합성 검사(conformance), 시나리오, 부하 테스트를 실행합니다. sim 네트워크에서 서비스 프록시를 직접 호출하고, ctl 네트워크로 Protocol Server와 통신합니다.',
+    hostAbout:
+      'Run의 노출(expose) 포트는 호스트의 127.0.0.1:<호스트 포트>에서 해당 서비스 프록시의 ctl IP로 전달되고, 프록시가 svc 네트워크를 거쳐 Target 컨테이너로 넘깁니다.',
+    psAbout:
+      'Protocol Server는 ctl 네트워크를 통해 프록시와 Driver로부터 트래픽 이벤트(ingest :4310)와 하트비트를 받고, 플랜과 제어 명령을 내려보냅니다.',
+    edgeKind: {
+      sim: '프록시 → 프록시 (sim 네트워크)',
+      host: '호스트 → 프록시 (노출 포트, ctl 네트워크)',
+      driver: 'Driver → 프록시 (sim 네트워크)',
+      egress: 'Target → 자기 프록시 (svc 네트워크, 나가는 호출)',
+      ingress: '프록시 → 자기 Target (svc 네트워크, 들어온 호출)',
+    },
+    fPath: '경로 종류',
+    psIngest: '이벤트 수집 (ingest)',
+    psControl: '제어',
+    psControlText: '하트비트 · 플랜 · 제어 명령',
   },
   en: {
     title: 'Container topology',
     empty: 'This run has no container topology.',
     explain:
       'Each Target container is attached only to its own svc network, so every call goes through its proxy. Proxies talk to each other over the sim network and to the Protocol Server over the ctl network.',
+    clickHint: 'Click an element to see its details.',
     showCtl: 'Show control connections',
     laneCtl: 'External / control',
     laneSim: 'sim network (service-to-service)',
@@ -79,6 +209,127 @@ const L = {
     noSvcNet: 'no svc network',
     container: 'container',
     id: 'ID',
+    close: 'Close',
+    closeAria: 'Close dialog',
+    openService: 'Open service page',
+    openLogs: 'View traffic logs',
+    copy: 'Copy',
+    copied: 'Copied',
+    yes: 'yes',
+    no: 'no',
+    proxyTitle: (id) => `${id} proxy`,
+    targetTitle: (id, rep) => `${id} Target${rep === null ? '' : ` #${rep}`}`,
+    driverTitle: 'Driver container',
+    hostTitle: 'Host (developer PC)',
+    psTitle: 'Protocol Server',
+    netTitle: (name) => `Network ${name}`,
+    svcNetsTitle: 'svc networks (isolated per service)',
+    edgeTitle: (a, b) => `${a} → ${b}`,
+    secContainer: 'Container',
+    secReady: 'Proxy readiness',
+    secProbe: 'Target probe state',
+    probeNote: "The proxy's health probe of its Target container. This is not the state of the proxy itself.",
+    secNetworks: 'Networks / IPs',
+    secListeners: 'Listeners',
+    secCalls: 'Observed calls through this proxy',
+    secHeartbeat: 'Heartbeat',
+    secProxyLogs: 'Proxy container logs (last 30 lines)',
+    secTargetLogs: 'Target container logs (last 30 lines)',
+    secImage: 'Image',
+    secNetwork: 'Network',
+    secLabels: 'Server metadata (image labels)',
+    secExpose: 'Exposed URLs',
+    secProtocols: 'Protocols served',
+    secMembers: 'Attached containers',
+    secPath: 'How traffic enters',
+    secProxies: 'Connected proxies',
+    secEdge: 'Call segment',
+    fContainerName: 'Container name',
+    fContainerId: 'Container ID',
+    fProxyImage: 'Proxy image',
+    fImage: 'Image',
+    fImageId: 'Pinned image ID',
+    fPlatform: 'Platform',
+    fState: 'State',
+    fRestarts: 'Restarts',
+    fReady: 'Ready',
+    fReadyAt: 'Ready at',
+    fVersion: 'Proxy version',
+    fEpoch: 'epoch',
+    fProbeStatus: 'Target probe state',
+    fHealth: 'Health check result',
+    fHealthDetail: 'Health check detail',
+    fIp: 'IP',
+    fNetName: 'Docker network',
+    fSubnet: 'Subnet',
+    fGateway: 'Gateway',
+    fKind: 'Kind',
+    fDirection: 'Direction',
+    fPort: 'Port',
+    fMode: 'Mode',
+    fBind: 'Bind IPs',
+    dirIn: 'in (ingress)',
+    dirOut: 'out (egress)',
+    fIn: 'Incoming calls',
+    fOut: 'Outgoing calls',
+    fPeer: 'Peer',
+    fCalls: 'Calls',
+    fErrors: 'Errors',
+    fLastHeartbeat: 'Last heartbeat',
+    fPlanRevision: 'Plan revision',
+    fQueue: 'Queue',
+    fDropped: 'Dropped events',
+    fSpoolBytes: 'Spool bytes',
+    fSpoolSegments: 'Spool segments',
+    fGauge: (k) => `Gauge ${k}`,
+    fServerName: 'Server name',
+    fServerVersion: 'Server version',
+    fServerProtocols: 'Protocols label',
+    fProtocol: 'Protocol',
+    fType: 'Type',
+    fVersions: 'Versions (S → T)',
+    fService: 'Service',
+    fUrl: 'URL',
+    fRoute: 'Route',
+    fRole: 'Role',
+    fFromTo: 'Segment',
+    fObserved: 'Observed',
+    observedYes: 'observed',
+    observedNo: 'expected but not observed',
+    fP50: 'p50',
+    fP95: 'p95',
+    latNote: 'Over the dashboard metrics window. With several buckets p50 is the call-weighted mean and p95 the maximum.',
+    roleProxy: 'proxy',
+    roleTarget: 'Target',
+    roleDriver: 'Driver',
+    virtualNote: 'Virtual service: there is no Target container, the proxy answers itself (simulate).',
+    none: 'none',
+    noCalls: 'No observed calls.',
+    noProxies: 'No connected proxies.',
+    logsLoading: 'Loading logs…',
+    logsEmpty: 'No log lines.',
+    logsError: 'Could not load the logs',
+    refresh: 'Refresh',
+    kindCtl: 'ctl — the control and expose network. Proxies and the driver send events and heartbeats to the Protocol Server and receive plans over it; ports exposed on the host also enter through the proxy IP on this network.',
+    kindSim: 'sim — the service-to-service network. Proxies call each other (and the driver calls proxies) over it.',
+    kindSvc: "svc — an isolated network per service. Only the service's proxy and Target container(s) are attached, so all Target traffic passes the proxy.",
+    driverAbout:
+      'The driver container runs conformance checks, scenarios and load tests. It calls the service proxies directly on the sim network and talks to the Protocol Server over the ctl network.',
+    hostAbout:
+      "A run's exposed ports are forwarded from 127.0.0.1:<host port> on the host to the service proxy's ctl IP; the proxy passes the call over the svc network to the Target container.",
+    psAbout:
+      'The Protocol Server receives traffic events (ingest :4310) and heartbeats from the proxies and the driver over the ctl network, and sends plans and control commands back.',
+    edgeKind: {
+      sim: 'proxy → proxy (sim network)',
+      host: 'host → proxy (exposed port, ctl network)',
+      driver: 'driver → proxy (sim network)',
+      egress: 'Target → its proxy (svc network, outgoing calls)',
+      ingress: 'proxy → its Target (svc network, incoming calls)',
+    },
+    fPath: 'Path kind',
+    psIngest: 'Event ingest',
+    psControl: 'Control',
+    psControlText: 'heartbeat · plan · control commands',
   },
 };
 
@@ -100,11 +351,13 @@ const TARGET_INSET = 8;
 const TARGET_W = CARD_W - 30;
 const VIRTUAL_H = 60;
 const MONO_CHAR = 6.8;
+const LOG_TAIL = 30;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const isStr = (v) => typeof v === 'string' && v.length > 0;
 const str = (v) => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v));
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 
 /** Maps a container / proxy / service status to a CSS modifier. */
 /**
@@ -137,6 +390,8 @@ function fit(s, max) {
 }
 const charsFor = (px, charW = MONO_CHAR) => Math.max(4, Math.floor(px / charW));
 const shortId = (id) => str(id).slice(0, 12);
+/** Approximate rendered width (px) of a 12px label (wide glyphs for Hangul / CJK). */
+const labelWidth = (text) => [...str(text)].reduce((w, ch) => w + (ch.codePointAt(0) >= 0x1100 ? 12 : 6.8), 0);
 
 /** Container / network name without the run prefix (`airsim_<runId>_`). */
 function stripRun(name, runId) {
@@ -172,6 +427,20 @@ function listenersOf(doc, topo) {
   return { in: sort(ins), out: sort(outs) };
 }
 
+/** Listener rows of a proxy for the dialog: { direction: 'in'|'out', port, mode, ips[] }. */
+function listenerRowsOf(doc, topo) {
+  const listeners = arr(doc?.proxy?.listeners);
+  if (listeners.length) {
+    return listeners
+      .filter((l) => isNum(l?.port))
+      .map((l) => ({ direction: l.direction === 'egress' ? 'out' : 'in', port: Number(l.port), mode: str(l.mode), ips: arr(l.ips).map(str) }));
+  }
+  return [
+    ...arr(topo?.ingress).filter((l) => isNum(l?.port)).map((l) => ({ direction: 'in', port: Number(l.port), mode: str(l.mode), ips: [] })),
+    ...arr(topo?.egress).filter((l) => isNum(l?.port)).map((l) => ({ direction: 'out', port: Number(l.port), mode: str(l.mode), ips: [] })),
+  ];
+}
+
 /** Target containers of a service: one per replica (topology names/IPs merged with the service doc). */
 function targetsOf(topo, doc, image, override) {
   const reps = arr(doc?.replicas);
@@ -194,6 +463,18 @@ function targetsOf(topo, doc, image, override) {
     };
   });
 }
+
+/** Adds a peers row's latency to an aggregate (p50 weighted by calls, p95 = max). */
+function addLatency(agg, row) {
+  const w = Math.max(1, num(row?.count));
+  if (isNum(row?.p50)) {
+    agg.p50w += Number(row.p50) * w;
+    agg.latN += w;
+  }
+  if (isNum(row?.p95)) agg.p95 = agg.p95 === null ? Number(row.p95) : Math.max(agg.p95, Number(row.p95));
+}
+const newAgg = () => ({ count: 0, errors: 0, p50w: 0, latN: 0, p95: null });
+const p50Of = (agg) => (agg && agg.latN ? agg.p50w / agg.latN : null);
 
 /**
  * Builds the drawing model of a run: services in column order, driver, networks and edges.
@@ -224,6 +505,8 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
       index,
       virtual,
       status: str(overrides[id] || doc.status),
+      doc,
+      topo: t,
       proxy: {
         name: str(t.containers?.proxy),
         id: str(doc?.docker?.proxyId),
@@ -232,8 +515,14 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
         svcIp: str(t.networks?.svc?.proxyIp ?? doc?.proxy?.ips?.svc),
         status: proxyState(doc),
         listeners: listenersOf(doc, t),
+        listenerRows: listenerRowsOf(doc, t),
+        nets: {
+          ctl: str(t.networks?.ctl?.name ?? ctlNet?.name),
+          sim: str(t.networks?.sim?.name ?? simNet?.name),
+          svc: str(t.networks?.svc?.name ?? net?.name),
+        },
       },
-      svcNet: net ? { name: str(net.name), subnet: str(net.subnet) } : null,
+      svcNet: net ? { name: str(net.name), subnet: str(net.subnet), gateway: str(net.gateway) } : null,
       targets: virtual ? [] : targetsOf(t, doc, image, overrides[id]),
     };
   });
@@ -246,24 +535,35 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
         id: str(driverDoc?.docker?.proxyId),
         simIp: str(topo.driver.sim?.ip ?? driverDoc?.docker?.simIp),
         ctlIp: str(topo.driver.ctl?.ip ?? driverDoc?.docker?.ctlIp),
+        simNet: str(topo.driver.sim?.name ?? simNet?.name),
+        ctlNet: str(topo.driver.ctl?.name ?? ctlNet?.name),
         status: proxyState(driverDoc),
+        doc: driverDoc,
       }
     : null;
 
-  // Observed edges: ingress rows, counted at the callee proxy.
+  // Observed edges: ingress rows, counted at the callee proxy. Egress rows give the Target -> proxy latency.
   const rows = Array.isArray(peers) ? peers : arr(peers?.series);
   const edges = new Map();
+  const egress = new Map();
   const add = (kind, from, to, observed) => {
     const key = `${kind}\u0000${from}\u0000${to}`;
     let e = edges.get(key);
     if (!e) {
-      e = { key, kind, from, to, count: 0, errors: 0, observed: false };
+      e = { key, kind, from, to, observed: false, ...newAgg() };
       edges.set(key, e);
     }
     if (observed) e.observed = true;
     return e;
   };
   for (const row of rows) {
+    if (row?.group?.direction === 'egress') {
+      const sid = str(row.group.serviceId);
+      if (!ids.has(sid)) continue;
+      if (!egress.has(sid)) egress.set(sid, newAgg());
+      addLatency(egress.get(sid), row);
+      continue;
+    }
     if (!row || row.group?.direction !== 'ingress') continue;
     const { from, to } = edgeOf(row.group);
     if (!ids.has(to) || !isStr(from) || from === to) continue;
@@ -273,6 +573,7 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
     const e = add(kind, from, to, true);
     e.count += count;
     e.errors += Number.isFinite(Number(row.errors)) ? Number(row.errors) : num(row.errorRate) * count;
+    addLatency(e, row);
   }
   // Expected edges: config consumes, the layout's expected edges and the exposed ports.
   for (const [id, c] of cfg) {
@@ -323,7 +624,31 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
   for (const s of services) if (!linked.has(s.id)) rank.set(s.id, maxRank + 1);
   const ordered = [...services].sort((a, b) => rank.get(a.id) - rank.get(b.id) || prefer(a, b));
 
-  return { runId, ctlNet, simNet, services: ordered, driver, edges: list, expose };
+  // Aggregated chain segments: egress per caller (Target -> its proxy) and ingress per callee (proxy -> Target).
+  const segIn = new Map();
+  const segOut = new Map();
+  for (const e of list) {
+    if (!e.observed) continue;
+    const i = segIn.get(e.to) || newAgg();
+    i.count += e.count;
+    i.errors += e.errors;
+    i.p50w += e.p50w;
+    i.latN += e.latN;
+    if (e.p95 !== null) i.p95 = i.p95 === null ? e.p95 : Math.max(i.p95, e.p95);
+    segIn.set(e.to, i);
+    if (e.kind === 'sim') {
+      const o = segOut.get(e.from) || newAgg();
+      o.count += e.count;
+      o.errors += e.errors;
+      segOut.set(e.from, o);
+    }
+  }
+  for (const [sid, o] of segOut) {
+    const lat = egress.get(sid);
+    if (lat) Object.assign(o, { p50w: lat.p50w, latN: lat.latN, p95: lat.p95 });
+  }
+
+  return { runId, ctlNet, simNet, svcNets, services: ordered, driver, edges: list, expose, segIn, segOut };
 }
 
 /** Computes the coordinates of every box of the model. */
@@ -380,6 +705,8 @@ function listenerText(listeners, max) {
 }
 
 const fmt = (n) => (Math.round(n * 100) / 100).toString();
+/** Latency in ms with one decimal ('3.5 ms'); '—' when unknown. */
+export const fmtMs = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : `${Math.round(Number(v) * 10) / 10} ms`);
 
 /** Marker / colour class of an edge. */
 function edgeClass(e) {
@@ -388,39 +715,27 @@ function edgeClass(e) {
   return rate >= 0.05 ? 'bad' : rate > 0 ? 'warn' : 'ok';
 }
 
-function go(runId, serviceId) {
-  globalThis.location.hash = `#/runs/${encodeURIComponent(runId)}/services/${encodeURIComponent(serviceId)}`;
-}
+const serviceHash = (runId, serviceId) => `#/runs/${encodeURIComponent(runId)}/services/${encodeURIComponent(serviceId)}`;
+const logsHash = (runId, serviceId) => `#/runs/${encodeURIComponent(runId)}/logs${serviceId ? `?${new URLSearchParams({ service: serviceId })}` : ''}`;
 
-function linkProps(runId, serviceId) {
-  return {
-    role: 'link',
-    tabIndex: 0,
-    onClick: () => go(runId, serviceId),
-    onKeyDown: (ev) => {
-      if (ev.key === 'Enter' || ev.key === ' ') {
-        ev.preventDefault();
-        go(runId, serviceId);
-      }
-    },
-  };
-}
-
-/** One edge: path, optional count label, tooltip. */
-function Edge({ edge, d, label, marker, kind, extra = {}, tip }) {
+/** One edge: path, optional count label, tooltip; a button that opens the edge dialog. */
+function Edge({ edge, d, label, marker, kind, extra = {}, tip, act }) {
   const cls = edgeClass(edge);
   return (
     <g
-      className={`ctopo-edge ctopo-edge-${cls}${edge.observed ? ' observed' : ' expected'}`}
+      className={`ctopo-edge ctopo-click ctopo-edge-${cls}${edge.observed ? ' observed' : ' expected'}`}
       data-kind={kind}
       data-from={edge.from}
       data-to={edge.to}
       data-observed={edge.observed ? 'true' : 'false'}
       data-count={String(edge.count)}
       {...extra}
+      {...act}
     >
       <title>{tip}</title>
       <path d={d} fill="none" strokeDasharray={edge.observed ? undefined : '6 4'} markerEnd={`url(#${marker}-${cls})`} />
+      {/* Wide transparent stroke: an easier click / hover target than the 2px line. */}
+      <path className="ctopo-edge-hit" d={d} fill="none" />
       {edge.observed && label ? (
         <g className="ctopo-count" transform={`translate(${label.x},${label.y})`}>
           <rect x={-(String(edge.count).length * 3.6 + 6)} y={-9} width={String(edge.count).length * 7.2 + 12} height={17} rx={8} />
@@ -433,6 +748,732 @@ function Edge({ edge, d, label, marker, kind, extra = {}, tip }) {
   );
 }
 
+/** Clickable lane title (opens the network dialog). */
+function LaneLabel({ x, y, text, act, lane }) {
+  const w = labelWidth(text) + 12;
+  return (
+    <g className="ctopo-lane-label ctopo-click" data-testid={`ctopo-lane-label-${lane}`} data-lane={lane} {...act}>
+      <rect className="ctopo-lane-hit" x={x - 6} y={y - 14} width={w} height={20} rx={4} />
+      <text x={x} y={y} className="ctopo-lane-title">
+        {text}
+      </text>
+    </g>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Dialog
+
+/** Centered modal dialog: backdrop / Escape / ✕ close, focus moved in and trapped, restored by the caller. */
+function Dialog({ title, kind, onClose, children, footer, T }) {
+  const panel = useRef(null);
+  const titleId = `ctopo-dlg-title-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const el = panel.current;
+    if (el && !el.contains(document.activeElement)) el.focus();
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeRef.current();
+        return;
+      }
+      if (ev.key !== 'Tab' || !el) return;
+      const items = [...el.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])')];
+      if (!items.length) {
+        ev.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (ev.shiftKey && (active === first || active === el || !el.contains(active))) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && (active === last || !el.contains(active))) {
+        ev.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <div
+      className="ctopo-dlg-backdrop"
+      data-testid="ctopo-dialog-backdrop"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
+      <div className="ctopo-dlg" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panel} data-testid="ctopo-dialog" data-kind={kind}>
+        <header className="ctopo-dlg-head">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="ctopo-dlg-x" data-testid="ctopo-dialog-x" aria-label={T.closeAria} title={T.closeAria} onClick={onClose}>
+            ✕
+          </button>
+        </header>
+        <div className="ctopo-dlg-body">{children}</div>
+        <footer className="ctopo-dlg-foot">
+          {footer}
+          <button type="button" className="btn" data-action="close" onClick={onClose}>
+            {T.close}
+          </button>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function Section({ title, children, id }) {
+  return (
+    <section className="ctopo-dlg-sec" data-section={id}>
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** Definition list; rows with an empty value are skipped. rows = [[field, label, value], ...] */
+function Fields({ rows }) {
+  const shown = rows.filter((r) => r && r[2] !== null && r[2] !== undefined && r[2] !== '' && r[2] !== false);
+  if (!shown.length) return null;
+  return (
+    <dl className="ctopo-dl">
+      {shown.map(([field, label, value]) => (
+        <div className="ctopo-dl-row" key={field} data-field={field}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Table({ head, rows, testId }) {
+  return (
+    <div className="ctopo-dlg-table-wrap">
+      <table className="ctopo-dlg-table" data-testid={testId}>
+        <thead>
+          <tr>
+            {head.map((h) => (
+              <th key={h}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((cells, i) => (
+            <tr key={i}>
+              {cells.map((c, j) => (
+                <td key={j}>{c}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CopyButton({ text, T }) {
+  const [done, setDone] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = () => {
+    const clip = globalThis.navigator?.clipboard;
+    if (typeof clip?.writeText !== 'function') return;
+    Promise.resolve(clip.writeText(text))
+      .then(() => {
+        setDone(true);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setDone(false), 1500);
+      })
+      .catch(() => {});
+  };
+  return (
+    <button type="button" className="btn btn-sm ctopo-copy" data-copy={text} onClick={copy}>
+      {done ? T.copied : T.copy}
+    </button>
+  );
+}
+
+/** Short id + full id with a copy button. */
+function IdValue({ id, T }) {
+  if (!isStr(id)) return null;
+  return (
+    <span className="ctopo-id">
+      <code className="ctopo-id-short">{shortId(id)}</code> <CopyButton text={id} T={T} />
+      {id.length > 12 ? <code className="ctopo-id-full">{id}</code> : null}
+    </span>
+  );
+}
+
+function Pill({ state }) {
+  if (!isStr(state)) return null;
+  return <span className={`ctopo-dlg-pill ctopo-dlg-pill-${statusClass(state)}`}>{state}</span>;
+}
+
+const pill = (state) => (isStr(state) ? <Pill state={state} /> : null);
+const mono = (v) => (isStr(v) || isNum(v) ? <code>{str(v)}</code> : null);
+
+/** Recent container logs: GET /runs/:id/services/:sid/logs?container=<c>&tail=30 (rows of one replica if given). */
+function LogBox({ runId, serviceId, container, replica, T }) {
+  const [state, setState] = useState({ loading: true, items: [], error: null });
+  const [tick, setTick] = useState(0);
+  const box = useRef(null);
+  useEffect(() => {
+    let alive = true;
+    setState((s) => ({ ...s, loading: true, error: null }));
+    getJSON(`/runs/${encodeURIComponent(runId)}/services/${encodeURIComponent(serviceId)}/logs`, { container, tail: LOG_TAIL })
+      .then((body) => {
+        if (!alive) return;
+        let items = arr(body?.items);
+        if (replica !== null && replica !== undefined) items = items.filter((x) => typeof x?.replica !== 'number' || x.replica === replica);
+        setState({ loading: false, items, error: null });
+      })
+      .catch((err) => {
+        if (alive) setState({ loading: false, items: [], error: err?.message || String(err) });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runId, serviceId, container, replica, tick]);
+  useEffect(() => {
+    const el = box.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [state.items]);
+  return (
+    <div className="ctopo-logs" data-testid="ctopo-logs" data-container={container}>
+      <div className="ctopo-logs-bar">
+        <button type="button" className="btn btn-sm" data-action="refresh-logs" onClick={() => setTick((n) => n + 1)} disabled={state.loading}>
+          {T.refresh}
+        </button>
+        {state.loading ? <span className="ctopo-logs-state" data-state="loading">{T.logsLoading}</span> : null}
+      </div>
+      {state.error ? (
+        <div className="ctopo-logs-state ctopo-logs-error" data-state="error" role="alert">
+          {`${T.logsError}: ${state.error}`}
+        </div>
+      ) : !state.loading && !state.items.length ? (
+        <div className="ctopo-logs-state" data-state="empty">
+          {T.logsEmpty}
+        </div>
+      ) : state.items.length ? (
+        <div className="ctopo-logs-box" ref={box} tabIndex={0}>
+          {state.items.map((x, i) => (
+            <div key={i} className={`ctopo-log-row${x?.stream === 'stderr' ? ' stderr' : ''}`} data-stream={str(x?.stream)}>
+              <span className="ctopo-log-ts" title={str(x?.ts)}>
+                {str(x?.ts).slice(11, 19)}
+              </span>
+              {typeof x?.replica === 'number' ? <span className="ctopo-log-rep">#{x.replica}</span> : null}
+              <span className="ctopo-log-line">{str(x?.line)}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Parses the io.aircode.sim.protocols label ('[{"name","version"}]') into 'name version, ...'. */
+function protocolsLabel(v) {
+  if (!isStr(v)) return '';
+  try {
+    const list = JSON.parse(v);
+    if (Array.isArray(list)) return list.map((p) => [str(p?.name), str(p?.version)].filter(Boolean).join(' ')).filter(Boolean).join(', ');
+  } catch {
+    // raw label text
+  }
+  return v;
+}
+
+/** Versions (S -> T) per protocol of a service, as the dashboard's service cards show them (layout card header). */
+function versionsOf(layout, sid) {
+  for (const g of arr(layout?.groups)) {
+    for (const c of arr(g?.cards)) if (str(c?.serviceId) === sid) return arr(c?.header?.versions);
+  }
+  return [];
+}
+
+const pct = (errors, count) => `${fmt(count ? (errors / count) * 100 : 0)}%`;
+
+/** Dialog descriptor -> { title, kind, body, serviceId (for the footer buttons) }. */
+function dialogContent(sel, ctx) {
+  const { T, model, run, layout, rid } = ctx;
+  const svc = (id) => model.services.find((s) => s.id === id) || null;
+  const label = (id) => (id === 'host' ? T.host : id === 'driver' ? T.driver : `${id} ${T.proxy}`);
+
+  if (sel.type === 'proxy') {
+    const s = svc(sel.sid);
+    if (!s) return null;
+    const doc = s.doc || {};
+    const p = doc.proxy || {};
+    const inbound = model.edges.filter((e) => e.observed && e.to === s.id);
+    const outbound = model.edges.filter((e) => e.observed && e.kind === 'sim' && e.from === s.id);
+    const total = (list) => list.reduce((a, e) => a + e.count, 0);
+    const hb = [
+      ['lastHeartbeatAt', T.fLastHeartbeat, mono(p.lastHeartbeatAt)],
+      ['planRevision', T.fPlanRevision, mono(p.planRevision)],
+      ['queue', T.fQueue, mono(p.queue)],
+      ['dropped', T.fDropped, mono(p.dropped)],
+      ['spoolBytes', T.fSpoolBytes, mono(p.spool?.bytes)],
+      ['spoolSegments', T.fSpoolSegments, mono(p.spool?.segments)],
+      ...Object.entries(p.gauges && typeof p.gauges === 'object' ? p.gauges : {}).map(([k, v]) => [`gauge-${k}`, T.fGauge(k), mono(v)]),
+    ];
+    return {
+      kind: 'proxy',
+      serviceId: s.id,
+      title: T.proxyTitle(s.id),
+      body: (
+        <>
+          {s.virtual ? <p className="ctopo-dlg-note">{T.virtualNote}</p> : null}
+          <Section title={T.secContainer} id="container">
+            <Fields
+              rows={[
+                ['container', T.fContainerName, mono(s.proxy.name)],
+                ['containerId', T.fContainerId, isStr(s.proxy.id) ? <IdValue id={s.proxy.id} T={T} /> : null],
+                ['proxyImage', T.fProxyImage, mono(run?.proxyImage?.ref ?? (typeof run?.proxyImage === 'string' ? run.proxyImage : ''))],
+                ['proxyImageId', T.fImageId, mono(run?.proxyImage?.id)],
+                ['state', T.fState, pill(s.proxy.status)],
+              ]}
+            />
+          </Section>
+          <Section title={T.secReady} id="ready">
+            <Fields
+              rows={[
+                ['ready', T.fReady, typeof p.ready === 'boolean' ? (p.ready ? T.yes : T.no) : ''],
+                ['readyAt', T.fReadyAt, mono(p.readyAt)],
+                ['version', T.fVersion, mono(p.version)],
+                ['epoch', T.fEpoch, mono(p.epoch)],
+              ]}
+            />
+          </Section>
+          {isStr(p.status) || p.health ? (
+            <Section title={T.secProbe} id="probe">
+              <p className="ctopo-dlg-note">{T.probeNote}</p>
+              <Fields
+                rows={[
+                  ['probeStatus', T.fProbeStatus, pill(str(p.status))],
+                  ['health', T.fHealth, mono(p.health?.status)],
+                  ['healthDetail', T.fHealthDetail, mono(p.health?.detail)],
+                ]}
+              />
+            </Section>
+          ) : null}
+          <Section title={T.secNetworks} id="networks">
+            <Table
+              testId="ctopo-proxy-ips"
+              head={[T.fKind, T.fNetName, T.fIp]}
+              rows={[
+                ['ctl', s.proxy.nets.ctl, s.proxy.ctlIp],
+                ['sim', s.proxy.nets.sim, s.proxy.simIp],
+                ['svc', s.proxy.nets.svc, s.proxy.svcIp],
+              ]
+                .filter((r) => r[2])
+                .map(([k, n, ip]) => [k, <code>{n || '—'}</code>, <code>{ip}</code>])}
+            />
+          </Section>
+          <Section title={T.secListeners} id="listeners">
+            {s.proxy.listenerRows.length ? (
+              <Table
+                testId="ctopo-listeners"
+                head={[T.fDirection, T.fPort, T.fMode, T.fBind]}
+                rows={s.proxy.listenerRows.map((l) => [
+                  l.direction === 'out' ? T.dirOut : T.dirIn,
+                  <code>{`:${l.port}`}</code>,
+                  l.mode || '—',
+                  l.ips.length ? <code>{l.ips.join(', ')}</code> : '—',
+                ])}
+              />
+            ) : (
+              <p className="ctopo-dlg-muted">{T.none}</p>
+            )}
+          </Section>
+          <Section title={T.secCalls} id="calls">
+            <Fields
+              rows={[
+                ['in', T.fIn, String(total(inbound))],
+                ['out', T.fOut, String(total(outbound))],
+              ]}
+            />
+            {inbound.length || outbound.length ? (
+              <Table
+                testId="ctopo-proxy-calls"
+                head={[T.fDirection, T.fPeer, T.fCalls, T.fErrors]}
+                rows={[
+                  ...inbound.map((e) => [T.dirIn, label(e.from), String(e.count), `${e.errors} (${pct(e.errors, e.count)})`]),
+                  ...outbound.map((e) => [T.dirOut, label(e.to), String(e.count), `${e.errors} (${pct(e.errors, e.count)})`]),
+                ]}
+              />
+            ) : (
+              <p className="ctopo-dlg-muted">{T.noCalls}</p>
+            )}
+          </Section>
+          {hb.some((r) => r[2]) ? (
+            <Section title={T.secHeartbeat} id="heartbeat">
+              <Fields rows={hb} />
+            </Section>
+          ) : null}
+          <Section title={T.secProxyLogs} id="logs">
+            <LogBox runId={rid} serviceId={s.id} container="proxy" replica={null} T={T} />
+          </Section>
+        </>
+      ),
+    };
+  }
+
+  if (sel.type === 'target') {
+    const s = svc(sel.sid);
+    const tg = s?.targets[sel.replica];
+    if (!s || !tg) return null;
+    const doc = s.doc || {};
+    const labels = doc.image?.labels && typeof doc.image.labels === 'object' ? doc.image.labels : {};
+    const versions = versionsOf(layout, s.id);
+    const serves = arr(doc.serves);
+    const vOf = (r, i) => {
+      const v = versions.find((x) => str(x?.protocol) === str(r?.protocol) || str(x?.protocol) === str(r?.name)) || (serves.length === versions.length ? versions[i] : null);
+      const sup = str(r?.supportedVersion) || str(v?.supported);
+      const tgt = str(r?.targetVersion) || str(v?.target);
+      return sup || tgt ? `${sup || '—'} → ${tgt || '—'}` : '—';
+    };
+    const exposes = model.expose.filter((e) => e.serviceId === s.id);
+    return {
+      kind: 'target',
+      serviceId: s.id,
+      title: T.targetTitle(s.id, tg.replicated ? tg.replica : null),
+      body: (
+        <>
+          <Section title={T.secContainer} id="container">
+            <Fields
+              rows={[
+                ['container', T.fContainerName, mono(tg.name)],
+                ['containerId', T.fContainerId, isStr(tg.id) ? <IdValue id={tg.id} T={T} /> : null],
+                ['state', T.fState, pill(tg.state)],
+                ['restarts', T.fRestarts, String(tg.restarts)],
+              ]}
+            />
+          </Section>
+          <Section title={T.secImage} id="image">
+            <Fields
+              rows={[
+                ['image', T.fImage, mono(tg.image)],
+                ['imageId', T.fImageId, mono(doc.image?.id ?? doc.metadata?.imageId)],
+                ['platform', T.fPlatform, mono(doc.image?.platform ?? doc.metadata?.platform)],
+              ]}
+            />
+          </Section>
+          <Section title={T.secNetwork} id="network">
+            <Fields
+              rows={[
+                ['ip', T.fIp, mono(tg.ip)],
+                ['network', T.fNetName, mono(s.svcNet?.name)],
+                ['subnet', T.fSubnet, mono(s.svcNet?.subnet)],
+              ]}
+            />
+          </Section>
+          {Object.keys(labels).some((k) => k.startsWith('io.aircode.sim.')) ? (
+            <Section title={T.secLabels} id="labels">
+              <Fields
+                rows={[
+                  ['serverName', T.fServerName, mono(labels['io.aircode.sim.server.name'])],
+                  ['serverVersion', T.fServerVersion, mono(labels['io.aircode.sim.server.version'])],
+                  ['serverProtocols', T.fServerProtocols, protocolsLabel(labels['io.aircode.sim.protocols'])],
+                ]}
+              />
+            </Section>
+          ) : null}
+          {exposes.length ? (
+            <Section title={T.secExpose} id="expose">
+              <ul className="ctopo-dlg-list">
+                {exposes.map((e, i) => (
+                  <li key={i}>
+                    <a href={str(e.url)} target="_blank" rel="noopener noreferrer">
+                      {str(e.url)}
+                    </a>{' '}
+                    <span className="ctopo-dlg-muted">{`→ :${str(e.port)}`}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
+          {serves.length ? (
+            <Section title={T.secProtocols} id="protocols">
+              <Table
+                testId="ctopo-protocols"
+                head={[T.fProtocol, T.fType, T.fPort, T.fVersions]}
+                rows={serves.map((r, i) => [str(r?.name) || str(r?.protocol) || '—', str(r?.type) || '—', isNum(r?.port) ? <code>{`:${r.port}`}</code> : '—', <code>{vOf(r, i)}</code>])}
+              />
+            </Section>
+          ) : null}
+          <Section title={T.secTargetLogs} id="logs">
+            <LogBox runId={rid} serviceId={s.id} container="target" replica={tg.replicated ? tg.replica : null} T={T} />
+          </Section>
+        </>
+      ),
+    };
+  }
+
+  if (sel.type === 'driver') {
+    const d = model.driver;
+    if (!d) return null;
+    const p = d.doc?.proxy || {};
+    const calls = model.edges.filter((e) => e.observed && e.kind === 'driver');
+    return {
+      kind: 'driver',
+      serviceId: null,
+      title: T.driverTitle,
+      body: (
+        <>
+          <p className="ctopo-dlg-note">{T.driverAbout}</p>
+          <Section title={T.secContainer} id="container">
+            <Fields
+              rows={[
+                ['container', T.fContainerName, mono(d.name)],
+                ['containerId', T.fContainerId, isStr(d.id) ? <IdValue id={d.id} T={T} /> : null],
+                ['state', T.fState, pill(d.status)],
+                ['readyAt', T.fReadyAt, mono(p.readyAt)],
+                ['version', T.fVersion, mono(p.version)],
+              ]}
+            />
+          </Section>
+          <Section title={T.secNetworks} id="networks">
+            <Table
+              testId="ctopo-driver-ips"
+              head={[T.fKind, T.fNetName, T.fIp]}
+              rows={[
+                ['ctl', d.ctlNet, d.ctlIp],
+                ['sim', d.simNet, d.simIp],
+              ]
+                .filter((r) => r[2])
+                .map(([k, n, ip]) => [k, <code>{n || '—'}</code>, <code>{ip}</code>])}
+            />
+          </Section>
+          <Section title={T.secCalls} id="calls">
+            {calls.length ? (
+              <Table head={[T.fPeer, T.fCalls, T.fErrors]} rows={calls.map((e) => [label(e.to), String(e.count), `${e.errors} (${pct(e.errors, e.count)})`])} />
+            ) : (
+              <p className="ctopo-dlg-muted">{T.noCalls}</p>
+            )}
+          </Section>
+        </>
+      ),
+    };
+  }
+
+  if (sel.type === 'host') {
+    return {
+      kind: 'host',
+      serviceId: model.expose.length === 1 ? model.expose[0].serviceId : null,
+      title: T.hostTitle,
+      body: (
+        <>
+          <p className="ctopo-dlg-note">{T.hostAbout}</p>
+          <Section title={T.secExpose} id="expose">
+            {model.expose.length ? (
+              <Table
+                testId="ctopo-host-expose"
+                head={[T.fService, T.fUrl, T.fRoute]}
+                rows={model.expose.map((e) => {
+                  const s = svc(e.serviceId);
+                  const tgIps = (s?.targets || []).map((t) => t.ip).filter(Boolean);
+                  const route = [
+                    `${T.host} :${str(e.hostPort) || '?'}`,
+                    `${e.serviceId} ${T.proxy} ${s?.proxy.ctlIp || '?'}:${str(e.port)}`,
+                    s?.virtual ? 'simulate' : `Target ${tgIps.join(' / ') || '?'}:${str(e.port)}`,
+                  ].join(' → ');
+                  return [
+                    e.serviceId,
+                    <a href={str(e.url)} target="_blank" rel="noopener noreferrer" data-expose={e.serviceId}>
+                      {str(e.url)}
+                    </a>,
+                    <code>{route}</code>,
+                  ];
+                })}
+              />
+            ) : (
+              <p className="ctopo-dlg-muted">{T.noExpose}</p>
+            )}
+          </Section>
+        </>
+      ),
+    };
+  }
+
+  if (sel.type === 'ps') {
+    const net = model.ctlNet;
+    const rows = [
+      ...model.services.map((s) => ({ id: s.id, name: s.proxy.name, ip: s.proxy.ctlIp, p: s.doc?.proxy || {} })),
+      ...(model.driver ? [{ id: 'driver', name: model.driver.name, ip: model.driver.ctlIp, p: model.driver.doc?.proxy || {} }] : []),
+    ];
+    return {
+      kind: 'ps',
+      serviceId: null,
+      title: T.psTitle,
+      body: (
+        <>
+          <p className="ctopo-dlg-note">{T.psAbout}</p>
+          <Section title={T.secNetwork} id="network">
+            <Fields
+              rows={[
+                ['ingest', T.psIngest, mono(':4310')],
+                ['control', T.psControl, T.psControlText],
+                ['network', T.fNetName, mono(net?.name)],
+                ['subnet', T.fSubnet, mono(net?.subnet)],
+                ['gateway', T.fGateway, mono(net?.gateway ?? run?.topology?.ctlGateway)],
+              ]}
+            />
+          </Section>
+          <Section title={T.secProxies} id="proxies">
+            {rows.length ? (
+              <Table
+                testId="ctopo-ps-proxies"
+                head={[T.fService, T.fContainerName, `ctl ${T.fIp}`, T.fReady, T.fLastHeartbeat]}
+                rows={rows.map((r) => [
+                  r.id,
+                  <code>{stripRun(r.name, model.runId) || '—'}</code>,
+                  <code>{r.ip || '—'}</code>,
+                  typeof r.p.ready === 'boolean' ? <Pill state={r.p.ready ? 'ready' : 'starting'} /> : '—',
+                  r.p.lastHeartbeatAt ? <code>{str(r.p.lastHeartbeatAt)}</code> : '—',
+                ])}
+              />
+            ) : (
+              <p className="ctopo-dlg-muted">{T.noProxies}</p>
+            )}
+          </Section>
+        </>
+      ),
+    };
+  }
+
+  if (sel.type === 'net') {
+    const kindText = { ctl: T.kindCtl, sim: T.kindSim, svc: T.kindSvc }[sel.kind];
+    let netList;
+    if (sel.kind === 'ctl' || sel.kind === 'sim') {
+      const n = sel.kind === 'ctl' ? model.ctlNet : model.simNet;
+      const members = [
+        ...(model.driver ? [[T.roleDriver, model.driver.name, sel.kind === 'ctl' ? model.driver.ctlIp : model.driver.simIp]] : []),
+        ...model.services.map((s) => [`${T.roleProxy} (${s.id})`, s.proxy.name, sel.kind === 'ctl' ? s.proxy.ctlIp : s.proxy.simIp]),
+      ];
+      netList = [{ key: sel.kind, name: str(n?.name), subnet: str(n?.subnet), gateway: str(n?.gateway), members }];
+    } else {
+      const list = sel.sid ? model.services.filter((s) => s.id === sel.sid) : model.services.filter((s) => s.svcNet);
+      netList = list.map((s) => {
+        const full = model.svcNets.get(s.id);
+        return {
+          key: s.id,
+          name: str(s.svcNet?.name),
+          subnet: str(s.svcNet?.subnet),
+          gateway: str(full?.gateway ?? s.svcNet?.gateway),
+          members: [
+            [`${T.roleProxy} (${s.id})`, s.proxy.name, s.proxy.svcIp],
+            ...s.targets.map((t) => [`${T.roleTarget}${t.replicated ? ` #${t.replica}` : ''} (${s.id})`, t.name, t.ip]),
+          ],
+        };
+      });
+    }
+    const single = netList.length === 1 ? netList[0] : null;
+    return {
+      kind: 'network',
+      serviceId: sel.kind === 'svc' && sel.sid ? sel.sid : null,
+      title: single && single.name ? T.netTitle(single.name) : sel.kind === 'svc' ? T.svcNetsTitle : T.netTitle(sel.kind),
+      body: (
+        <>
+          <p className="ctopo-dlg-note">{kindText}</p>
+          {netList.map((n) => (
+            <Section key={n.key} title={n.name || sel.kind} id={`net-${n.key}`}>
+              <Fields
+                rows={[
+                  ['kind', T.fKind, mono(sel.kind)],
+                  ['network', T.fNetName, mono(n.name)],
+                  ['subnet', T.fSubnet, mono(n.subnet)],
+                  ['gateway', T.fGateway, mono(n.gateway)],
+                ]}
+              />
+              <Table
+                testId="ctopo-net-members"
+                head={[T.fRole, T.fContainerName, T.fIp]}
+                rows={n.members.filter((m) => m[2] || m[1]).map(([role, name, ip]) => [role, <code>{name || '—'}</code>, <code>{ip || '—'}</code>])}
+              />
+            </Section>
+          ))}
+        </>
+      ),
+    };
+  }
+
+  if (sel.type === 'edge') {
+    let e;
+    let from;
+    let to;
+    let serviceId;
+    let net;
+    if (sel.kind === 'egress' || sel.kind === 'ingress') {
+      const s = svc(sel.sid);
+      const agg = (sel.kind === 'egress' ? model.segOut : model.segIn).get(sel.sid);
+      if (!s || !agg) return null;
+      e = { ...agg, observed: true };
+      const tg = s.targets[sel.replica ?? 0];
+      const tName = tg?.replicated ? `${s.id} Target #${tg.replica}` : `${s.id} Target`;
+      from = sel.kind === 'egress' ? tName : `${s.id} ${T.proxy}`;
+      to = sel.kind === 'egress' ? `${s.id} ${T.proxy}` : tName;
+      serviceId = s.id;
+      net = s.svcNet?.name;
+    } else {
+      e = model.edges.find((x) => x.key === sel.key);
+      if (!e) return null;
+      from = label(e.from);
+      to = label(e.to);
+      serviceId = e.to;
+      net = e.kind === 'host' ? model.ctlNet?.name : model.simNet?.name;
+    }
+    const urls = sel.kind === 'host' ? model.expose.filter((x) => x.serviceId === e.to) : [];
+    return {
+      kind: 'edge',
+      serviceId,
+      title: T.edgeTitle(from, to),
+      body: (
+        <>
+          <Section title={T.secEdge} id="edge">
+            <Fields
+              rows={[
+                ['fromTo', T.fFromTo, `${from} → ${to}`],
+                ['path', T.fPath, T.edgeKind[sel.kind]],
+                ['network', T.fNetName, mono(net)],
+                ['observed', T.fObserved, <span className={`ctopo-dlg-obs ${e.observed ? 'yes' : 'no'}`}>{e.observed ? T.observedYes : T.observedNo}</span>],
+                ['calls', T.fCalls, e.observed ? String(e.count) : '0'],
+                ['errors', T.fErrors, e.observed ? `${e.errors} (${pct(e.errors, e.count)})` : ''],
+                ['p50', T.fP50, e.observed && p50Of(e) !== null ? fmtMs(p50Of(e)) : ''],
+                ['p95', T.fP95, e.observed && e.p95 !== null ? fmtMs(e.p95) : ''],
+                [
+                  'urls',
+                  T.fUrl,
+                  urls.length ? (
+                    <span>
+                      {urls.map((u, i) => (
+                        <a key={i} href={str(u.url)} target="_blank" rel="noopener noreferrer">
+                          {str(u.url)}
+                        </a>
+                      ))}
+                    </span>
+                  ) : (
+                    ''
+                  ),
+                ],
+              ]}
+            />
+            {e.observed && (p50Of(e) !== null || e.p95 !== null) ? <p className="ctopo-dlg-muted">{T.latNote}</p> : null}
+          </Section>
+        </>
+      ),
+    };
+  }
+  return null;
+}
+
 /**
  * @param {{ runId: string, run: object, peers: object[]|object, layout?: object, statusOverrides?: Record<string,string> }} props
  */
@@ -440,10 +1481,23 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
   const lang = getLanguage();
   const T = L[lang] || L.ko;
   const [showCtl, setShowCtl] = useState(false);
+  const [sel, setSel] = useState(null);
+  const opener = useRef(null);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const marker = `ctopo-arrow-${uid}`;
   const model = useMemo(() => buildContainerModel(run, peers, layout, statusOverrides || {}), [run, peers, layout, statusOverrides]);
   const geo = useMemo(() => (model ? computeGeometry(model) : null), [model]);
+
+  const open = useCallback((desc, el) => {
+    opener.current = el || null;
+    setSel(desc);
+  }, []);
+  const close = useCallback(() => {
+    setSel(null);
+    const el = opener.current;
+    opener.current = null;
+    if (el && el.isConnected && typeof el.focus === 'function') el.focus();
+  }, []);
 
   if (!model || !geo) {
     return (
@@ -453,28 +1507,28 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
     );
   }
   const rid = runId || model.runId;
+  /** Button props of a clickable SVG element: click / Enter / Space opens the dialog for `desc`. */
+  const act = (desc, ariaLabel) => ({
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': ariaLabel,
+    'aria-haspopup': 'dialog',
+    onClick: (ev) => open(desc, ev.currentTarget),
+    onKeyDown: (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        open(desc, ev.currentTarget);
+      }
+    },
+  });
   const { cols, cardTop } = geo;
   const cardBottom = cardTop + PROXY_H;
   const tipOf = (e, a, b) =>
     e.observed ? `${a} → ${b} · ${T.calls} ${e.count}, ${T.errors} ${e.errors} (${fmt(e.count ? (e.errors / e.count) * 100 : 0)}%)` : `${a} → ${b} · ${T.expected}`;
 
-  // Aggregated chain segments: egress per caller (Target -> its proxy) and ingress per callee (proxy -> Target).
   const simEdges = model.edges.filter((e) => e.kind === 'sim');
-  const observedIn = new Map();
-  const observedOut = new Map();
-  for (const e of model.edges) {
-    if (!e.observed) continue;
-    const i = observedIn.get(e.to) || { count: 0, errors: 0 };
-    i.count += e.count;
-    i.errors += e.errors;
-    observedIn.set(e.to, i);
-    if (e.kind === 'sim') {
-      const o = observedOut.get(e.from) || { count: 0, errors: 0 };
-      o.count += e.count;
-      o.errors += e.errors;
-      observedOut.set(e.from, o);
-    }
-  }
+  const observedIn = model.segIn;
+  const observedOut = model.segOut;
 
   const arc = (sx, ex, dist, below) => {
     if (below) {
@@ -496,10 +1550,19 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
   const laneLabel = (title, net) =>
     `${title}${net?.name ? ` · ${net.name}` : ''}${net?.subnet ? ` · ${net.subnet}` : ''}`;
 
+  const content = sel ? dialogContent(sel, { T, model, run, layout, rid }) : null;
+  const navigate = (hash) => {
+    setSel(null);
+    opener.current = null;
+    globalThis.location.hash = hash;
+  };
+
   return (
     <figure className="ctopo" data-testid="container-topology" aria-label={T.title} style={{ minWidth: 0, maxWidth: '100%' }}>
       <div className="ctopo-head">
-        <p className="ctopo-explain">{T.explain}</p>
+        <p className="ctopo-explain">
+          {T.explain} <span className="ctopo-hint">{T.clickHint}</span>
+        </p>
         <label className="ctopo-ctl-toggle">
           <input type="checkbox" data-testid="ctopo-ctl-toggle" checked={showCtl} onChange={(e) => setShowCtl(e.target.checked)} />
           <span>{T.showCtl}</span>
@@ -523,24 +1586,18 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
             ))}
           </defs>
 
-          {/* Lanes */}
+          {/* Lanes (the titles open the network dialog) */}
           <g className="ctopo-lane ctopo-lane-ctl" data-lane="ctl">
             <rect x={0} y={geo.lane1.top} width="100%" height={geo.lane1.height} />
-            <text x={MARGIN} y={geo.lane1.top + 18} className="ctopo-lane-title">
-              {laneLabel(T.laneCtl, model.ctlNet)}
-            </text>
+            <LaneLabel lane="ctl" x={MARGIN} y={geo.lane1.top + 18} text={laneLabel(T.laneCtl, model.ctlNet)} act={act({ type: 'net', kind: 'ctl' }, laneLabel(T.laneCtl, model.ctlNet))} />
           </g>
           <g className="ctopo-lane ctopo-lane-sim" data-lane="sim">
             <rect x={0} y={geo.lane2.top} width="100%" height={geo.lane2.height} />
-            <text x={MARGIN} y={geo.lane2.top + 18} className="ctopo-lane-title">
-              {laneLabel(T.laneSim, model.simNet)}
-            </text>
+            <LaneLabel lane="sim" x={MARGIN} y={geo.lane2.top + 18} text={laneLabel(T.laneSim, model.simNet)} act={act({ type: 'net', kind: 'sim' }, laneLabel(T.laneSim, model.simNet))} />
           </g>
           <g className="ctopo-lane ctopo-lane-svc" data-lane="svc">
             <rect x={0} y={geo.lane3.top} width="100%" height={geo.lane3.height} />
-            <text x={MARGIN} y={geo.lane3.top + 18} className="ctopo-lane-title">
-              {T.laneSvc}
-            </text>
+            <LaneLabel lane="svc" x={MARGIN} y={geo.lane3.top + 18} text={T.laneSvc} act={act({ type: 'net', kind: 'svc' }, T.laneSvc)} />
           </g>
 
           {/* Control connections (ctl network): every proxy and the driver to the Protocol Server. */}
@@ -566,7 +1623,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
             : null}
 
           {/* Host and Protocol Server */}
-          <g className="ctopo-box ctopo-host" data-testid="ctopo-host" transform={`translate(${geo.host.x},${geo.host.y})`}>
+          <g className="ctopo-box ctopo-host ctopo-click" data-testid="ctopo-host" transform={`translate(${geo.host.x},${geo.host.y})`} {...act({ type: 'host' }, T.host)}>
             <rect width={geo.host.w} height={geo.host.h} rx={6} />
             <text x={10} y={18} className="ctopo-title">
               {T.host}
@@ -584,7 +1641,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
               </text>
             )}
           </g>
-          <g className="ctopo-box ctopo-ps" data-testid="ctopo-ps" transform={`translate(${geo.ps.x},${geo.ps.y})`}>
+          <g className="ctopo-box ctopo-ps ctopo-click" data-testid="ctopo-ps" transform={`translate(${geo.ps.x},${geo.ps.y})`} {...act({ type: 'ps' }, T.ps)}>
             <rect width={geo.ps.w} height={geo.ps.h} rx={6} />
             <text x={10} y={20} className="ctopo-title">
               {T.ps}
@@ -599,7 +1656,13 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
             const c = cols.get(s.id);
             if (s.virtual) {
               return (
-                <g key={`svc-${s.id}`} className="ctopo-virtual" data-service={s.id} transform={`translate(${c.box.x},${c.box.y})`}>
+                <g
+                  key={`svc-${s.id}`}
+                  className="ctopo-virtual ctopo-click"
+                  data-service={s.id}
+                  transform={`translate(${c.box.x},${c.box.y})`}
+                  {...act({ type: 'proxy', sid: s.id }, T.proxyTitle(s.id))}
+                >
                   <rect width={c.box.w} height={c.box.h} rx={6} strokeDasharray="5 4" />
                   <text x={10} y={24} className="ctopo-muted">
                     {T.virtualA}
@@ -611,7 +1674,14 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
               );
             }
             return (
-              <g key={`svc-${s.id}`} className="ctopo-svcnet" data-service={s.id} data-network={s.svcNet?.name || ''} transform={`translate(${c.box.x},${c.box.y})`}>
+              <g
+                key={`svc-${s.id}`}
+                className="ctopo-svcnet ctopo-click"
+                data-service={s.id}
+                data-network={s.svcNet?.name || ''}
+                transform={`translate(${c.box.x},${c.box.y})`}
+                {...act({ type: 'net', kind: 'svc', sid: s.id }, s.svcNet?.name || T.noSvcNet)}
+              >
                 <title>{`${s.svcNet?.name || T.noSvcNet}${s.svcNet?.subnet ? ` · ${s.svcNet.subnet}` : ''}${s.proxy.svcIp ? ` · proxy ${s.proxy.svcIp}` : ''}`}</title>
                 <rect width={c.box.w} height={c.box.h} rx={8} />
                 <text x={8} y={15} className="ctopo-mono ctopo-svcnet-name">
@@ -627,10 +1697,11 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
           {/* Driver card */}
           {model.driver ? (
             <g
-              className={`ctopo-card ctopo-driver ctopo-st-${statusClass(model.driver.status)}`}
+              className={`ctopo-card ctopo-driver ctopo-click ctopo-st-${statusClass(model.driver.status)}`}
               data-testid="ctopo-driver"
               data-container={model.driver.name}
               transform={`translate(${geo.driver.x},${geo.driver.y})`}
+              {...act({ type: 'driver' }, T.driverTitle)}
             >
               <title>{`${model.driver.name}\n${T.id} ${shortId(model.driver.id)}`}</title>
               <rect width={CARD_W} height={PROXY_H} rx={6} />
@@ -653,11 +1724,11 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
             return (
               <g
                 key={`proxy-${s.id}`}
-                className={`ctopo-card ctopo-proxy ctopo-st-${statusClass(s.proxy.status)}${s.virtual ? ' virtual' : ''}`}
+                className={`ctopo-card ctopo-proxy ctopo-click ctopo-st-${statusClass(s.proxy.status)}${s.virtual ? ' virtual' : ''}`}
                 data-service={s.id}
                 data-container={s.proxy.name}
                 transform={`translate(${c.card.x},${c.card.y})`}
-                {...linkProps(rid, s.id)}
+                {...act({ type: 'proxy', sid: s.id }, T.proxyTitle(s.id))}
               >
                 <title>{`${s.proxy.name}\n${T.id} ${shortId(s.proxy.id)}\nsim ${s.proxy.simIp} · ctl ${s.proxy.ctlIp}${s.proxy.svcIp ? ` · svc ${s.proxy.svcIp}` : ''}\n${lis}`}</title>
                 <rect width={CARD_W} height={PROXY_H} rx={6} />
@@ -686,12 +1757,12 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
               return (
                 <g
                   key={`target-${s.id}-${i}`}
-                  className={`ctopo-card ctopo-target ctopo-st-${st}`}
+                  className={`ctopo-card ctopo-target ctopo-click ctopo-st-${st}`}
                   data-service={s.id}
                   data-replica={String(tg.replica)}
                   data-container={tg.name}
                   transform={`translate(${box.x},${box.y})`}
-                  {...linkProps(rid, s.id)}
+                  {...act({ type: 'target', sid: s.id, replica: tg.replica }, T.targetTitle(s.id, tg.replicated ? tg.replica : null))}
                 >
                   <title>{`${tg.name}\n${T.id} ${shortId(tg.id)}\n${tg.image}\nIP ${tg.ip}`}</title>
                   <rect width={box.w} height={box.h} rx={6} />
@@ -722,7 +1793,8 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
             const tx = cols.get(e.to).cx;
             const below = j < i;
             const { d, label } = below ? arc(fx - 36, tx + 36, i - j, true) : arc(fx + 36, tx - 36, j - i, false);
-            return <Edge key={e.key} edge={e} d={d} label={label} marker={marker} kind="sim" tip={tipOf(e, `${e.from} ${T.proxy}`, `${e.to} ${T.proxy}`)} />;
+            const tip = tipOf(e, `${e.from} ${T.proxy}`, `${e.to} ${T.proxy}`);
+            return <Edge key={e.key} edge={e} d={d} label={label} marker={marker} kind="sim" tip={tip} act={act({ type: 'edge', kind: 'sim', key: e.key }, tip)} />;
           })}
 
           {/* Driver -> callee proxies */}
@@ -730,7 +1802,8 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
             ? model.edges.filter((e) => e.kind === 'driver').map((e) => {
                 const j = colIndex.get(e.to);
                 const { d, label } = arc(geo.driver.x + CARD_W / 2 + 36, cols.get(e.to).cx - 36, j, false);
-                return <Edge key={e.key} edge={e} d={d} label={label} marker={marker} kind="driver" tip={tipOf(e, T.driver, `${e.to} ${T.proxy}`)} />;
+                const tip = tipOf(e, T.driver, `${e.to} ${T.proxy}`);
+                return <Edge key={e.key} edge={e} d={d} label={label} marker={marker} kind="driver" tip={tip} act={act({ type: 'edge', kind: 'driver', key: e.key }, tip)} />;
               })
             : null}
 
@@ -743,7 +1816,8 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
             const d = `M${sx},${sy} C${sx},${sy + 40} ${tx},${cardTop - 40} ${tx},${cardTop - 1}`;
             const label = { x: (sx + tx) / 2, y: (sy + cardTop) / 2 };
             const urls = (exposeOf.get(e.to) || []).map((x) => str(x.url)).join(', ');
-            return <Edge key={e.key} edge={e} d={d} label={label} marker={marker} kind="host" tip={`${tipOf(e, T.host, `${e.to} ${T.proxy}`)}${urls ? ` · ${urls}` : ''}`} />;
+            const tip = `${tipOf(e, T.host, `${e.to} ${T.proxy}`)}${urls ? ` · ${urls}` : ''}`;
+            return <Edge key={e.key} edge={e} d={d} label={label} marker={marker} kind="host" tip={tip} act={act({ type: 'edge', kind: 'host', key: e.key }, tip)} />;
           })}
 
           {/* Chain segments inside the svc networks: A Target -> A proxy (egress), B proxy -> B Target(s) (ingress). */}
@@ -756,6 +1830,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
             if (eg && eg.count > 0) {
               const x = c.x + CARD_W - 40;
               const e = { key: `egress-${s.id}`, from: s.id, to: s.id, count: eg.count, errors: eg.errors, observed: true };
+              const tip = `${T.egress}: ${tipOf(e, s.id, `${s.id} ${T.proxy}`)}`;
               out.push(
                 <Edge
                   key={e.key}
@@ -765,7 +1840,8 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
                   d={`M${x},${c.targets[0].y} L${x},${cardBottom + 1}`}
                   label={{ x, y: midY - 10 }}
                   marker={marker}
-                  tip={`${T.egress}: ${tipOf(e, s.id, `${s.id} ${T.proxy}`)}`}
+                  tip={tip}
+                  act={act({ type: 'edge', kind: 'egress', sid: s.id }, tip)}
                 />,
               );
             }
@@ -775,6 +1851,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
               s.targets.forEach((tg, i) => {
                 const tb = c.targets[i];
                 const e = { key: `ingress-${s.id}-${i}`, from: s.id, to: s.id, count: ing.count, errors: ing.errors, observed: true };
+                const tip = `${T.ingress}: ${tipOf(e, `${s.id} ${T.proxy}`, tg.replicated ? `${s.id} #${tg.replica}` : s.id)}`;
                 out.push(
                   <Edge
                     key={e.key}
@@ -784,7 +1861,8 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
                     d={`M${gx},${cardBottom} L${gx},${tb.y + tb.h / 2} L${tb.x + tb.w + 1},${tb.y + tb.h / 2}`}
                     label={i === 0 ? { x: gx, y: midY + 10 } : null}
                     marker={marker}
-                    tip={`${T.ingress}: ${tipOf(e, `${s.id} ${T.proxy}`, tg.replicated ? `${s.id} #${tg.replica}` : s.id)}`}
+                    tip={tip}
+                    act={act({ type: 'edge', kind: 'ingress', sid: s.id, replica: tg.replica }, tip)}
                   />,
                 );
               });
@@ -793,6 +1871,29 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides }
           })}
         </svg>
       </div>
+      {content ? (
+        <Dialog
+          key={JSON.stringify(sel)}
+          T={T}
+          kind={content.kind}
+          title={content.title}
+          onClose={close}
+          footer={
+            content.serviceId ? (
+              <>
+                <button type="button" className="btn" data-action="open-service" onClick={() => navigate(serviceHash(rid, content.serviceId))}>
+                  {T.openService}
+                </button>
+                <button type="button" className="btn" data-action="open-logs" onClick={() => navigate(logsHash(rid, content.serviceId))}>
+                  {T.openLogs}
+                </button>
+              </>
+            ) : null
+          }
+        >
+          {content.body}
+        </Dialog>
+      ) : null}
     </figure>
   );
 }

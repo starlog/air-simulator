@@ -139,20 +139,41 @@
 .ctopo-listeners { fill: var(--accent); font-size: 11px; }
 .ctopo-target-name { font-weight: 600; }
 
-.ctopo-proxy,
-.ctopo-target {
+/* Every element of the diagram is a button that opens the detail dialog. */
+.ctopo-click {
   cursor: pointer;
   outline: none;
 }
 .ctopo-proxy rect { stroke: var(--accent); }
 .ctopo-proxy.virtual > rect { stroke-dasharray: 4 3; }
-.ctopo-proxy:hover > rect,
-.ctopo-proxy:focus-visible > rect,
-.ctopo-target:hover > rect,
-.ctopo-target:focus-visible > rect {
+.ctopo-card.ctopo-click:hover > rect,
+.ctopo-card.ctopo-click:focus-visible > rect,
+.ctopo-box.ctopo-click:hover > rect,
+.ctopo-box.ctopo-click:focus-visible > rect,
+.ctopo-virtual.ctopo-click:hover > rect,
+.ctopo-virtual.ctopo-click:focus-visible > rect {
   stroke-width: 2.5;
   stroke: var(--accent);
 }
+.ctopo-box.ctopo-click:hover > rect,
+.ctopo-card.ctopo-click:hover > rect {
+  fill: color-mix(in srgb, var(--accent) 6%, var(--bg));
+}
+.ctopo-svcnet.ctopo-click:hover > rect,
+.ctopo-svcnet.ctopo-click:focus-visible > rect {
+  stroke: var(--decision-simulate);
+  stroke-width: 2.4;
+}
+.ctopo-hint { color: var(--fg-muted); font-style: italic; }
+.ctopo-lane-hit { fill: transparent; stroke: none; }
+.ctopo-lane-label:hover .ctopo-lane-hit,
+.ctopo-lane-label:focus-visible .ctopo-lane-hit {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+.ctopo-lane-label:hover .ctopo-lane-title,
+.ctopo-lane-label:focus-visible .ctopo-lane-title { fill: var(--accent); text-decoration: underline; }
 .ctopo-driver > rect { stroke: var(--decision-adapt); }
 .ctopo-target > rect { stroke: var(--decision-simulate); }
 .ctopo-st-bad > rect { stroke: var(--error); }
@@ -182,6 +203,15 @@
 
 /* Edges */
 .ctopo-edge path { stroke-width: 2; }
+.ctopo-edge path.ctopo-edge-hit {
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+  opacity: 1;
+}
+.ctopo-edge:hover > path:first-of-type,
+.ctopo-edge:focus-visible > path:first-of-type { stroke-width: 3.5; }
+.ctopo-edge:focus-visible path.ctopo-edge-hit { stroke: color-mix(in srgb, var(--accent) 22%, transparent); }
 .ctopo-edge-ok path { stroke: var(--ok); }
 .ctopo-edge-warn path { stroke: var(--warn); }
 .ctopo-edge-bad path { stroke: var(--error); }
@@ -201,3 +231,153 @@
   stroke-width: 1;
   opacity: 0.85;
 }
+
+/* Detail dialog (centered modal, rendered into document.body). */
+.ctopo-dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 12px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.ctopo-dlg {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  max-height: calc(100vh - 48px);
+  min-width: 0;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+  font-size: 13.5px;
+  outline: none;
+}
+.ctopo-dlg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.ctopo-dlg-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.ctopo-dlg-x {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+.ctopo-dlg-x:hover,
+.ctopo-dlg-x:focus-visible { border-color: var(--line); color: var(--fg); background: var(--surface); }
+.ctopo-dlg-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 16px;
+}
+.ctopo-dlg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 0 0 10px 10px;
+}
+.ctopo-dlg-sec + .ctopo-dlg-sec { margin-top: 14px; }
+.ctopo-dlg-sec h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  text-transform: none;
+}
+.ctopo-dlg-note {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  color: var(--fg);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.ctopo-dlg-muted { margin: 4px 0 0; color: var(--fg-muted); font-size: 12px; }
+.ctopo-dlg code,
+.ctopo-logs-box { font-family: var(--mono); font-size: 12px; }
+.ctopo-dl { margin: 0; display: grid; gap: 4px; }
+.ctopo-dl-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 180px) minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+.ctopo-dl-row dt { color: var(--fg-muted); font-size: 12.5px; }
+.ctopo-dl-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .ctopo-dl-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ctopo-dlg-backdrop { padding: 8px; }
+  .ctopo-dlg { max-height: calc(100vh - 16px); }
+}
+.ctopo-id { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
+.ctopo-id-full { flex-basis: 100%; color: var(--fg-muted); font-size: 11px; overflow-wrap: anywhere; }
+.ctopo-dlg-table-wrap { max-width: 100%; overflow-x: auto; }
+.ctopo-dlg-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ctopo-dlg-table th,
+.ctopo-dlg-table td {
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.ctopo-dlg-table th { color: var(--fg-muted); font-weight: 600; white-space: nowrap; }
+.ctopo-dlg-list { margin: 0; padding-left: 18px; }
+.ctopo-dlg a { color: var(--accent); overflow-wrap: anywhere; }
+.ctopo-dlg-pill {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  background: var(--fg-muted);
+  color: var(--bg);
+}
+.ctopo-dlg-pill-ok { background: var(--ok); }
+.ctopo-dlg-pill-warn { background: var(--warn); }
+.ctopo-dlg-pill-bad { background: var(--error); }
+.ctopo-dlg-obs.yes { color: var(--ok); font-weight: 600; }
+.ctopo-dlg-obs.no { color: var(--fg-muted); }
+.ctopo-logs-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ctopo-logs-state { color: var(--fg-muted); font-size: 12px; }
+.ctopo-logs-error { color: var(--error); }
+.ctopo-logs-box {
+  max-height: 260px;
+  overflow: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  line-height: 1.5;
+}
+.ctopo-log-row { display: flex; gap: 8px; white-space: pre-wrap; }
+.ctopo-log-ts, .ctopo-log-rep { flex: none; color: var(--fg-muted); }
+.ctopo-log-line { min-width: 0; overflow-wrap: anywhere; }
+.ctopo-log-row.stderr .ctopo-log-line { color: var(--error); }
