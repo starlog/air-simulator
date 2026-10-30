@@ -248,6 +248,15 @@ export function columnsFor(width) {
 }
 
 /** Columns a card of `size` spans (s = 1, m = 2, l = full row), clamped to the column count. */
+/**
+ * Columns a group section takes in the dashboard grid: what its cards need, at most the whole row. Groups share
+ * one grid so that small groups sit side by side instead of stacking with an empty right half.
+ */
+export function groupSpan(cards, cols) {
+  const need = arr(cards).reduce((sum, c) => sum + spanFor(str(c?.size), cols), 0);
+  return Math.max(1, Math.min(need, cols));
+}
+
 export function spanFor(size, cols) {
   const want = size === 'l' ? cols : size === 'm' ? 2 : 1;
   return Math.max(1, Math.min(want, cols));
@@ -1445,10 +1454,14 @@ export default function RunDashboardPage({ runId, me }) {
         />
       )}
 
-      {layout && !compact && groups.map((g) => (
-        <section className="dash-group" key={str(g.id)} data-group={str(g.id)}>
+      {layout && !compact && (
+      <div className="dash-groups" data-cols={cols} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+      {groups.map((g) => {
+        const gSpan = groupSpan(g.cards, cols);
+        return (
+        <section className="dash-group" key={str(g.id)} data-group={str(g.id)} data-span={gSpan} style={{ gridColumn: `span ${gSpan}` }}>
           <h2>{groupTitle(g)}</h2>
-          <div className="dash-cards" data-cols={cols} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          <div className="dash-cards" data-cols={cols} style={{ gridTemplateColumns: `repeat(${gSpan}, minmax(0, 1fr))` }}>
             {arr(g.cards).map((card) => {
               const sid = str(card?.serviceId);
               const size = str(card?.size);
@@ -1479,7 +1492,10 @@ export default function RunDashboardPage({ runId, me }) {
             })}
           </div>
         </section>
-      ))}
+        );
+      })}
+      </div>
+      )}
     </section>
   );
 }

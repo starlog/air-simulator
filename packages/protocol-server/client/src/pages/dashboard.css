@@ -14,9 +14,14 @@
 .dash-timeline ul { display: contents; margin: 0; padding: 0; }
 .dash-expose { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; }
 .dash-group > h2 { font-size: 14px; margin: 16px 0 8px; overflow-wrap: anywhere; }
+/* Groups share one grid (the page sets the column count inline): small groups sit side by side. Cards of a row
+   stretch to the same height, so the panels form a tidy two-dimensional array. */
+.dash-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 12px; align-items: stretch; }
+.dash-group { display: flex; flex-direction: column; min-width: 0; }
+.dash-group > .dash-cards { flex: 1; }
 /* Card grid (FR-8.14): 4 columns at >= 1920px, 3 at >= 1280px, 2 below, 1 below 768px. The page sets the
    same column count inline; these rules are the fallback. s = 1 column, m = 2, l = full row. */
-.dash-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.dash-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
 @media (min-width: 1280px) { .dash-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1920px) { .dash-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .dash-card.size-m { grid-column: span 2; }

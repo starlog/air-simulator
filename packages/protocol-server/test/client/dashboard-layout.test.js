@@ -280,6 +280,45 @@ test('dashboard: grid columns follow the viewport width (3 at 1280px, 2 at 1000p
   }
 });
 
+test('dashboard: groups sit side by side in one grid and take the columns their cards need', async () => {
+  const srv = server(goldenRun());
+  const r = await renderPage(PAGE, { width: 1920, props: { runId: RUN_ID, me: owner }, fetch: srv.fetch });
+  try {
+    await r.waitFor(() => r.queryAll('.dash-card').length === 5);
+    const grid = r.query('.dash-groups');
+    assert.equal(grid.getAttribute('data-cols'), '4');
+    assert.equal(grid.style.gridTemplateColumns, 'repeat(4, minmax(0, 1fr))');
+    for (const sec of r.queryAll('.dash-group')) {
+      assert.equal(sec.parentElement, grid, 'every group is a cell of the shared grid');
+      const spans = [...sec.querySelectorAll('.dash-card')].map((c) => c.getAttribute('data-span'));
+      const need = spans.reduce((a, x) => a + (x === 'full' ? 4 : Number(x)), 0);
+      const span = Math.min(need, 4);
+      assert.equal(sec.getAttribute('data-span'), String(span), sec.getAttribute('data-group'));
+      assert.equal(sec.style.gridColumn, `span ${span}`);
+      // The group's own cards are laid out on exactly the columns it takes.
+      assert.equal(sec.querySelector('.dash-cards').style.gridTemplateColumns, `repeat(${span}, minmax(0, 1fr))`);
+    }
+    // A small group takes one column, so several groups share a row.
+    assert.ok(r.queryAll('.dash-group').some((sec) => sec.getAttribute('data-span') === '1'));
+  } finally {
+    await r.unmount();
+  }
+  assertNoErrors(r);
+});
+
+test('dashboard: on a phone-width screen every group takes the single column', async () => {
+  const srv = server(goldenRun());
+  const r = await renderPage(PAGE, { width: 700, props: { runId: RUN_ID, me: owner }, fetch: srv.fetch });
+  try {
+    await r.waitFor(() => r.queryAll('.dash-card').length === 5);
+    assert.equal(r.query('.dash-groups').getAttribute('data-cols'), '1');
+    for (const sec of r.queryAll('.dash-group')) assert.equal(sec.getAttribute('data-span'), '1');
+  } finally {
+    await r.unmount();
+  }
+  assertNoErrors(r);
+});
+
 test('dashboard: 17 services -> compact list (one row per service), restart only for the owner/admin', async () => {
   const big = bigRun();
   const expected = buildLayout({ run: big.run, services: big.run.services, plans: big.plans });
