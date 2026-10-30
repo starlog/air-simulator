@@ -180,9 +180,19 @@
 
 /* One service: its proxy card and svc network box inside one outline. */
 .ctopo-pod { pointer-events: none; }
+.ctopo-pod { --pod-hue: #8ec5f5; }
+.ctopo-pod-0 { --pod-hue: #f7a8a8; } /* rose */
+.ctopo-pod-1 { --pod-hue: #f7c873; } /* amber */
+.ctopo-pod-2 { --pod-hue: #a5dc8c; } /* green */
+.ctopo-pod-3 { --pod-hue: #7fdccf; } /* teal */
+.ctopo-pod-4 { --pod-hue: #8ec5f5; } /* sky */
+.ctopo-pod-5 { --pod-hue: #b9acf5; } /* violet */
+.ctopo-pod-6 { --pod-hue: #f5abdc; } /* pink */
+.ctopo-pod-7 { --pod-hue: #d2c29c; } /* sand */
 .ctopo-pod > rect {
-  fill: color-mix(in srgb, var(--bg) 55%, transparent);
-  stroke: color-mix(in srgb, var(--fg) 50%, var(--bg));
+  /* Mixed with the page background: pastel in light mode, a muted tint in dark mode. */
+  fill: color-mix(in srgb, var(--pod-hue) 38%, var(--bg));
+  stroke: color-mix(in srgb, var(--pod-hue) 70%, var(--fg));
   stroke-width: 1.6;
 }
 .ctopo-pod > text { fill: var(--fg); font-size: 11px; font-weight: 600; }

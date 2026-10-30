@@ -383,6 +383,12 @@ const VIRTUAL_H = 60;
 // Box around one service's proxy and Target(s): the pair runs as one unit.
 const POD_PAD = 10;
 const POD_LABEL_H = 20;
+const POD_TINTS = 8;
+/** Pastel tint of a service box: by sorted id, so a service keeps its colour however the columns are ordered. */
+export function podTintOf(services, id) {
+  const ids = services.map((x) => x.id).sort();
+  return Math.max(0, ids.indexOf(id)) % POD_TINTS;
+}
 const MONO_CHAR = 6.8;
 const LOG_TAIL = 30;
 // Arc routing on the sim lane. LANE_STEP > PILL_H: pills on different levels can never touch.
@@ -2029,7 +2035,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
           {model.services.map((s) => {
             const pod = cols.get(s.id).pod;
             return (
-              <g key={`pod-${s.id}`} className="ctopo-pod" data-testid="ctopo-pod" data-service={s.id} aria-hidden="true">
+              <g key={`pod-${s.id}`} className={`ctopo-pod ctopo-pod-${podTintOf(model.services, s.id)}`} data-testid="ctopo-pod" data-service={s.id} aria-hidden="true">
                 <rect x={pod.x} y={pod.y} width={pod.w} height={pod.h} rx={10} />
                 <text x={pod.x + pod.w / 2} y={pod.y + pod.h - 7} textAnchor="middle">
                   {(s.virtual ? T.podLabelVirtual : T.podLabel).replace('{id}', s.id)}

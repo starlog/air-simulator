@@ -366,6 +366,10 @@ test('container view: one box per service holds its proxy and svc network box, b
     }
     assert.ok(r.textOf(pods[0]).includes(`${boxes[0].id} · 프록시 + Target`));
     assert.ok(r.text().includes('서비스 (프록시 + Target)'), 'legend entry');
+    // Every service box has its own pastel tint.
+    const tints = pods.map((p) => /ctopo-pod-(\d+)/.exec(p.getAttribute('class'))?.[1]);
+    assert.ok(tints.every(Boolean));
+    assert.equal(new Set(tints).size, pods.length);
   } finally {
     await r.unmount();
   }
