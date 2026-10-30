@@ -613,6 +613,9 @@ function crossValidate(input, add) {
       if (e.tls !== undefined && !tlsEnabled) {
         add(`${base}.serves[${k}].tls`, 'serves[].tls requires run.tls.enabled: true');
       }
+      if (e.tls === 'terminate' && e.protocol === 'tcp') {
+        add(`${base}.serves[${k}].tls`, 'tls terminate is only supported on HTTP-based serves; use passthrough for tcp');
+      }
       if (e.protocol === 'tcp' && Number.isInteger(e.port)) {
         if (tcpOwners.has(e.port) && tcpOwners.get(e.port) !== i) {
           add(`${base}.serves[${k}].port`, `tcp port ${e.port} is served by more than one service`);
@@ -642,6 +645,23 @@ function crossValidate(input, add) {
       else deps.push({ name, k });
     });
     if (typeof s.id === 'string') graph.set(s.id, deps);
+  });
+
+  // External egress ports must not collide with a serve port of another service (the peer egress listener wins).
+  services.forEach((raw, i) => {
+    arr(obj(obj(raw).egress).allow).forEach((rule, j) => {
+      if (typeof rule !== 'string') return;
+      const r = parseEgressRule(rule);
+      if (r.error) return;
+      for (const port of r.ports) {
+        const peer = services.find((o, n) => n !== i && arr(obj(o).serves).some((sv) => obj(sv).port === port));
+        if (peer) {
+          add(`services[${i}].egress.allow[${j}]`,
+            `port ${port} is also served by ${obj(peer).id}; use another port for the external host`);
+          break;
+        }
+      }
+    });
   });
 
   // Cycle detection (DFS with colors); report once per cycle at the edge that closes it.
