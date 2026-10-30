@@ -1,0 +1,65 @@
+# Delivery platform: four Docker platforms joined by REST, JSON-RPC and WebSocket protocols from Protocol Designer.
+#   ops-console -> order-api -> payment-rpc   (REST, then JSON-RPC)
+#   ops-console -> payment-rpc                (JSON-RPC, including a batch)
+#   ops-console <-> tracker-gw                (WebSocket)
+# Every server implements 1.0.0 of its protocol (image label); T is 1.1.0, so what 1.1.0 added is simulated.
+apiVersion: airsim/v1
+name: delivery-demo
+protocols:
+  - { ref: Order API, version: 1.1.0 }
+  - { ref: Payment RPC, version: 1.1.0 }
+  - { ref: Delivery Tracker, version: 1.1.0 }
+services:
+  - id: order-api
+    image: demo/order-api:1.0.0
+    serves:
+      - protocol: Order API
+        port: 8080
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 8080, path: /health }
+    env:
+      PAYMENT_URL: http://payment-rpc:7000/rpc
+    consumes: [payment-rpc]
+    dependsOn:
+      - { service: payment-rpc, condition: healthy }
+    ui: { group: 주문, order: 1 }
+  - id: payment-rpc
+    image: demo/payment-rpc:1.0.0
+    serves:
+      - protocol: Payment RPC
+        port: 7000
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 7000, path: /health }
+    ui: { group: 결제, order: 2 }
+  - id: tracker-gw
+    image: demo/tracker-gw:1.0.0
+    serves:
+      - protocol: Delivery Tracker
+        port: 9000
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 9000, path: /health }
+    simulation:
+      triggers:
+        # Not implemented by tracker-gw yet: the proxy pushes it to every open connection.
+        - { message: "/deliveries/{deliveryId} › etaUpdated", interval: 5s }
+    ui: { group: 배달, order: 3 }
+  - id: ops-console
+    image: demo/ops-console:1.0.0
+    serves:
+      - protocol: http
+        port: 3000
+    env:
+      ORDER_URL: http://order-api:8080
+      PAYMENT_URL: http://payment-rpc:7000/rpc
+      TRACKER_URL: ws://tracker-gw:9000
+      AUTO_TRAFFIC_MS: "4000"
+    expose:
+      - port: 3000
+    consumes: [order-api, payment-rpc, tracker-gw]
+    dependsOn:
+      - { service: order-api, condition: healthy }
+      - { service: tracker-gw, condition: healthy }
+    ui: { group: 콘솔, order: 0 }
