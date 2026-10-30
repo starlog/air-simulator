@@ -13,15 +13,16 @@
 //
 // Usage:
 //   node packages/protocol-server/test/client/record-container-topology.mjs [runId] [--base http://localhost:4300]
-//        [--traffic N]
+//        [--traffic N] [--out <file>]
 //   runId    defaults to the most recently created run whose status is 'running'.
 //   --base   AIR Simulator URL (default $AIRSIM_URL or http://localhost:4300); $AIRSIM_TOKEN is sent as a bearer token.
 //   --traffic N  first sends N GET / requests to every exposed URL (run.expose) and waits for the proxies to
 //                report them, so the dashboard's 5-minute metrics window holds observed calls.
+//   --out    output file (relative paths are resolved from the current directory; default fixtures/container-topology.json).
 //
 // Keys whose query depends on the clock (metrics from=) are stored with the query 'step/groupBy' only
 // (same convention as record-run-m4.mjs).
-// Output: fixtures/container-topology.json
+// Output: fixtures/container-topology.json (or --out), e.g. fixtures/topology-delivery.json for the 4-platform delivery demo:
 //   { _recorded: { at, by, base, runId, ... }, responses: { "<METHOD path>": { status, body } } }
 import { writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -36,11 +37,12 @@ const log = (...a) => console.log('[record-container-topology]', ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function parseArgs(argv) {
-  const out = { runId: null, base: process.env.AIRSIM_URL || 'http://localhost:4300', traffic: 0 };
+  const out = { runId: null, base: process.env.AIRSIM_URL || 'http://localhost:4300', traffic: 0, file: OUT };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--base') out.base = argv[++i];
     else if (a === '--traffic') out.traffic = Math.max(0, Number(argv[++i]) || 0);
+    else if (a === '--out') out.file = resolve(argv[++i]);
     else if (!a.startsWith('--')) out.runId = a;
     else throw new Error(`unknown option ${a}`);
   }
@@ -67,7 +69,7 @@ async function latestRunningRun(base) {
 }
 
 async function main() {
-  const { runId: argRun, base, traffic } = parseArgs(process.argv.slice(2));
+  const { runId: argRun, base, traffic, file } = parseArgs(process.argv.slice(2));
   const runId = argRun || (await latestRunningRun(base));
   const R = `/api/sim/runs/${encodeURIComponent(runId)}`;
   log('base', base, 'run', runId);
@@ -133,8 +135,8 @@ async function main() {
     },
     responses,
   };
-  writeFileSync(OUT, `${JSON.stringify(doc, null, 1)}\n`);
-  log('wrote', OUT);
+  writeFileSync(file, `${JSON.stringify(doc, null, 1)}\n`);
+  log('wrote', file);
 }
 
 main().then(() => process.exit(0), (err) => {

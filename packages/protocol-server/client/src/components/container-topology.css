@@ -67,7 +67,7 @@
   width: 24px;
   margin-right: 6px;
   vertical-align: middle;
-  border-top: 2px solid var(--ok);
+  border-top: 2px solid var(--fg-muted);
 }
 .ctopo-legend .lg-expected::before { border-top: 2px dashed var(--fg-muted); }
 .ctopo-legend .lg-ctl::before { border-top: 1px dashed var(--decision-passthrough); }
@@ -202,7 +202,7 @@
 .ctopo-pill-bad rect { fill: var(--error); }
 
 /* Edges */
-.ctopo-edge path { stroke-width: 2; }
+.ctopo-edge path { stroke: var(--proto-c); stroke-width: 2; }
 .ctopo-edge path.ctopo-edge-hit {
   stroke: transparent;
   stroke-width: 12;
@@ -212,20 +212,10 @@
 .ctopo-edge:hover > path:first-of-type,
 .ctopo-edge:focus-visible > path:first-of-type { stroke-width: 3.5; }
 .ctopo-edge:focus-visible path.ctopo-edge-hit { stroke: color-mix(in srgb, var(--accent) 22%, transparent); }
-.ctopo-edge-ok path { stroke: var(--ok); }
-.ctopo-edge-warn path { stroke: var(--warn); }
-.ctopo-edge-bad path { stroke: var(--error); }
-.ctopo-edge-expected path { stroke: var(--fg-muted); stroke-width: 1.5; opacity: 0.8; }
-.ctopo-count rect { fill: var(--bg); stroke: currentColor; stroke-width: 1; }
-.ctopo-count text { fill: var(--fg); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ctopo-edge-ok .ctopo-count { color: var(--ok); }
-.ctopo-edge-warn .ctopo-count { color: var(--warn); }
-.ctopo-edge-bad .ctopo-count { color: var(--error); }
-.ctopo-arrow { stroke: none; }
-.ctopo-arrow-ok { fill: var(--ok); }
-.ctopo-arrow-warn { fill: var(--warn); }
-.ctopo-arrow-bad { fill: var(--error); }
-.ctopo-arrow-expected { fill: var(--fg-muted); }
+.ctopo-edge.proto-hl > path:first-of-type { stroke-width: 3.5; }
+.ctopo-edge-expected path { stroke-width: 1.5; opacity: 0.6; }
+/* The pills of all edges again, above every line (see the pill layer of ContainerTopology.jsx). */
+.ctopo-pill-top { cursor: pointer; }
 .ctopo-ctl {
   stroke: var(--decision-passthrough);
   stroke-width: 1;

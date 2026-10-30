@@ -1,3 +1,87 @@
+/* Link colours by protocol kind (components/protocolStyle.js), shared by the service and the container view.
+   Not green / red: those mean status elsewhere. The pills also carry a text tag, so colour is never the only signal. */
+:root {
+  --proto-rest: #1d63d8;
+  --proto-jsonrpc: #c2410c;
+  --proto-websocket: #b5179e;
+  --proto-http: #475569;
+  --proto-tcp: #7c4a1e;
+  --proto-mixed: #6d28d9;
+  --proto-unknown: #9098a3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --proto-rest: #6aa5ff;
+    --proto-jsonrpc: #ff9a4d;
+    --proto-websocket: #f36fd6;
+    --proto-http: #a9b7c9;
+    --proto-tcp: #c9a27a;
+    --proto-mixed: #b79bff;
+    --proto-unknown: #7f8792;
+  }
+}
+:root[data-theme='dark'] {
+  --proto-rest: #6aa5ff;
+  --proto-jsonrpc: #ff9a4d;
+  --proto-websocket: #f36fd6;
+  --proto-http: #a9b7c9;
+  --proto-tcp: #c9a27a;
+  --proto-mixed: #b79bff;
+  --proto-unknown: #7f8792;
+}
+/* Set on the element itself (a marker path, a pill): a <use> clone only matches rules inside the cloned subtree. */
+.proto-rest { --proto-c: var(--proto-rest); }
+.proto-jsonrpc { --proto-c: var(--proto-jsonrpc); }
+.proto-websocket { --proto-c: var(--proto-websocket); }
+.proto-http { --proto-c: var(--proto-http); }
+.proto-tcp { --proto-c: var(--proto-tcp); }
+.proto-mixed { --proto-c: var(--proto-mixed); }
+.proto-unknown { --proto-c: var(--proto-unknown); }
+.proto-arrow { fill: var(--proto-c); stroke: none; }
+
+/* Count pill: tag + count on a solid background, errors in red. */
+.proto-pill rect { fill: var(--bg); stroke: var(--proto-c); stroke-width: 1.2; }
+.proto-pill text { fill: var(--fg); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.proto-pill-err rect { stroke: var(--error); stroke-width: 1.8; }
+.proto-pill-err text { fill: var(--error); }
+.proto-pill .proto-pill-tag { fill: var(--proto-c); font-weight: 700; }
+.proto-pill.proto-unknown .proto-pill-tag { fill: var(--fg-muted); }
+
+/* Legend row: hovering or focusing an item highlights its links and dims the others. */
+.proto-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  width: 100%;
+  min-width: 0;
+}
+.proto-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: default;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.proto-legend-item:hover,
+.proto-legend-item:focus-visible { border-color: var(--proto-c); outline: none; }
+.proto-legend-line {
+  flex: none;
+  display: inline-block;
+  width: 24px;
+  border-top: 3px solid var(--proto-c);
+}
+.proto-dim { opacity: 0.15; }
+.proto-hl { stroke-width: 3.5; }
+
 .topology {
   margin: 0;
   width: 100%;
@@ -65,16 +149,10 @@
   font-size: 10px;
   font-weight: 600;
 }
-.topo-edge { fill: none; opacity: 0.9; }
-.topo-edge-ok { stroke: var(--ok); }
-.topo-edge-warn { stroke: var(--warn); }
-.topo-edge-bad { stroke: var(--error); }
-.topo-edge-expected { stroke: var(--fg-muted); opacity: 0.75; }
+.topo-edge { fill: none; stroke: var(--proto-c); opacity: 0.9; }
+.topo-edge.expected { opacity: 0.6; }
 .topo-arrow { stroke: none; }
-.topo-arrow-ok { fill: var(--ok); }
-.topo-arrow-warn { fill: var(--warn); }
-.topo-arrow-bad { fill: var(--error); }
-.topo-arrow-expected { fill: var(--fg-muted); }
+.topo-edge.proto-dim { opacity: 0.15; }
 .topology-legend {
   display: flex;
   flex-wrap: wrap;
@@ -89,7 +167,7 @@
   width: 24px;
   margin-right: 6px;
   vertical-align: middle;
-  border-top: 2px solid var(--ok);
+  border-top: 2px solid var(--fg-muted);
 }
 .topology-legend .lg-expected::before {
   border-top: 2px dashed var(--fg-muted);

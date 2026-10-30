@@ -237,12 +237,12 @@ test('container view: observed call chain with counts, host edge and control lin
     const egress = edge(r, 'egress', { service: 'order-web' });
     assert.ok(egress, 'order-web Target -> order-web proxy');
     assert.equal(egress.getAttribute('data-count'), String(calls));
-    assert.equal(countOf(r, egress), String(calls));
+    assert.equal(countOf(r, egress), `REST ${calls}`);
     const sim = edge(r, 'sim', { from: 'order-web', to: 'inventory-api' });
     assert.ok(sim, 'order-web proxy -> inventory-api proxy');
     assert.equal(sim.getAttribute('data-observed'), 'true');
     assert.equal(sim.getAttribute('data-count'), String(calls));
-    assert.equal(countOf(r, sim), String(calls));
+    assert.equal(countOf(r, sim), `REST ${calls}`);
     assert.ok(!sim.querySelector('path').getAttribute('stroke-dasharray'));
     assert.ok(sim.querySelector('path').getAttribute('marker-end').startsWith('url(#'));
     assert.ok(sim.querySelector('title').textContent.includes(`호출 ${calls}`));
@@ -253,7 +253,7 @@ test('container view: observed call chain with counts, host edge and control lin
     const host = edge(r, 'host', { from: 'host', to: 'order-web' });
     assert.ok(host);
     assert.equal(host.getAttribute('data-observed'), 'true');
-    assert.equal(countOf(r, host), String(hostCalls));
+    assert.equal(countOf(r, host), `HTTP ${hostCalls}`);
     assert.equal(edge(r, 'ingress', { service: 'order-web' }).getAttribute('data-count'), String(hostCalls));
     // inventory-api calls nobody: no egress segment; no expected-only edges in this run.
     assert.equal(edge(r, 'egress', { service: 'inventory-api' }), null);
@@ -277,7 +277,7 @@ test('container view: observed call chain with counts, host edge and control lin
   }
 });
 
-test('container view: an expected but unobserved call is dashed grey (recorded run, no traffic)', async () => {
+test('container view: an expected but unobserved call is dashed in its protocol colour (recorded run, no traffic)', async () => {
   const s = recorded();
   const r = await view({ runId: RUN_ID, run: s.run, layout: s.layout, peers: [] });
   try {

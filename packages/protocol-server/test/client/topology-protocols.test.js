@@ -1,0 +1,800 @@
+// Links by protocol in both topology views (components/Topology.jsx, ContainerTopology.jsx, protocolStyle.js).
+// Responses are the real ones of the 4-platform delivery demo, recorded by
+//   record-container-topology.mjs r-20261030-739a --out fixtures/topology-delivery.json
+// (ops-console -> order-api (REST) -> payment-rpc (JSON-RPC), ops-console -> payment-rpc, ops-console <-> tracker-gw
+// (WebSocket), host -> ops-console (HTTP)). Variants are derived from the recorded rows and documents.
+//
+// Chain counts: the Target -> proxy lines count the calls as the callee proxy saw them (ingress rows), like the merged
+// line they replace. The recorded `egress` rows are not the same total: WebSocket traffic has none, and a JSON-RPC
+// call of ops-console counts 2 at the callee and 1 at the caller.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { assertNoErrors, clone, fixtureFetch, loadFixture, renderComponent, renderPage } from './harness.js';
+import {
+  KIND_IDS,
+  PROTOCOL_KINDS,
+  errorRateText,
+  kindLabel,
+  kindOfService,
+  kindOfType,
+  pillText,
+  protocolLegend,
+  protocolText,
+  protocolsOfService,
+} from '../../client/src/components/protocolStyle.js';
+
+const fx = loadFixture('topology-delivery');
+const RUN_ID = fx._recorded.runId;
+const CONTAINER = 'components/ContainerTopology.jsx';
+const SERVICE = 'components/Topology.jsx';
+const PILL_H = 17;
+const CARD_W = 184;
+const CALLEE_KIND = { 'order-api': 'rest', 'payment-rpc': 'jsonrpc', 'tracker-gw': 'websocket', 'ops-console': 'http' };
+const TAG = { rest: 'REST', jsonrpc: 'RPC', websocket: 'WS', http: 'HTTP' };
+
+const rec = (suffix) => {
+  const key = Object.keys(fx.responses).find((k) => k.endsWith(suffix));
+  assert.ok(key, `recorded response *${suffix}`);
+  return clone(fx.responses[key].body);
+};
+const recorded = () => ({ run: rec(RUN_ID), layout: rec('/layout'), peers: rec('direction').series });
+
+const ingress = (series) => series.filter((row) => row.group.direction === 'ingress');
+const sumCalls = (series, from, to) => ingress(series).filter((row) => row.group.peer.from === from && row.group.peer.to === to).reduce((a, row) => a + row.count, 0);
+/** The recorded links as { from, to, count }. */
+function links(series) {
+  const map = new Map();
+  for (const { group } of ingress(series)) map.set(`${group.peer.from}>${group.peer.to}`, { from: group.peer.from, to: group.peer.to });
+  return [...map.values()].map((l) => ({ ...l, count: sumCalls(series, l.from, l.to) }));
+}
+
+const containerView = (s, extra = {}, opts = {}) =>
+  renderComponent(CONTAINER, 'ContainerTopology', { runId: RUN_ID, run: s.run, layout: s.layout, peers: s.peers, ...extra }, { fetch: fixtureFetch({}), ...opts });
+const serviceView = (s, extra = {}, opts = {}) => renderComponent(SERVICE, 'Topology', { runId: RUN_ID, run: s.run, layout: s.layout, peers: s.peers, ...extra }, opts);
+
+const edges = (r, kind) => r.queryAll(`.ctopo-edge[data-kind="${kind}"]`);
+const find = (list, attrs) => list.find((e) => Object.entries(attrs).every(([k, v]) => e.getAttribute(`data-${k}`) === v)) || null;
+const click = (r, el) => r.act(async () => {
+  el.dispatchEvent(new r.window.MouseEvent('click', { bubbles: true }));
+});
+const dialog = (r) => r.query('[data-testid="ctopo-dialog"]');
+const field = (r, name) => r.textOf(dialog(r).querySelector(`[data-field="${name}"] dd`));
+const press = (r, el, key) => r.act(async () => {
+  el.dispatchEvent(new r.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+});
+
+/** Box of a rendered pill, from its transform and width attributes. */
+function pillBox(pill) {
+  const [, x, y] = /translate\(([-\d.]+),([-\d.]+)\)/.exec(pill.getAttribute('transform'));
+  const w = Number(pill.getAttribute('data-pill-w'));
+  return { left: Number(x) - w / 2, right: Number(x) + w / 2, top: Number(y) - PILL_H / 2, bottom: Number(y) + PILL_H / 2, x: Number(x), y: Number(y), w };
+}
+const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+function assertNoPillOverlap(boxes, what) {
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(!overlap(a, b), `${what}: pills overlap ${JSON.stringify([a, b])}`)));
+}
+/** The polyline through the points of an M / L / Q path (a rounded corner stays within CORNER px of its vertex). */
+function pointsOf(d) {
+  const points = [];
+  for (const m of d.matchAll(/[MLQ]\s*([-\d.]+),([-\d.]+)(?:\s+([-\d.]+),([-\d.]+))?/g)) {
+    points.push({ x: Number(m[1]), y: Number(m[2]) });
+    if (m[3] !== undefined) points.push({ x: Number(m[3]), y: Number(m[4]) });
+  }
+  return points;
+}
+const crosses = (box, a, b) =>
+  Math.max(a.x, b.x) > box.left && Math.min(a.x, b.x) < box.right && Math.max(a.y, b.y) > box.top && Math.min(a.y, b.y) < box.bottom;
+const linePath = (edge) => edge.querySelector('path').getAttribute('d');
+
+/** Asserts the sim lane rules on a rendered container view. */
+function assertSimLaneReadable(r) {
+  const arcs = [...edges(r, 'sim'), ...edges(r, 'driver')];
+  const parts = arcs.map((e) => ({
+    edge: e,
+    apex: Number(e.getAttribute('data-apex-y')),
+    x1: Number(e.getAttribute('data-x1')),
+    x2: Number(e.getAttribute('data-x2')),
+    pill: e.querySelector('.ctopo-count'),
+  }));
+  for (const p of parts) {
+    assert.ok(Number.isFinite(p.apex) && Number.isFinite(p.x1) && Number.isFinite(p.x2), 'rendered arc attributes');
+    assert.ok(pointsOf(linePath(p.edge)).some((pt) => pt.y === p.apex), 'the path reaches its apex');
+  }
+  // Arcs with overlapping horizontal ranges never share a height.
+  parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
+    const ranges = Math.max(Math.min(a.x1, a.x2), Math.min(b.x1, b.x2)) < Math.min(Math.max(a.x1, a.x2), Math.max(b.x1, b.x2));
+    if (ranges) assert.notEqual(a.apex, b.apex, `same height: ${a.edge.getAttribute('data-from')}>${a.edge.getAttribute('data-to')} / ${b.edge.getAttribute('data-from')}>${b.edge.getAttribute('data-to')}`);
+  }));
+  // Every arc end has its own anchor point (arrowheads do not stack), with room for an arrowhead.
+  const ends = parts.flatMap((p) => [p.x1, p.x2]);
+  ends.forEach((a, i) => ends.slice(i + 1).forEach((b) => assert.ok(Math.abs(a - b) >= 8, `anchors ${a} and ${b}`)));
+  const hostEnds = edges(r, 'host').map((e) => pointsOf(linePath(e)).at(-1).x);
+  for (const h of hostEnds) for (const a of ends) assert.ok(Math.abs(h - a) >= 8, `host anchor ${h} and ${a}`);
+
+  // Each pill sits at the apex of its own arc, overlaps no other pill and is crossed by no other line.
+  const withPill = parts.filter((p) => p.pill);
+  const boxes = withPill.map((p) => ({ ...pillBox(p.pill), edge: p.edge }));
+  withPill.forEach((p, i) => {
+    assert.equal(boxes[i].y, p.apex, 'pill at the apex');
+    assert.ok(boxes[i].x >= Math.min(p.x1, p.x2) - boxes[i].w && boxes[i].x <= Math.max(p.x1, p.x2) + boxes[i].w, 'pill on its arc');
+  });
+  assertNoPillOverlap(r.queryAll('.ctopo-count').map(pillBox), 'all');
+  const lines = [...arcs, ...edges(r, 'host')];
+  for (const b of boxes) {
+    for (const line of lines) {
+      if (line === b.edge) continue;
+      const pts = pointsOf(linePath(line));
+      for (let i = 1; i < pts.length; i++) assert.ok(!crosses(b, pts[i - 1], pts[i]), `line ${line.getAttribute('data-from')}>${line.getAttribute('data-to')} crosses the pill of ${b.edge.getAttribute('data-from')}>${b.edge.getAttribute('data-to')}`);
+    }
+  }
+  // Pills are painted above every line: the pill layer comes after the last edge and draws each pill again.
+  const all = r.queryAll('.ctopo-svg *');
+  const lastEdge = Math.max(...r.queryAll('.ctopo-edge').map((e) => all.indexOf(e)));
+  const top = r.queryAll('use.ctopo-pill-top');
+  assert.equal(top.length, r.queryAll('.ctopo-count').length);
+  for (const u of top) {
+    assert.ok(all.indexOf(u) > lastEdge, 'pill layer after the lines');
+    assert.ok(r.query(u.getAttribute('href')).classList.contains('ctopo-count'), 'draws a pill');
+  }
+  // The host edge stays off the sim lane title, whose top is below the host edge's first row.
+  const title = r.query('[data-testid="ctopo-lane-label-sim"] .ctopo-lane-hit');
+  const box = { left: Number(title.getAttribute('x')), right: Number(title.getAttribute('x')) + Number(title.getAttribute('width')), top: Number(title.getAttribute('y')), bottom: Number(title.getAttribute('y')) + Number(title.getAttribute('height')) };
+  for (const h of edges(r, 'host')) {
+    const pts = pointsOf(linePath(h));
+    for (let i = 1; i < pts.length; i++) assert.ok(!crosses(box, pts[i - 1], pts[i]), 'host edge across the sim lane title');
+  }
+}
+
+/**
+ * The recorded run grown to `n` services: copies of the recorded ops-console / payment-rpc documents with their own ids,
+ * peers rows copied from recorded ones, so 4-8 services with cross links, a back link and fan-out can be checked.
+ */
+function grownRun(n, pairs) {
+  const s = recorded();
+  const tpl = s.run.topology.services.find((x) => x.serviceId === 'payment-rpc');
+  const doc = s.run.services.find((x) => x.serviceId === 'payment-rpc');
+  const cfg = s.run.config.services.find((x) => x.id === 'payment-rpc');
+  const row = ingress(s.peers).find((x) => x.group.peer.to === 'payment-rpc');
+  for (let i = s.run.topology.services.length; i < n; i++) {
+    const id = `svc-${i}`;
+    s.run.topology.services.push({ ...clone(tpl), serviceId: id });
+    s.run.services.push({ ...clone(doc), serviceId: id });
+    s.run.config.services.push({ ...clone(cfg), id, consumes: [] });
+  }
+  const ids = s.run.topology.services.map((x) => x.serviceId);
+  for (const [a, b, count] of pairs) {
+    s.peers.push({ ...clone(row), count, group: { serviceId: ids[b], peer: { from: ids[a], to: ids[b] }, direction: 'ingress' } });
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// protocolStyle.js
+
+test('fixture: the recorded delivery demo has the four protocol types and its links', () => {
+  const s = recorded();
+  assert.equal(fx._recorded.runName, 'delivery-demo');
+  assert.deepEqual(Object.fromEntries(s.run.services.filter((d) => d.role !== 'driver').map((d) => [d.serviceId, d.serves.map((x) => x.type)])), {
+    'order-api': ['rest'],
+    'payment-rpc': ['jsonrpc'],
+    'tracker-gw': ['websocket'],
+    'ops-console': ['http'],
+  });
+  assert.deepEqual(links(s.peers).map((l) => `${l.from}>${l.to}`).sort(), ['host>ops-console', 'ops-console>order-api', 'ops-console>payment-rpc', 'ops-console>tracker-gw', 'order-api>payment-rpc']);
+  assert.ok(links(s.peers).every((l) => l.count > 0));
+});
+
+test('kindOfService: the type of the serves of the callee', () => {
+  const { run, layout } = recorded();
+  for (const [id, kind] of Object.entries(CALLEE_KIND)) assert.equal(kindOfService(run, id, layout), kind, id);
+  // Recorded plain serves ('tcp', fixtures/run.json store-db).
+  const shop = loadFixture('run').body;
+  assert.equal(kindOfService(shop, 'store-db'), 'tcp');
+  assert.equal(kindOfService(shop, 'store-web'), 'http');
+  // The driver and an id the run does not know have no data.
+  assert.equal(kindOfService(run, 'driver', layout), 'unknown');
+  assert.equal(kindOfService(run, 'nobody', layout), 'unknown');
+});
+
+test('kindOfService: several different types are mixed, the same type twice is not', () => {
+  const { run, layout } = recorded();
+  const doc = run.services.find((x) => x.serviceId === 'order-api');
+  const rest = doc.serves[0];
+  doc.serves = [rest, { ...clone(rest), name: 'Admin API', protocol: 'Admin API', port: 8081 }];
+  assert.equal(kindOfService(run, 'order-api', layout), 'rest');
+  doc.serves = [rest, run.services.find((x) => x.serviceId === 'payment-rpc').serves[0]];
+  assert.equal(kindOfService(run, 'order-api', layout), 'mixed');
+  doc.serves = [rest, { protocol: 'Unlisted', port: 1 }];
+  assert.equal(kindOfService(run, 'order-api', layout), 'mixed', 'a known type next to an unknown protocol');
+  doc.serves = [{ ...clone(rest), type: 'grpc' }, { ...clone(rest), type: 'soap' }];
+  assert.equal(kindOfService(run, 'order-api', layout), 'mixed', 'two different types without a kind of their own');
+  doc.serves = [{ ...clone(rest), type: 'grpc' }];
+  assert.equal(kindOfService(run, 'order-api', layout), 'unknown');
+});
+
+test('kindOfService: falls back to the run config and the layout, and works without a run', () => {
+  const { run, layout } = recorded();
+  // Service documents without serves: the config's protocol names resolve through run.protocols.
+  const noServes = clone(run);
+  for (const d of noServes.services) delete d.serves;
+  for (const [id, kind] of Object.entries(CALLEE_KIND)) assert.equal(kindOfService(noServes, id), kind, `config ${id}`);
+  // No run at all: only the plain layout protocols are known (recorded nodes: ['http'], ['Order API'], ...).
+  assert.equal(kindOfService(undefined, 'ops-console', layout), 'http');
+  assert.equal(kindOfService(undefined, 'order-api', layout), 'unknown');
+  const tcp = clone(layout);
+  tcp.topology.nodes.find((n) => n.serviceId === 'order-api').protocols = ['tcp'];
+  assert.equal(kindOfService(undefined, 'order-api', tcp), 'tcp');
+  const both = clone(layout);
+  both.topology.nodes.find((n) => n.serviceId === 'order-api').protocols = ['http', 'Order API'];
+  assert.equal(kindOfService(undefined, 'order-api', both), 'mixed');
+  assert.equal(kindOfService(undefined, 'order-api'), 'unknown');
+  assert.equal(kindOfService(null, 'x', null), 'unknown');
+});
+
+test('protocolStyle: kinds, labels, tags and texts', () => {
+  assert.deepEqual(KIND_IDS, ['rest', 'jsonrpc', 'websocket', 'http', 'tcp', 'mixed', 'unknown']);
+  for (const k of KIND_IDS) assert.equal(PROTOCOL_KINDS[k].cssVar, `--proto-${k}`);
+  const labels = (lang) => KIND_IDS.map((k) => kindLabel(k, lang));
+  assert.deepEqual(labels('ko'), ['REST', 'JSON-RPC', 'WebSocket', 'HTTP', 'TCP', '복합', '기타']);
+  assert.deepEqual(labels('en'), ['REST', 'JSON-RPC', 'WebSocket', 'HTTP', 'TCP', 'Mixed', 'Other']);
+  assert.equal(pillText('rest', 59), 'REST 59');
+  assert.equal(pillText('jsonrpc', 26), 'RPC 26');
+  assert.equal(pillText('websocket', 90), 'WS 90');
+  assert.equal(pillText('tcp', 3), 'TCP 3');
+  assert.equal(pillText('rest', 100, 0.051), 'REST 100 · 5.1%');
+  assert.equal(errorRateText(0.0004), '<0.1%');
+  assert.equal(kindOfType('JSON-RPC'), 'jsonrpc');
+  assert.equal(kindOfType('asyncapi'), 'websocket');
+  assert.equal(kindOfType('openapi'), 'rest');
+  assert.equal(kindOfType('grpc'), 'unknown');
+  const { run, layout } = recorded();
+  assert.equal(protocolText(protocolsOfService(run, 'order-api', layout), 'rest', 'ko'), 'Order API (REST)');
+  assert.equal(protocolText(protocolsOfService(run, 'ops-console', layout), 'http', 'ko'), 'HTTP');
+  assert.equal(protocolText([], 'unknown', 'en'), 'Other');
+  // Legend of a mixed service: its protocol names under the kind its links have.
+  const mixed = clone(run);
+  mixed.services.find((x) => x.serviceId === 'order-api').serves.push(run.services.find((x) => x.serviceId === 'payment-rpc').serves[0]);
+  const rows = protocolLegend(mixed, layout, 'en');
+  assert.equal(rows.find((x) => x.kind === 'mixed').text, 'Mixed · Order API, Payment RPC');
+  assert.ok(!rows.some((x) => x.kind === 'rest'));
+  assert.equal(protocolLegend(undefined, undefined, 'ko').length, 0);
+});
+
+test('CSS: every kind has a colour variable in the light and in both dark blocks, and no status colour', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../../client/src/components/topology.css', import.meta.url), 'utf8');
+  for (const k of KIND_IDS) {
+    const defs = [...css.matchAll(new RegExp(`--proto-${k}: (#[0-9a-f]{6});`, 'g'))].map((m) => m[1]);
+    assert.equal(defs.length, 3, `${k}: :root, dark media query, [data-theme=dark]`);
+    assert.notEqual(defs[0], defs[1], `${k}: dark differs from light`);
+    assert.equal(defs[1], defs[2], `${k}: both dark blocks agree`);
+    assert.match(css, new RegExp(`\\.proto-${k} \\{ --proto-c: var\\(--proto-${k}\\); \\}`));
+  }
+  const light = KIND_IDS.map((k) => new RegExp(`--proto-${k}: (#[0-9a-f]{6});`).exec(css)[1]);
+  assert.equal(new Set(light).size, KIND_IDS.length, 'distinct colours');
+  for (const status of ['#1f883d', '#cf222e', '#b7791f']) assert.ok(!light.includes(status));
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Link colours
+
+test('container view: every link has the kind of its callee, line and arrowhead in that colour', async () => {
+  const s = recorded();
+  const r = await containerView(s);
+  try {
+    for (const l of links(s.peers)) {
+      const kind = l.from === 'host' ? 'host' : 'sim';
+      const e = find(edges(r, kind), { from: l.from, to: l.to });
+      assert.ok(e, `${l.from} -> ${l.to}`);
+      const proto = CALLEE_KIND[l.to];
+      assert.equal(e.getAttribute('data-proto'), proto);
+      assert.ok(e.classList.contains(`proto-${proto}`), e.getAttribute('class'));
+      assert.equal(e.getAttribute('data-observed'), 'true');
+      const path = e.querySelector('path');
+      assert.ok(!path.getAttribute('stroke-dasharray'), 'observed = solid');
+      const marker = /url\(#(.+)\)/.exec(path.getAttribute('marker-end'))[1];
+      assert.ok(marker.endsWith(`-${proto}`), marker);
+      assert.ok(r.query(`[id="${marker}"] path`).classList.contains(`proto-${proto}`), 'arrowhead in the same colour');
+      for (const old of ['ctopo-edge-ok', 'ctopo-edge-warn', 'ctopo-edge-bad']) assert.ok(!e.classList.contains(old));
+      // Tooltip: protocol name, type, count, errors.
+      const tip = e.querySelector('title').textContent;
+      if (l.to === 'order-api') assert.ok(tip.includes('Order API (REST)'), tip);
+      assert.ok(tip.includes(`호출 ${l.count}`) && tip.includes('오류 0'), tip);
+    }
+    // proxy -> Target: the kind of that service's serves.
+    for (const [id, proto] of Object.entries(CALLEE_KIND)) {
+      assert.equal(find(edges(r, 'ingress'), { service: id }).getAttribute('data-proto'), proto, id);
+    }
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('service view: every link has the kind of its callee, line and arrowhead in that colour', async () => {
+  const s = recorded();
+  const r = await serviceView(s);
+  try {
+    const shown = r.queryAll('.topo-edge');
+    const expected = links(s.peers).filter((l) => l.from !== 'host');
+    assert.equal(shown.length, expected.length);
+    for (const l of expected) {
+      const e = shown.find((x) => x.getAttribute('data-from') === l.from && x.getAttribute('data-to') === l.to);
+      const proto = CALLEE_KIND[l.to];
+      assert.equal(e.getAttribute('data-proto'), proto);
+      assert.ok(e.classList.contains(`proto-${proto}`));
+      assert.equal(e.getAttribute('marker-end'), `url(#topo-arrow-${proto})`);
+      assert.ok(r.query(`[id="topo-arrow-${proto}"] path`).classList.contains(`proto-${proto}`));
+      assert.ok(!e.getAttribute('stroke-dasharray'));
+      for (const old of ['topo-edge-ok', 'topo-edge-warn', 'topo-edge-bad']) assert.ok(!e.classList.contains(old));
+      const tip = e.querySelector('title').textContent;
+      assert.ok(tip.includes(`호출 ${l.count}`) && tip.includes('오류 0'), tip);
+      if (l.to === 'tracker-gw') assert.ok(tip.includes('Delivery Tracker (WebSocket)'), tip);
+    }
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('pills show the tag and the count in both views', async () => {
+  const s = recorded();
+  const c = await containerView(s);
+  try {
+    for (const l of links(s.peers)) {
+      const e = find(edges(c, l.from === 'host' ? 'host' : 'sim'), { from: l.from, to: l.to });
+      assert.equal(c.textOf(e.querySelector('.ctopo-count text')), `${TAG[CALLEE_KIND[l.to]]} ${l.count}`);
+      assert.equal(e.querySelector('.ctopo-count').getAttribute('data-proto'), CALLEE_KIND[l.to]);
+    }
+    assertNoErrors(c);
+  } finally {
+    await c.unmount();
+  }
+  const v = await serviceView(s);
+  try {
+    const pills = v.queryAll('.topo-count');
+    const expected = links(s.peers).filter((l) => l.from !== 'host');
+    assert.equal(pills.length, expected.length);
+    for (const l of expected) {
+      const pill = pills.find((x) => x.getAttribute('data-from') === l.from && x.getAttribute('data-to') === l.to);
+      assert.equal(v.textOf(pill.querySelector('text')), `${TAG[CALLEE_KIND[l.to]]} ${l.count}`);
+    }
+    assertNoPillOverlap(pills.map(pillBox), 'service view');
+    // Dagre reserves room for the pills: no pill on a node.
+    for (const n of v.queryAll('.topo-node')) {
+      const [, x, y] = /translate\(([-\d.]+),([-\d.]+)\)/.exec(n.getAttribute('transform'));
+      const rect = n.querySelector('rect');
+      const box = { left: Number(x), top: Number(y), right: Number(x) + Number(rect.getAttribute('width')), bottom: Number(y) + Number(rect.getAttribute('height')) };
+      for (const p of pills) assert.ok(!overlap(pillBox(p), box), `pill on ${n.getAttribute('data-service')}`);
+    }
+    assertNoErrors(v);
+  } finally {
+    await v.unmount();
+  }
+});
+
+test('legend lists exactly the kinds of this run with their protocol names, in both views', async () => {
+  const s = recorded();
+  const want = ['REST · Order API', 'JSON-RPC · Payment RPC', 'WebSocket · Delivery Tracker', 'HTTP'];
+  for (const open of [containerView, serviceView]) {
+    const r = await open(s);
+    try {
+      const items = r.queryAll('[data-testid="proto-legend"] .proto-legend-item');
+      assert.deepEqual(items.map((x) => r.textOf(x)), want);
+      assert.deepEqual(items.map((x) => x.getAttribute('data-proto')), ['rest', 'jsonrpc', 'websocket', 'http']);
+      items.forEach((x) => {
+        assert.ok(x.classList.contains(`proto-${x.getAttribute('data-proto')}`), 'in the colour of the kind');
+        assert.ok(x.querySelector('.proto-legend-line'), 'line sample');
+        assert.equal(x.tagName, 'BUTTON', 'keyboard focusable');
+      });
+      assertNoErrors(r);
+    } finally {
+      await r.unmount();
+    }
+  }
+  // The existing entries stay.
+  const c = await containerView(s);
+  try {
+    for (const sel of ['.lg-observed', '.lg-expected', '.lg-ctl', '.lg-chip-sim', '.lg-chip-svc']) assert.ok(c.query(`.ctopo-legend ${sel}`), sel);
+  } finally {
+    await c.unmount();
+  }
+  const v = await serviceView(s);
+  try {
+    for (const sel of ['.lg-observed', '.lg-expected']) assert.ok(v.query(`.topology-legend ${sel}`), sel);
+  } finally {
+    await v.unmount();
+  }
+  // English labels and a run without the WebSocket service.
+  const en = await serviceView(s, {}, { lang: 'en' });
+  try {
+    assert.equal(en.textOf(en.query('.proto-legend-item')), 'REST · Order API');
+    assert.equal(en.query('[data-testid="proto-legend"]').getAttribute('aria-label'), 'Protocol legend');
+    assertNoErrors(en);
+  } finally {
+    await en.unmount();
+  }
+});
+
+test('legend: hover or focus highlights the links of a kind and dims the others', async () => {
+  const s = recorded();
+  const c = await containerView(s);
+  try {
+    const item = c.query('.proto-legend-item[data-proto="jsonrpc"]');
+    await c.act(async () => {
+      item.dispatchEvent(new c.window.MouseEvent('mouseover', { bubbles: true, relatedTarget: c.document.body }));
+    });
+    const all = c.queryAll('.ctopo-edge');
+    assert.ok(all.some((e) => e.getAttribute('data-proto') === 'jsonrpc'));
+    for (const e of all) {
+      const on = e.getAttribute('data-proto') === 'jsonrpc';
+      assert.equal(e.classList.contains('proto-hl'), on);
+      assert.equal(e.classList.contains('proto-dim'), !on);
+    }
+    assert.ok(c.queryAll('use.ctopo-pill-top.proto-dim').length > 0, 'the pill layer dims too');
+    await c.act(async () => {
+      item.dispatchEvent(new c.window.MouseEvent('mouseout', { bubbles: true, relatedTarget: c.document.body }));
+    });
+    assert.equal(c.queryAll('.ctopo-edge.proto-dim, .ctopo-edge.proto-hl').length, 0);
+    await c.act(async () => {
+      item.focus();
+    });
+    assert.ok(c.query('.ctopo-edge[data-proto="rest"]').classList.contains('proto-dim'), 'keyboard focus');
+    assertNoErrors(c);
+  } finally {
+    await c.unmount();
+  }
+  const v = await serviceView(s);
+  try {
+    const item = v.query('.proto-legend-item[data-proto="websocket"]');
+    await v.act(async () => {
+      item.focus();
+    });
+    for (const e of v.queryAll('.topo-edge')) assert.equal(e.classList.contains('proto-hl'), e.getAttribute('data-proto') === 'websocket');
+    assert.ok(v.query('.topo-count[data-proto="rest"]').classList.contains('proto-dim'));
+    assertNoErrors(v);
+  } finally {
+    await v.unmount();
+  }
+});
+
+test('expected but unobserved links are dashed in their protocol colour, without a pill', async () => {
+  const s = recorded();
+  const c = await containerView(s, { peers: [] });
+  try {
+    for (const e of s.layout.topology.expectedEdges) {
+      const el = find(edges(c, 'sim'), { from: e.from, to: e.to });
+      const proto = CALLEE_KIND[e.to];
+      assert.equal(el.getAttribute('data-observed'), 'false');
+      assert.equal(el.getAttribute('data-proto'), proto);
+      assert.ok(el.classList.contains(`proto-${proto}`));
+      assert.ok(el.classList.contains('ctopo-edge-expected'));
+      assert.ok(el.querySelector('path').getAttribute('stroke-dasharray'));
+      assert.ok(el.querySelector('path').getAttribute('marker-end').endsWith(`-${proto})`));
+      assert.equal(el.querySelector('.ctopo-count'), null);
+      assert.ok(el.querySelector('title').textContent.includes('예상(미관측)'));
+    }
+    assert.equal(find(edges(c, 'host'), { to: 'ops-console' }).getAttribute('data-proto'), 'http');
+    assertSimLaneReadable(c);
+    assertNoErrors(c);
+  } finally {
+    await c.unmount();
+  }
+  // A link observed in this window next to one that is not.
+  const partial = s.peers.filter((row) => row.group.peer.to !== 'payment-rpc');
+  const c2 = await containerView(s, { peers: partial });
+  try {
+    const dashed = find(edges(c2, 'sim'), { from: 'order-api', to: 'payment-rpc' });
+    assert.equal(dashed.getAttribute('data-observed'), 'false');
+    assert.ok(dashed.classList.contains('proto-jsonrpc'));
+    assert.equal(find(edges(c2, 'sim'), { from: 'ops-console', to: 'order-api' }).getAttribute('data-observed'), 'true');
+    assertSimLaneReadable(c2);
+  } finally {
+    await c2.unmount();
+  }
+  const v = await serviceView(s, { peers: partial });
+  try {
+    const dashed = v.queryAll('.topo-edge').find((e) => e.getAttribute('data-from') === 'order-api' && e.getAttribute('data-to') === 'payment-rpc');
+    assert.equal(dashed.getAttribute('data-observed'), 'false');
+    assert.ok(dashed.classList.contains('proto-jsonrpc') && dashed.classList.contains('dashed'));
+    assert.ok(dashed.getAttribute('stroke-dasharray'));
+    assert.equal(dashed.getAttribute('marker-end'), 'url(#topo-arrow-jsonrpc)');
+    assert.ok(!v.queryAll('.topo-count').some((p) => p.getAttribute('data-to') === 'payment-rpc'));
+    assertNoErrors(v);
+  } finally {
+    await v.unmount();
+  }
+});
+
+test('errors show on the pill, the line keeps its protocol colour', async () => {
+  const s = recorded();
+  // Errors copied into the recorded rows of order-api -> payment-rpc.
+  let errors = 0;
+  let calls = 0;
+  for (const row of ingress(s.peers)) {
+    if (row.group.peer.from !== 'order-api') continue;
+    calls += row.count;
+    row.errors = errors < 3 ? 1 : 0;
+    errors += row.errors;
+    row.errorRate = row.count ? row.errors / row.count : 0;
+  }
+  assert.equal(errors, 3);
+  const rate = `${Math.round((errors / calls) * 1000) / 10}%`;
+  const c = await containerView(s);
+  try {
+    const e = find(edges(c, 'sim'), { from: 'order-api', to: 'payment-rpc' });
+    const pill = e.querySelector('.ctopo-count');
+    assert.ok(pill.classList.contains('proto-pill-err'));
+    assert.equal(c.textOf(pill.querySelector('text')), `RPC ${calls} · ${rate}`);
+    assert.ok(e.classList.contains('proto-jsonrpc'), 'line colour = protocol');
+    assert.ok(e.querySelector('path').getAttribute('marker-end').endsWith('-jsonrpc)'));
+    assert.ok(e.querySelector('title').textContent.includes(`오류 ${errors}`));
+    // The chain shows the errors too, without touching the other links.
+    const egress = find(edges(c, 'egress'), { service: 'order-api', proto: 'jsonrpc' });
+    assert.ok(egress.querySelector('.ctopo-count').classList.contains('proto-pill-err'));
+    assert.ok(!find(edges(c, 'sim'), { from: 'ops-console', to: 'order-api' }).querySelector('.ctopo-count').classList.contains('proto-pill-err'));
+    assertSimLaneReadable(c);
+    assertNoErrors(c);
+  } finally {
+    await c.unmount();
+  }
+  const v = await serviceView(s);
+  try {
+    const pill = v.queryAll('.topo-count').find((p) => p.getAttribute('data-from') === 'order-api');
+    assert.ok(pill.classList.contains('proto-pill-err'));
+    assert.equal(v.textOf(pill.querySelector('text')), `RPC ${calls} · ${rate}`);
+    assert.ok(pill.querySelector('title').textContent.includes(`오류 ${errors}`));
+    const line = v.queryAll('.topo-edge').find((x) => x.getAttribute('data-from') === 'order-api');
+    assert.ok(line.classList.contains('proto-jsonrpc'));
+    assert.equal(line.getAttribute('marker-end'), 'url(#topo-arrow-jsonrpc)');
+    assert.ok(!v.queryAll('.topo-count').find((p) => p.getAttribute('data-to') === 'order-api').classList.contains('proto-pill-err'));
+    assertNoErrors(v);
+  } finally {
+    await v.unmount();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Container view: chain segments per protocol
+
+test('Target -> proxy is split per callee kind, the counts add up to the merged total', async () => {
+  const s = recorded();
+  const r = await containerView(s);
+  try {
+    const out = edges(r, 'egress').filter((e) => e.getAttribute('data-service') === 'ops-console');
+    assert.deepEqual(out.map((e) => e.getAttribute('data-proto')), ['rest', 'jsonrpc', 'websocket']);
+    const want = { rest: 'order-api', jsonrpc: 'payment-rpc', websocket: 'tracker-gw' };
+    let total = 0;
+    for (const e of out) {
+      const proto = e.getAttribute('data-proto');
+      const count = sumCalls(s.peers, 'ops-console', want[proto]);
+      assert.ok(count > 0);
+      assert.equal(e.getAttribute('data-count'), String(count));
+      assert.equal(r.textOf(e.querySelector('.ctopo-count text')), `${TAG[proto]} ${count}`);
+      assert.ok(e.classList.contains(`proto-${proto}`));
+      assert.ok(e.querySelector('path').getAttribute('marker-end').endsWith(`-${proto})`));
+      total += count;
+    }
+    assert.equal(total, ingress(s.peers).filter((row) => row.group.peer.from === 'ops-console').reduce((a, row) => a + row.count, 0));
+
+    // A caller with one callee kind has one line; a service calling nobody has none.
+    const one = edges(r, 'egress').filter((e) => e.getAttribute('data-service') === 'order-api');
+    assert.deepEqual(one.map((e) => e.getAttribute('data-proto')), ['jsonrpc']);
+    assert.equal(one[0].getAttribute('data-count'), String(sumCalls(s.peers, 'order-api', 'payment-rpc')));
+    assert.equal(edges(r, 'egress').filter((e) => ['payment-rpc', 'tracker-gw'].includes(e.getAttribute('data-service'))).length, 0);
+
+    // Parallel: distinct x where they reach the proxy and where they leave the Target, in the same order (no crossing),
+    // inside the card width, the Target end right of the svc network's text.
+    const card = r.query('.ctopo-proxy[data-service="ops-console"]');
+    const cardX = Number(/translate\(([-\d.]+)/.exec(card.getAttribute('transform'))[1]);
+    const ends = out.map((e) => {
+      const nums = [...linePath(e).matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+      return { bottom: nums[0], top: nums.at(-2) };
+    });
+    ends.forEach((x, i) => {
+      assert.ok(x.bottom >= cardX + 136 && x.bottom <= cardX + CARD_W, `Target end ${x.bottom}`);
+      assert.ok(x.top >= cardX && x.top <= cardX + CARD_W, `proxy end ${x.top}`);
+      if (i) {
+        assert.ok(x.bottom > ends[i - 1].bottom && x.top > ends[i - 1].top, 'parallel, in order');
+        assert.ok(x.top - ends[i - 1].top >= 30, 'side by side');
+      }
+    });
+    // The pills of a column stay inside the card, on their own line, and never overlap (with the ingress pill too).
+    const col = [...out, find(edges(r, 'ingress'), { service: 'ops-console' })].map((e) => pillBox(e.querySelector('.ctopo-count')));
+    for (const b of col) assert.ok(b.left >= cardX && b.right <= cardX + CARD_W, JSON.stringify(b));
+    assertNoPillOverlap(col, 'ops-console chain');
+    ends.forEach((x, i) => assert.ok(col[i].left < x.top && col[i].right > x.top, 'pill on its line'));
+    // The arrowheads on the card stay visible above the first row of pills (arrowhead: 14px at stroke width 2).
+    const cardBottom = Number(/translate\([-\d.]+,([-\d.]+)/.exec(card.getAttribute('transform'))[1]) + Number(card.querySelector('rect').getAttribute('height'));
+    for (const b of col) assert.ok(b.top >= cardBottom + 15, `pill top ${b.top}, card bottom ${cardBottom}`);
+    // Every other line of the column stays clear of each pill.
+    col.slice(0, 3).forEach((b, i) => ends.forEach((x, j) => {
+      if (i !== j) assert.ok(x.top < b.left || x.top > b.right, 'no other line under a pill');
+    }));
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('edge dialog: the protocol row, one dialog per split line with its own numbers', async () => {
+  const s = recorded();
+  const r = await containerView(s);
+  const opened = async (el) => {
+    await click(r, el);
+    assert.equal(dialog(r).getAttribute('data-kind'), 'edge');
+  };
+  const closeIt = () => press(r, dialog(r), 'Escape');
+  try {
+    await opened(find(edges(r, 'sim'), { from: 'ops-console', to: 'order-api' }));
+    assert.equal(field(r, 'protocol'), 'Order API (REST)');
+    assert.equal(r.textOf(dialog(r).querySelector('[data-field="protocol"] dt')), '프로토콜');
+    await closeIt();
+    await opened(find(edges(r, 'host'), { to: 'ops-console' }));
+    assert.equal(field(r, 'protocol'), 'HTTP');
+    await closeIt();
+    await opened(find(edges(r, 'ingress'), { service: 'tracker-gw' }));
+    assert.equal(field(r, 'protocol'), 'Delivery Tracker (WebSocket)');
+    await closeIt();
+
+    // Each split line opens its own numbers. The latency comes from the recorded egress rows of that callee kind.
+    const rows = rec('direction').series.filter((row) => row.group.direction === 'egress' && row.group.serviceId === 'ops-console');
+    const cases = [
+      { proto: 'rest', callee: 'order-api', text: 'Order API (REST)' },
+      { proto: 'jsonrpc', callee: 'payment-rpc', text: 'Payment RPC (JSON-RPC)' },
+      { proto: 'websocket', callee: 'tracker-gw', text: 'Delivery Tracker (WebSocket)' },
+    ];
+    for (const c of cases) {
+      await opened(find(edges(r, 'egress'), { service: 'ops-console', proto: c.proto }));
+      assert.equal(field(r, 'protocol'), c.text);
+      assert.equal(field(r, 'calls'), String(sumCalls(s.peers, 'ops-console', c.callee)));
+      const mine = rows.filter((row) => row.group.peer.to === c.callee);
+      if (mine.length) {
+        const p95 = Math.max(...mine.filter((row) => Number.isFinite(row.p95)).map((row) => row.p95));
+        assert.equal(field(r, 'p95'), `${Math.round(p95 * 10) / 10} ms`);
+      } else {
+        assert.equal(dialog(r).querySelector('[data-field="p95"]'), null, 'no egress rows recorded for this kind');
+      }
+      await closeIt();
+      assert.equal(dialog(r), null);
+    }
+    // The pill layer opens the same dialog as its edge.
+    const top = r.queryAll('use.ctopo-pill-top').find((u) => r.query(u.getAttribute('href')).getAttribute('data-proto') === 'websocket' && r.query(u.getAttribute('href')).closest('.ctopo-edge').getAttribute('data-kind') === 'sim');
+    await opened(top);
+    assert.equal(field(r, 'protocol'), 'Delivery Tracker (WebSocket)');
+    await closeIt();
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+  // In English.
+  const en = await containerView(s, {}, { lang: 'en' });
+  try {
+    await click(en, find(edges(en, 'sim'), { from: 'order-api', to: 'payment-rpc' }));
+    assert.equal(en.textOf(dialog(en).querySelector('[data-field="protocol"] dt')), 'Protocol');
+    assert.equal(en.textOf(dialog(en).querySelector('[data-field="protocol"] dd')), 'Payment RPC (JSON-RPC)');
+    assertNoErrors(en);
+  } finally {
+    await en.unmount();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Container view: the sim lane
+
+test('sim lane: the recorded run has one height per overlapping arc, its pills clear of lines and each other', async () => {
+  const s = recorded();
+  const r = await containerView(s);
+  try {
+    assertSimLaneReadable(r);
+    // The arcs of ops-console fan out: three arcs, three heights, longer arcs above the shorter ones.
+    const out = edges(r, 'sim').filter((e) => e.getAttribute('data-from') === 'ops-console');
+    assert.equal(out.length, 3);
+    assert.equal(new Set(out.map((e) => e.getAttribute('data-apex-y'))).size, 3);
+    const byReach = [...out].sort((a, b) => Math.abs(a.getAttribute('data-x2') - a.getAttribute('data-x1')) - Math.abs(b.getAttribute('data-x2') - b.getAttribute('data-x1')));
+    for (let i = 1; i < byReach.length; i++) assert.ok(Number(byReach[i].getAttribute('data-apex-y')) < Number(byReach[i - 1].getAttribute('data-apex-y')), 'a longer arc runs higher');
+    // Everything fits in the lane, below its title.
+    const lane = r.query('.ctopo-lane-sim > rect');
+    const top = Number(lane.getAttribute('y'));
+    for (const e of out) assert.ok(Number(e.getAttribute('data-apex-y')) - PILL_H / 2 >= top + 24, 'below the title');
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('sim lane: stays readable with 4 to 8 services, cross links and a back link', async () => {
+  const star = [[0, 1, 11], [0, 2, 22], [0, 3, 33], [1, 2, 44], [1, 3, 55], [2, 3, 66]];
+  const cases = [
+    { n: 4, pairs: star },
+    { n: 5, pairs: [...star, [3, 4, 7], [0, 4, 1234], [1, 4, 8]] },
+    { n: 6, pairs: [[0, 1, 5], [1, 2, 5], [2, 3, 5], [3, 4, 5], [4, 5, 5], [0, 5, 100000], [0, 2, 9], [2, 4, 9], [1, 5, 3]] },
+    { n: 8, pairs: [[0, 1, 1], [1, 2, 2], [2, 3, 3], [3, 4, 4], [4, 5, 5], [5, 6, 6], [6, 7, 7], [0, 7, 8], [0, 3, 9], [3, 7, 10], [1, 6, 11], [2, 5, 12]] },
+    // A back link (a cycle): both directions, each with its own height and anchors.
+    { n: 4, pairs: [[0, 1, 5], [1, 0, 6], [1, 2, 7], [2, 1, 8], [3, 0, 9]] },
+    // Every service is called by the same two callers: anchors fan out on one card.
+    { n: 8, pairs: [1, 2, 3, 4, 5, 6, 7].flatMap((i) => [[0, i, 10 * i], ...(i > 1 ? [[1, i, i]] : [])]) },
+  ];
+  for (const [i, c] of cases.entries()) {
+    const s = grownRun(c.n, c.pairs);
+    const r = await containerView(s);
+    try {
+      assert.equal(r.queryAll('.ctopo-proxy').length, c.n, `case ${i}`);
+      assertSimLaneReadable(r);
+      assertNoErrors(r);
+    } finally {
+      await r.unmount();
+    }
+  }
+});
+
+test('sim lane: several exposed services get their own host rows, around the sim lane title', async () => {
+  const s = recorded();
+  const tpl = s.run.expose[0];
+  s.run.expose = ['ops-console', 'order-api', 'payment-rpc', 'tracker-gw'].map((serviceId, i) => ({ ...tpl, serviceId, hostPort: tpl.hostPort + i, url: `http://127.0.0.1:${tpl.hostPort + i}` }));
+  const hostRow = ingress(s.peers).find((row) => row.group.peer.from === 'host');
+  for (const serviceId of ['order-api', 'tracker-gw']) {
+    s.peers.push({ ...clone(hostRow), count: 41, group: { serviceId, peer: { from: 'host', to: serviceId }, direction: 'ingress' } });
+  }
+  const r = await containerView(s);
+  try {
+    assert.equal(edges(r, 'host').length, 4);
+    assert.deepEqual(edges(r, 'host').map((e) => e.getAttribute('data-proto')).sort(), ['http', 'jsonrpc', 'rest', 'websocket']);
+    assertSimLaneReadable(r);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+  // English title (other width) too.
+  const en = await containerView(s, {}, { lang: 'en' });
+  try {
+    assertSimLaneReadable(en);
+    assertNoErrors(en);
+  } finally {
+    await en.unmount();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Fallbacks and the dashboard
+
+test('without a run the service view still draws: unknown kinds in the layout, plain ones known', async () => {
+  const s = recorded();
+  const r = await serviceView({ ...s, run: undefined });
+  try {
+    const line = (to) => r.queryAll('.topo-edge').find((e) => e.getAttribute('data-to') === to);
+    assert.equal(line('order-api').getAttribute('data-proto'), 'unknown');
+    assert.ok(line('order-api').classList.contains('proto-unknown'));
+    assert.equal(r.textOf(r.queryAll('.topo-count').find((p) => p.getAttribute('data-to') === 'order-api').querySelector('text')), `ETC ${sumCalls(s.peers, 'ops-console', 'order-api')}`);
+    assert.deepEqual(r.queryAll('.proto-legend-item').map((x) => x.getAttribute('data-proto')), ['http', 'unknown']);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('dashboard: the service view gets the run, the container view its legend', async () => {
+  const s = recorded();
+  const BASE = `/api/sim/runs/${RUN_ID}`;
+  const owner = loadFixture('me').body.user;
+  const fetch = fixtureFetch({
+    [`GET ${BASE}`]: () => ({ status: 200, body: clone(s.run) }),
+    [`GET ${BASE}/layout`]: () => ({ status: 200, body: clone(s.layout) }),
+    [`GET ${BASE}/metrics?*`]: (req) => ({ status: 200, body: req.query.get('groupBy') === 'serviceId,operationKey,decision,statusClass' ? rec('statusClass') : rec('direction') }),
+    [`GET ${BASE}/coverage`]: () => ({ status: 200, body: rec('/coverage') }),
+    [`GET ${BASE}/events?*`]: loadFixture('events-open'),
+  });
+  const r = await renderPage('pages/RunDashboardPage.jsx', { props: { runId: RUN_ID, me: owner }, fetch });
+  try {
+    await r.waitFor(() => r.query('[data-testid="topology"] .topo-edge[data-to="payment-rpc"]'));
+    assert.equal(r.query('[data-testid="topology"] .topo-edge[data-to="payment-rpc"]').getAttribute('data-proto'), 'jsonrpc');
+    await r.waitFor(() => r.queryAll('[data-testid="topology"] .topo-count').length > 0);
+    assert.equal(r.queryAll('[data-testid="topology"] .proto-legend-item').length, 4);
+    await r.click(r.query('[data-testid="topo-view-switch"] button[data-view="containers"]'));
+    await r.waitFor(() => r.query('[data-testid="container-topology"] .proto-legend-item'));
+    assert.equal(r.queryAll('[data-testid="container-topology"] .proto-legend-item').length, 4);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
