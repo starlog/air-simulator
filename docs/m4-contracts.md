@@ -287,3 +287,24 @@ port inside the proxy image; (2) node-forge CA + leaf, Node client in a containe
 an allowed external name to the proxy svc IP (does Docker Desktop's /etc/hosts entry bypass the stub?), proxy relaying
 to the host over the ctl network, SNI peek + L4 relay. The network tasks follow RESULTS.md; if an approach fails the
 spike documents the replacement and the contract deviation.
+
+## §K2 Spike results (spikes/m4-network/RESULTS.md, 43/43 on macOS Docker Desktop 29.8.2) — these override §S6/§X6/§X7/§X8 where they differ
+
+- **TLS files in proxies (§S6/§X7)**: the proxy rootfs is read-only and the engine refuses `putFiles` into
+  `/run/airsim/tls` (also tmpfs paths). Mount a named volume `airsim_<run>_<svc>_tls` at `/run/airsim/tls` (labels and
+  removal like the spool volume, add it to `spoolVolumesOf`-style cleanup), and put the files after create / before
+  start with archive path `/run/airsim/tls` (path `/` is refused). The docker adapter gets a backward-compatible third
+  argument `putFiles(id, files, { path = '/' } = {})`. Key files: uid/gid 10001, mode 0600 (certs 0644).
+- **Target CA file**: `/etc/airsim/ca.pem` must be put between create and start on EVERY path that creates a Target
+  (create, replicas, restartService, swap); Node reads `NODE_EXTRA_CA_CERTS` only at process start.
+- **h2c sniffing (§X6)**: after peeking the preface, `server.emit('connection', sock)` must be followed by
+  `sock.resume()` for the HTTP/1.1 path (node:http reads from the handle); HTTP/2 works without it.
+- **h2c upstream**: strip hop-by-hop headers (connection, keep-alive, proxy-connection, transfer-encoding, upgrade,
+  te except trailers), set `:method`, `:path`, `:authority`; remove pseudo-headers from the response.
+- **tls-handshake-failed (§V)**: a client rejecting the certificate shows only `tlsClientError ECONNRESET` on the
+  proxy (no reason); plain HTTP on a TLS port is `ERR_SSL_HTTP_REQUEST`. Record both as `tls-handshake-failed` with
+  the error code in `error.message`.
+- **External egress (§X8)**: `host.docker.internal` goes through the DNS stub (no /etc/hosts entry in Targets) and
+  resolves to 192.168.65.254 (private → needs allowPrivate). Buffer the whole first TLS record (Node's ClientHello is
+  ~1.6 KB) before parsing SNI. Refusals: plain HTTP → 502 `egress-private-blocked` / `egress-blocked` response;
+  TLS → close the socket. The non-root proxy can bind 53 and 443 (Docker sets ip_unprivileged_port_start=0).
