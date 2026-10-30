@@ -9,6 +9,7 @@ import { transformValue, fillFailed } from './transform.js';
 import { sampleValue } from '@airsim/shared/sample';
 import { handleJsonRpc } from './jsonrpc.js';
 import { handleWsUpgrade } from './ws.js';
+import { isConnectError, targetPoolOf, withTargetFailover } from './targets.js';
 
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000;
 const DEFAULT_MAX_BODY = 65536;
@@ -276,10 +277,14 @@ export function readBody(req, rec, limit) {
  *   upstream instead of piping `req`.
  * @param {(headers: object, upRes: http.IncomingMessage) => object} [o.mapResponseHeaders]
  * @param {(chunk: Buffer) => void} [o.onResponseChunk] Response body tee.
+ * @param {object} [o.targets] Target pool (§X5, targets.js). With more than one replica each attempt picks a
+ *   replica (an entry port overrides `o.port`), records `rec.setTarget`, sends the request only once the
+ *   connection is up, and a connect error marks the replica down and retries once on the next replica.
  * @returns {Promise<{ status: number|null, headers: object|null, error: object|null, complete: boolean }>}
  */
 export function forwardHttp(o) {
   const { req, res, rec } = o;
+  const pool = o.targets && o.targets.size > 1 && typeof o.targets.pick === 'function' ? o.targets : null;
   const method = req.method;
   const preread = o.body !== undefined && o.body !== null ? (Buffer.isBuffer(o.body) ? o.body : Buffer.from(o.body)) : null;
   const bodyless =
@@ -301,15 +306,23 @@ export function forwardHttp(o) {
       resolve({ status: null, headers: null, error: null, complete: false, ...info });
     };
 
-    if (preread) {
-      if (preread.length) o.onRequestChunk?.(preread);
-    } else {
+    let teed = false;
+    const teeRequest = () => {
+      if (teed) return;
+      teed = true;
       req.on('data', (chunk) => {
         rec.setRequestBody(chunk);
         o.onRequestChunk?.(chunk);
       });
       if (bodyless) req.resume();
+    };
+    if (preread) {
+      if (preread.length) o.onRequestChunk?.(preread);
+    } else if (!pool) {
+      teeRequest();
     }
+    // §X5: with replicas the request body stays unread until a replica accepted the connection.
+    let failedOver = false;
 
     res.on('close', () => {
       if (!res.writableFinished) {
@@ -324,9 +337,20 @@ export function forwardHttp(o) {
 
     const attempt = (retry) => {
       let timedOut = false;
+      let host = o.host;
+      let port = o.port;
+      let replica = null;
+      if (pool) {
+        const t = pool.pick();
+        host = t.host;
+        port = t.port ?? o.port;
+        replica = t.replica;
+        rec.setTarget?.({ replica, host });
+      }
+      let sent = false;
       upReq = http.request({
-        host: o.host,
-        port: o.port,
+        host,
+        port,
         method,
         path: o.path,
         headers: o.headers,
@@ -390,19 +414,40 @@ export function forwardHttp(o) {
           attempt(true);
           return;
         }
+        // §X5: the replica refused the connection before any byte was sent: skip it and try the next one once.
+        if (pool && !failedOver && !timedOut && !sent && isConnectError(err)) {
+          failedOver = true;
+          pool.markDown(replica);
+          attempt(retry);
+          return;
+        }
         if (timedOut) {
           sendProxyError(req, res, o.rec, 504, 'upstream-timeout', String(err.message), o.errorHeaders);
           settle({ status: 504, error: { code: 'upstream-timeout' } });
         } else {
-          const why = err?.code ? `${err.code} ${o.host}:${o.port}` : String(err?.message || err);
+          const why = err?.code ? `${err.code} ${host}:${port}` : String(err?.message || err);
           sendProxyError(req, res, o.rec, 502, 'upstream-refused', why, o.errorHeaders);
           settle({ status: 502, error: { code: 'upstream-refused' } });
         }
       });
 
-      if (preread) upReq.end(preread);
-      else if (bodyless) upReq.end();
-      else req.pipe(upReq);
+      const send = () => {
+        if (sent) return;
+        sent = true;
+        if (!preread) teeRequest();
+        if (preread) upReq.end(preread);
+        else if (bodyless) upReq.end();
+        else req.pipe(upReq);
+      };
+      if (!pool) send();
+      else {
+        const thisReq = upReq;
+        thisReq.once('socket', (sock) => {
+          if (thisReq.destroyed) return;
+          if (sock.connecting) sock.once('connect', send);
+          else send();
+        });
+      }
     };
 
     attempt(false);
@@ -455,20 +500,23 @@ function rawErrorResponse(socket, status, code, message, extraHeaders) {
  * upstream response head (replacing same-named headers when `overrideResponseHeaders`,
  * otherwise only when absent), then pipes both directions. The whole connection is one event.
  * @param {object} o { req, socket, head, host, port, rec, setHeaders, responseHeaders,
- *   overrideResponseHeaders, timeoutMs, sockets, metrics, onDone }
+ *   overrideResponseHeaders, timeoutMs, sockets, metrics, onDone, targets? }
+ *   targets: Target pool (§X5); with more than one replica the upstream is picked from it (`rec.setTarget`) and a
+ *   connect error marks the replica down and connects once to the next replica.
  */
 export function pipeUpgrade(o) {
   const { req, socket, head, rec } = o;
+  const pool = o.targets && o.targets.size > 1 && typeof o.targets.pick === 'function' ? o.targets : null;
   const started = Date.now();
   let finished = false;
   let failing = false;
   let opened = false;
   let headParsed = false;
   let closeReason = 'end';
+  let failedOver = false;
+  let target = { host: o.host, port: o.port, replica: null };
+  let upstream = null;
   if (o.sockets) o.sockets.add(socket);
-
-  const upstream = net.connect({ host: o.host, port: o.port });
-  upstream.setNoDelay(true);
   socket.setNoDelay?.(true);
 
   const lateDestroy = () => {
@@ -515,11 +563,6 @@ export function pipeUpgrade(o) {
   }, o.timeoutMs);
   timer.unref?.();
 
-  upstream.once('connect', () => {
-    upstream.write(requestHead(req, o.setHeaders || {}));
-    if (head && head.length) upstream.write(head);
-  });
-
   let headBuf = Buffer.alloc(0);
   const onHead = (chunk) => {
     headBuf = Buffer.concat([headBuf, chunk]);
@@ -559,28 +602,53 @@ export function pipeUpgrade(o) {
     upstream.pipe(socket);
     socket.pipe(upstream);
   };
-  upstream.on('data', onHead);
 
-  upstream.on('error', (err) => {
-    if (finished || failing) return;
-    if (!headParsed) {
-      fail(502, 'upstream-refused', err?.code ? `${err.code} ${o.host}:${o.port}` : String(err?.message || err));
-    } else {
-      closeReason = 'error';
-      rec.setError('upstream-reset', String(err?.message || err));
+  const connectUpstream = () => {
+    if (pool) {
+      const t = pool.pick();
+      target = { host: t.host, port: t.port ?? o.port, replica: t.replica };
+      rec.setTarget?.({ replica: t.replica, host: t.host });
     }
-  });
-  upstream.on('close', () => {
-    if (finished || failing) return;
-    if (!headParsed) {
-      fail(502, 'upstream-refused', 'upstream closed the connection before answering the upgrade');
-      return;
-    }
-    if (!socket.destroyed) {
-      socket.end();
-      lateDestroy();
-    }
-  });
+    const sock = net.connect({ host: target.host, port: target.port });
+    upstream = sock;
+    let connected = false;
+    sock.setNoDelay(true);
+    sock.once('connect', () => {
+      connected = true;
+      sock.write(requestHead(req, o.setHeaders || {}));
+      if (head && head.length) sock.write(head);
+    });
+    sock.on('data', onHead);
+    sock.on('error', (err) => {
+      if (sock !== upstream || finished || failing) return;
+      // §X5: the replica refused the connection (nothing sent yet): skip it and connect once to the next one.
+      if (pool && !failedOver && !connected && isConnectError(err)) {
+        failedOver = true;
+        pool.markDown(target.replica);
+        sock.destroy();
+        connectUpstream();
+        return;
+      }
+      if (!headParsed) {
+        fail(502, 'upstream-refused', err?.code ? `${err.code} ${target.host}:${target.port}` : String(err?.message || err));
+      } else {
+        closeReason = 'error';
+        rec.setError('upstream-reset', String(err?.message || err));
+      }
+    });
+    sock.on('close', () => {
+      if (sock !== upstream || finished || failing) return;
+      if (!headParsed) {
+        fail(502, 'upstream-refused', 'upstream closed the connection before answering the upgrade');
+        return;
+      }
+      if (!socket.destroyed) {
+        socket.end();
+        lateDestroy();
+      }
+    });
+  };
+  connectUpstream();
   socket.on('error', () => {
     closeReason = 'error';
   });
@@ -805,7 +873,8 @@ function requestUpstream(o) {
       if (timedOut) done({ error: { status: 504, code: 'upstream-timeout', message: String(err?.message || err) } });
       else {
         const why = err?.code ? `${err.code} ${o.host}:${o.port}` : String(err?.message || err);
-        done({ error: { status: 502, code: 'upstream-refused', message: why } });
+        // connectError: the connection was never established (§X5 failover; the buffered body can be resent).
+        done({ error: { status: 502, code: 'upstream-refused', message: why }, connectError: isConnectError(err) });
       }
     });
     upReq.end(o.body && o.body.length ? o.body : undefined);
@@ -830,6 +899,16 @@ export async function startIngress(deps) {
   const cfg = deps.cfg || {};
   const ips = deps.ips || {};
   const targetHost = deps.targetHost || cfg.targetHost || 'target';
+  // §X5: Target replicas (AIRSIM_TARGET_HOSTS); a pool of one host leaves every path on targetHost (M3).
+  const targetPool = targetPoolOf(deps, targetHost);
+  const replicaPool = targetPool.size > 1 ? targetPool : null;
+  /**
+   * Runs `attempt({ host, port })` on a Target replica with connect-error failover (§X5) and records the replica on
+   * `rec` when there are replicas. `attempt` resolves `{ connectError: true, ... }` when the connection was refused
+   * before any byte was sent.
+   */
+  const viaTargets = (rec, port, attempt) =>
+    withTargetFailover(replicaPool, { host: targetHost, port }, attempt, (t) => rec?.setTarget?.({ replica: t.replica, host: t.host }));
   const statefulStore = deps.stateful && typeof deps.stateful.apply === 'function' ? deps.stateful : createStatefulStore();
   const randomSource = () => (typeof deps.random === 'function' ? deps.random : undefined);
   const isSwapping = () => {
@@ -949,6 +1028,7 @@ export async function startIngress(deps) {
       rec,
       host: targetHost,
       port: listener.targetPort,
+      targets: replicaPool,
       path,
       headers: upstreamRequestHeaders(req.headers, { 'x-air-trace-id': rec.traceId }),
       agent,
@@ -1251,16 +1331,16 @@ export async function startIngress(deps) {
     if (path !== req.url) rec.event.rewrite = { from: rec.event.request.path, to: path };
 
     const started = Date.now();
-    const up = await requestUpstream({
-      host: targetHost,
-      port: listener.targetPort,
+    const up = await viaTargets(rec, listener.targetPort, (t) => requestUpstream({
+      host: t.host,
+      port: t.port,
       method: req.method,
       path,
       headers,
       agent,
       timeoutMs: upstreamTimeoutOf(plan),
       body: upBody,
-    });
+    }));
     const finish = () => {
       rec.setTiming({ upstreamMs: Date.now() - started });
       rec.setTransform(transform);
@@ -1488,8 +1568,12 @@ export async function startIngress(deps) {
         return randomSource();
       },
       completeExchange: (rec) => completeExchange(deps, rec),
-      forwardHttp,
-      pipeUpgrade,
+      /** §X5 Target pool (null with a single Target) and the failover runner (see viaTargets). */
+      targets: replicaPool,
+      viaTargets,
+      // Calls aimed at the Target (host === targetHost) go through the replica pool (§X5).
+      forwardHttp: (o) => forwardHttp(o && o.host === targetHost && o.targets === undefined ? { ...o, targets: replicaPool } : o),
+      pipeUpgrade: (o) => pipeUpgrade(o && o.host === targetHost && o.targets === undefined ? { ...o, targets: replicaPool } : o),
       readBody,
       sendLocal,
       sendProxyError,
@@ -1610,6 +1694,7 @@ export async function startIngress(deps) {
       head,
       host: targetHost,
       port: listener.targetPort,
+      targets: replicaPool,
       rec,
       setHeaders: { 'x-air-trace-id': rec.traceId },
       responseHeaders: responseHeaders(plan, rec, 'passthrough'),

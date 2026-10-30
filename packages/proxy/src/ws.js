@@ -17,6 +17,7 @@ import { sampleValue } from '@airsim/shared/sample';
 import { createMatcher } from './matcher.js';
 import { transformMessage, fillFailed } from './transform.js';
 import { validateRpcResult } from './validate.js';
+import { isConnectError } from './targets.js';
 
 const SEP = ' › ';
 const KEY_RE = /^[+/0-9A-Za-z]{22}==$/;
@@ -373,23 +374,14 @@ export function handleWsUpgrade(ctx, h) {
   }
 
   // Target first (FR-5-F 1-2): connect, then complete the client upgrade with its subprotocol.
-  const url = `ws://${h.targetHost}:${listener.targetPort}${ch.upstreamPath}${query ? `?${query}` : ''}`;
+  // §X5: with replicas the Target is picked from the pool (conn.target); a refused connect fails over once.
+  const pool = h.targets && h.targets.size > 1 && typeof h.targets.pick === 'function' ? h.targets : null;
+  let target = { host: h.targetHost, port: listener.targetPort, replica: null };
+  let failedOver = false;
   let upstream;
   let chosen = null;
   let settled = false;
   const started = Date.now();
-  try {
-    upstream = new WebSocket(url, {
-      headers: upstreamHeaders(req.headers, conn.traceId),
-      handshakeTimeout: h.upstreamTimeoutOf(plan),
-      followRedirects: false,
-    });
-  } catch (err) {
-    socket.removeListener('close', onEarlyClose);
-    h.sockets?.delete(socket);
-    fail(502, { 'content-type': 'application/json' }, JSON.stringify({ error: 'upstream-handshake-failed', message: String(err?.message || err) }), 'upstream-handshake-failed', String(err?.message || err));
-    return;
-  }
   const handshakeFailed = (status, headers, body, code, message) => {
     if (settled) return;
     settled = true;
@@ -403,62 +395,95 @@ export function handleWsUpgrade(ctx, h) {
     }
     fail(status, headers, body, code, message);
   };
-  upstream.on('upgrade', (res) => {
-    const p = res.headers['sec-websocket-protocol'];
-    chosen = p === undefined ? null : String(p).trim();
-    if (chosen && !offers.includes(chosen)) {
-      // Not one of the client's offers: fail like a client would.
-      upstream.terminate();
-      handshakeFailed(502, { 'content-type': 'application/json' }, JSON.stringify({ error: 'upstream-handshake-failed', message: `Target chose subprotocol "${chosen}" that was not offered` }), 'upstream-handshake-failed', `Target chose subprotocol "${chosen}" that was not offered`);
-      return;
+  const connectTarget = () => {
+    if (pool) {
+      const t = pool.pick();
+      target = { host: t.host, port: t.port ?? listener.targetPort, replica: t.replica };
+      conn.setTarget?.({ replica: t.replica, host: t.host });
     }
-    // ws was not told about the offers (they travel as a plain header): hide the choice from its check.
-    delete res.headers['sec-websocket-protocol'];
-  });
-  upstream.on('unexpected-response', (upReq, res) => {
-    const chunks = [];
-    let size = 0;
-    res.on('data', (c) => {
-      size += c.length;
-      if (size <= MAX_HANDSHAKE_BODY) chunks.push(c);
-    });
-    const done = () => {
-      upReq.destroy();
-      const headers = {};
-      for (const [k, v] of Object.entries(res.headers)) {
-        const l = k.toLowerCase();
-        if (HOP_BY_HOP.has(l) || l === 'content-length' || l === 'x-air-decision' || l === 'x-air-trace-id') continue;
-        headers[l] = v;
+    const hostPart = target.host.includes(':') ? `[${target.host}]` : target.host;
+    const url = `ws://${hostPart}:${target.port}${ch.upstreamPath}${query ? `?${query}` : ''}`;
+    let ws;
+    try {
+      ws = new WebSocket(url, {
+        headers: upstreamHeaders(req.headers, conn.traceId),
+        handshakeTimeout: h.upstreamTimeoutOf(plan),
+        followRedirects: false,
+      });
+    } catch (err) {
+      settled = true;
+      socket.removeListener('close', onEarlyClose);
+      h.sockets?.delete(socket);
+      fail(502, { 'content-type': 'application/json' }, JSON.stringify({ error: 'upstream-handshake-failed', message: String(err?.message || err) }), 'upstream-handshake-failed', String(err?.message || err));
+      return false;
+    }
+    upstream = ws;
+    ws.on('upgrade', (res) => {
+      const p = res.headers['sec-websocket-protocol'];
+      chosen = p === undefined ? null : String(p).trim();
+      if (chosen && !offers.includes(chosen)) {
+        // Not one of the client's offers: fail like a client would.
+        ws.terminate();
+        handshakeFailed(502, { 'content-type': 'application/json' }, JSON.stringify({ error: 'upstream-handshake-failed', message: `Target chose subprotocol "${chosen}" that was not offered` }), 'upstream-handshake-failed', `Target chose subprotocol "${chosen}" that was not offered`);
+        return;
       }
-      const message = `Target answered the WebSocket handshake with ${res.statusCode}`;
-      handshakeFailed(res.statusCode || 502, headers, Buffer.concat(chunks), 'upstream-handshake-failed', message);
-    };
-    res.once('end', done);
-    res.once('error', done);
-    res.once('aborted', done);
-  });
-  upstream.on('error', (err) => {
-    if (settled) return;
-    const msg = String(err?.message || err);
-    const timeout = /timed out/i.test(msg);
-    const refused = err?.code ? `${err.code} ${h.targetHost}:${listener.targetPort}` : msg;
-    const code = timeout ? 'upstream-timeout' : err?.code ? 'upstream-refused' : 'upstream-handshake-failed';
-    handshakeFailed(timeout ? 504 : 502, { 'content-type': 'application/json' }, JSON.stringify({ error: code, message: refused }), code, refused);
-  });
-  upstream.once('open', () => {
-    if (settled) {
-      upstream.terminate();
-      return;
-    }
-    settled = true;
-    conn.event.timing.upstreamMs = Date.now() - started;
-    if (clientGone) {
-      upstream.terminate();
-      emit(conn.closedEvent({}));
-      return;
-    }
-    accept(chosen, upstream);
-  });
+      // ws was not told about the offers (they travel as a plain header): hide the choice from its check.
+      delete res.headers['sec-websocket-protocol'];
+    });
+    ws.on('unexpected-response', (upReq, res) => {
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size <= MAX_HANDSHAKE_BODY) chunks.push(c);
+      });
+      const done = () => {
+        upReq.destroy();
+        const headers = {};
+        for (const [k, v] of Object.entries(res.headers)) {
+          const l = k.toLowerCase();
+          if (HOP_BY_HOP.has(l) || l === 'content-length' || l === 'x-air-decision' || l === 'x-air-trace-id') continue;
+          headers[l] = v;
+        }
+        const message = `Target answered the WebSocket handshake with ${res.statusCode}`;
+        handshakeFailed(res.statusCode || 502, headers, Buffer.concat(chunks), 'upstream-handshake-failed', message);
+      };
+      res.once('end', done);
+      res.once('error', done);
+      res.once('aborted', done);
+    });
+    ws.on('error', (err) => {
+      if (settled || ws !== upstream) return;
+      // §X5: the replica refused the connection (handshake not sent): skip it and connect once to the next one.
+      if (pool && !failedOver && isConnectError(err)) {
+        failedOver = true;
+        pool.markDown(target.replica);
+        connectTarget();
+        return;
+      }
+      const msg = String(err?.message || err);
+      const timeout = /timed out/i.test(msg);
+      const refused = err?.code ? `${err.code} ${target.host}:${target.port}` : msg;
+      const code = timeout ? 'upstream-timeout' : err?.code ? 'upstream-refused' : 'upstream-handshake-failed';
+      handshakeFailed(timeout ? 504 : 502, { 'content-type': 'application/json' }, JSON.stringify({ error: code, message: refused }), code, refused);
+    });
+    ws.once('open', () => {
+      if (settled) {
+        ws.terminate();
+        return;
+      }
+      settled = true;
+      conn.event.timing.upstreamMs = Date.now() - started;
+      if (clientGone) {
+        ws.terminate();
+        emit(conn.closedEvent({}));
+        return;
+      }
+      accept(chosen, upstream);
+    });
+    return true;
+  };
+  if (!connectTarget()) return;
   // Client went away while the Target handshake was in flight.
   socket.once('close', () => {
     if (!settled) {
@@ -639,6 +664,7 @@ function runConnection(s, client, upstream) {
       traceId: conn.traceId,
       connectionId: conn.connectionId,
       ...(replayOf && { replayOf }),
+      ...(conn.event.target && { target: conn.event.target }),
       request: { path, headers: {}, wsDirection, wsMessage, body },
     });
 

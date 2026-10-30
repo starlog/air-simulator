@@ -19,6 +19,7 @@
 //   - latency: simulated and forwarded elements wait delayFor(op) before the answer;
 //   - 'adapt': params are converted T -> S before forwarding and the result S -> T after it.
 import http from 'node:http';
+import { isConnectError } from './targets.js';
 import { validateRpcParams, validateRpcResult } from './validate.js';
 import { chooseStub, delayFor, faultFor } from './synth.js';
 import { transformValue, fillFailed } from './transform.js';
@@ -214,7 +215,8 @@ function usableId(el) {
 
 /**
  * Sends one request to the Target and buffers the whole answer.
- * @returns {Promise<{ status?, headers?, body?: Buffer, error?: { code, message }, upstreamMs: number }>}
+ * `connectError` is true when the connection was refused before any byte was sent (§X5 replica failover).
+ * @returns {Promise<{ status?, headers?, body?: Buffer, error?: { code, message }, connectError?: boolean, upstreamMs: number }>}
  */
 function callTarget(o) {
   return new Promise((resolve) => {
@@ -273,7 +275,7 @@ function callTarget(o) {
           return;
         }
         const message = err?.code ? `${err.code} ${o.host}:${o.port}` : String(err?.message || err);
-        finish({ error: { code: 'upstream-refused', message } });
+        finish({ error: { code: 'upstream-refused', message }, connectError: !responded && isConnectError(err) });
       });
       upReq.end(o.body);
     };
@@ -593,9 +595,11 @@ export async function handleJsonRpc(ctx, h) {
       if (!res.writableFinished) ac.abort();
     };
     res.on('close', onClose);
-    const up = await callTarget({
-      host: h.targetHost,
-      port: listener?.targetPort,
+    // §X5: Target replicas (round-robin, connect-error failover, rec.target) through the ingress helper.
+    const viaTargets = typeof h.viaTargets === 'function' ? h.viaTargets : (r, port, fn) => fn({ host: h.targetHost, port });
+    const up = await viaTargets(rec, listener?.targetPort, (t) => callTarget({
+      host: t.host,
+      port: t.port,
       method: req.method || 'POST',
       path: route.upstreamUrl,
       headers,
@@ -603,7 +607,7 @@ export async function handleJsonRpc(ctx, h) {
       agent: h.agent,
       timeoutMs: h.upstreamTimeoutOf(plan),
       signal: ac.signal,
-    });
+    }));
     res.removeListener('close', onClose);
     upstreamMs = up.upstreamMs;
 
@@ -730,6 +734,7 @@ export async function handleJsonRpc(ctx, h) {
         peer: rec.event.peer,
         traceId: rec.traceId,
         batchId: rec.event._id,
+        ...(rec.event.target && forwarded.includes(item) && { target: rec.event.target }),
         request: {
           method: req.method || 'POST',
           path,

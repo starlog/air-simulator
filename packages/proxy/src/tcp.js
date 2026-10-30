@@ -1,6 +1,7 @@
 // TCP relay for tcp passthrough services.
 import net from 'node:net';
 import { createDecoder } from './decoders/index.js';
+import { isConnectError, targetPoolOf } from './targets.js';
 
 const DEFAULT_IDLE_MS = 5 * 60 * 1000;
 
@@ -25,11 +26,16 @@ function listen(server, port, host) {
  * When the listener's `capture.decoder` is set (M4 §X2), every chunk of both directions also goes to the decoder
  * and each completed message is enqueued as a `tcp-message` event (capture.tcpMessage); the close event gets
  * `tcp.decoder`. Raw payload capture (`capture.payload`) is independent of the decoder.
- * @param {object} deps { cfg, ips, plan, capture, ingest, metrics, targetHost, tcpIdleMs, bindHosts }.
+ * Target replicas (M4 §X5, `deps.targets` or cfg.targetHosts): ingress connections go round-robin to the replicas
+ * (event `target`); the client bytes are read only once a replica accepted the connection, so a refused connect
+ * marks the replica down and connects once to the next replica.
+ * @param {object} deps { cfg, ips, plan, capture, ingest, metrics, targetHost, tcpIdleMs, bindHosts, targets? }.
  * @returns {Promise<{ listeners: object[], close: () => Promise<void> }>}
  */
 export async function startTcpRelay(deps) {
   const targetHost = deps.targetHost || deps.cfg?.targetHost || 'target';
+  const targetPool = targetPoolOf(deps, targetHost);
+  const replicaPool = targetPool.size > 1 ? targetPool : null;
   const idleMs = deps.tcpIdleMs ?? DEFAULT_IDLE_MS;
   const plan = resolve(deps.plan) || {};
   const ips = deps.ips || {};
@@ -38,8 +44,16 @@ export async function startTcpRelay(deps) {
   const listeners = [];
   const pending = new Set();
 
-  function relay(client, { direction, host, port, from, to, capture: capCfg }) {
+  function relay(client, { direction, host, port, from, to, capture: capCfg, targets }) {
     sockets.add(client);
+    const pool = targets && targets.size > 1 ? targets : null;
+    let target = { host, port, replica: null };
+    const pickTarget = () => {
+      if (!pool) return;
+      const t = pool.pick();
+      target = { host: t.host, port: t.port ?? port, replica: t.replica };
+    };
+    pickTarget();
     const capture = resolve(deps.capture);
     const decoderName = capCfg && typeof capCfg.decoder === 'string' && capCfg.decoder ? capCfg.decoder : null;
     const rec = capture
@@ -52,6 +66,7 @@ export async function startTcpRelay(deps) {
         ...(decoderName ? { decoder: decoderName } : {}),
       })
       : null;
+    if (rec && pool) rec.setTarget?.({ replica: target.replica, host: target.host });
     if (rec) {
       const opened = rec.opened();
       deps.ingest?.enqueue?.(opened);
@@ -81,8 +96,9 @@ export async function startTcpRelay(deps) {
     let reason = null;
     let done = false;
     let upstreamOk = false;
-    const upstream = net.connect({ host, port });
-    sockets.add(upstream);
+    let upstream = null;
+    let failedOver = false;
+    let piped = false;
 
     const finish = (why) => {
       if (done) return;
@@ -93,7 +109,7 @@ export async function startTcpRelay(deps) {
       sockets.delete(client);
       sockets.delete(upstream);
       if (rec) {
-        if (reason === 'upstream-refused') rec.setError('upstream-refused', `cannot connect to ${host}:${port}`);
+        if (reason === 'upstream-refused') rec.setError('upstream-refused', `cannot connect to ${target.host}:${target.port}`);
         if (decoder) {
           if (decoder.status === 'ok') emitMessages(decoder.end());
           rec.setDecoder({ name: decoderName, status: decoder.status, messages: decoder.messages, error: decoder.error });
@@ -110,32 +126,61 @@ export async function startTcpRelay(deps) {
       }
     };
 
-    client.on('data', (b) => { bytesIn += b.length; rec?.payloadAdd?.('in', b); decode('in', b); });
-    upstream.on('data', (b) => { bytesOut += b.length; rec?.payloadAdd?.('out', b); decode('out', b); });
-    upstream.once('connect', () => { upstreamOk = true; });
-
-    client.pipe(upstream);
-    upstream.pipe(client);
-
-    if (idleMs > 0) {
-      client.setTimeout(idleMs, () => { reason = 'timeout'; finish('timeout'); });
-      upstream.setTimeout(idleMs, () => { reason = 'timeout'; finish('timeout'); });
-    }
-    upstream.on('error', (err) => {
-      if (!upstreamOk) finish('upstream-refused');
-      else finish(err.code === 'ECONNRESET' ? 'reset' : 'reset');
-    });
-    client.on('error', () => finish('reset'));
     // Both directions finished cleanly.
     let ended = 0;
     const onEnd = () => {
       ended += 1;
       if (ended >= 2) finish('end');
     };
+
+    const startPiping = () => {
+      if (piped) return;
+      piped = true;
+      client.on('data', (b) => { bytesIn += b.length; rec?.payloadAdd?.('in', b); decode('in', b); });
+      client.pipe(upstream);
+      upstream.pipe(client);
+    };
+
+    const connectUpstream = () => {
+      const up = net.connect({ host: target.host, port: target.port });
+      upstream = up;
+      sockets.add(up);
+      up.on('data', (b) => { bytesOut += b.length; rec?.payloadAdd?.('out', b); decode('out', b); });
+      up.once('connect', () => {
+        upstreamOk = true;
+        if (pool) startPiping();
+      });
+      if (idleMs > 0) up.setTimeout(idleMs, () => { reason = 'timeout'; finish('timeout'); });
+      up.on('error', (err) => {
+        if (up !== upstream) return;
+        // §X5: the replica refused the connection (no client byte was read yet): skip it, try the next one once.
+        if (pool && !upstreamOk && !failedOver && !done && isConnectError(err)) {
+          failedOver = true;
+          pool.markDown(target.replica);
+          sockets.delete(up);
+          up.destroy();
+          pickTarget();
+          if (rec) rec.setTarget?.({ replica: target.replica, host: target.host });
+          connectUpstream();
+          return;
+        }
+        if (!upstreamOk) finish('upstream-refused');
+        else finish(err.code === 'ECONNRESET' ? 'reset' : 'reset');
+      });
+      up.once('end', () => { if (up === upstream) onEnd(); });
+      up.once('close', () => { if (up === upstream) finish(upstreamOk ? 'end' : 'upstream-refused'); });
+    };
+
+    connectUpstream();
+    // Without replicas the client bytes are piped right away (buffered until the connection is up, M3).
+    if (!pool) startPiping();
+
+    if (idleMs > 0) {
+      client.setTimeout(idleMs, () => { reason = 'timeout'; finish('timeout'); });
+    }
+    client.on('error', () => finish('reset'));
     client.once('end', onEnd);
-    upstream.once('end', onEnd);
     client.once('close', () => finish('end'));
-    upstream.once('close', () => finish(upstreamOk ? 'end' : 'upstream-refused'));
   }
 
   async function bind(hosts, port, handler, info) {
@@ -158,7 +203,15 @@ export async function startTcpRelay(deps) {
         (sock) => {
           const cap = resolve(deps.capture);
           const from = cap ? cap.peerOf(sock.remoteAddress) : 'unknown';
-          relay(sock, { direction: 'ingress', host: targetHost, port: l.port, from, to: deps.cfg?.serviceId, capture: l.capture });
+          relay(sock, {
+            direction: 'ingress',
+            host: targetHost,
+            port: l.port,
+            from,
+            to: deps.cfg?.serviceId,
+            capture: l.capture,
+            targets: replicaPool,
+          });
         },
         { direction: 'ingress', mode: 'tcp' },
       );

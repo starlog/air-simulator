@@ -62,6 +62,26 @@ function parseSubnets(raw) {
 }
 
 /**
+ * Parses AIRSIM_TARGET_HOSTS (M4 §X5/§X9): a JSON array of Target IPs (replica order). Absent/empty → null.
+ * @param {string|undefined} raw
+ * @returns {string[]|null}
+ */
+export function parseTargetHosts(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  let value;
+  try {
+    value = JSON.parse(String(raw));
+  } catch (err) {
+    throw new Error(`invalid AIRSIM_TARGET_HOSTS: not JSON (${err.message})`);
+  }
+  if (!Array.isArray(value) || value.some((h) => typeof h !== 'string' || !h.trim())) {
+    throw new Error('invalid AIRSIM_TARGET_HOSTS: expected a JSON array of host strings');
+  }
+  const hosts = value.map((h) => h.trim());
+  return hosts.length ? hosts : null;
+}
+
+/**
  * Normalizes the ingest base URL: no trailing slash and no trailing "/ingest/v1".
  * @param {string} url
  * @returns {string}
@@ -87,9 +107,10 @@ export function ingestEndpoint(cfg, path) {
  * Optional: AIRSIM_MODE ('proxy' | 'driver', default 'proxy'), AIRSIM_TARGET_HOST (default 'target'),
  * AIRSIM_RING_SIZE (ingest ring buffer capacity, default 10000), AIRSIM_HEARTBEAT_MS (default 5000),
  * AIRSIM_SPOOL_DIR (ingest disk spool directory; unset = spool off), AIRSIM_SPOOL_MAX_BYTES (spool byte cap,
- * default 209715200), AIRSIM_DNS_STUB ('1' enables the DNS stub, §X12), AIRSIM_DNS_PORT (stub UDP port, default 53).
+ * default 209715200), AIRSIM_DNS_STUB ('1' enables the DNS stub, §X12), AIRSIM_DNS_PORT (stub UDP port, default 53),
+ * AIRSIM_TARGET_HOSTS (M4 §X5: JSON array of Target replica IPs; absent → [targetHost]).
  * @param {Record<string, string | undefined>} [env=process.env]
- * @returns {object} { runId, serviceId, token, ingestUrl, planUrl, subnets, mode, targetHost, ringSize, heartbeatMs,
+ * @returns {object} { runId, serviceId, token, ingestUrl, planUrl, subnets, mode, targetHost, targetHosts, ringSize, heartbeatMs,
  *   spoolDir, spoolMaxBytes, dnsStub, dnsPort, version }
  */
 export function loadProxyConfig(env = process.env) {
@@ -115,6 +136,7 @@ export function loadProxyConfig(env = process.env) {
     subnets,
     mode,
     targetHost: (e.AIRSIM_TARGET_HOST && String(e.AIRSIM_TARGET_HOST).trim()) || 'target',
+    targetHosts: null,
     ringSize: positiveInt(e, 'AIRSIM_RING_SIZE', 10000),
     heartbeatMs: positiveInt(e, 'AIRSIM_HEARTBEAT_MS', 5000),
     spoolDir: (e.AIRSIM_SPOOL_DIR && String(e.AIRSIM_SPOOL_DIR).trim()) || null,
@@ -123,6 +145,7 @@ export function loadProxyConfig(env = process.env) {
     dnsPort: portNumber(e, 'AIRSIM_DNS_PORT', DEFAULT_DNS_PORT),
     version: PROXY_VERSION,
   };
+  cfg.targetHosts = parseTargetHosts(e.AIRSIM_TARGET_HOSTS) || [cfg.targetHost];
   cfg.planUrl = ingestEndpoint(cfg, `/plans/${encodeURIComponent(serviceId)}`);
   return cfg;
 }

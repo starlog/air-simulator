@@ -324,6 +324,15 @@ async function settleValidation(promise) {
   }
 }
 
+/**
+ * Event `target` field (M4 §V/§X5): `{ replica, host }` of the Target replica that served the request, or null.
+ * @param {{ replica?: number, host?: string }|null|undefined} t
+ */
+function targetField(t) {
+  if (!t || typeof t !== 'object' || !Number.isInteger(t.replica) || typeof t.host !== 'string') return null;
+  return { replica: t.replica, host: t.host };
+}
+
 function isTextual(ct) {
   const c = String(ct || '').toLowerCase();
   return c.startsWith('text/') || c.includes('json') || c.includes('+json');
@@ -632,6 +641,12 @@ export function createCapture(plan, options = {}) {
       setError(code, message) {
         event.error = { code, message };
       },
+      /** Records the Target replica that served the request (§X5; callers only set it when replicas > 1). */
+      setTarget(t) {
+        const v = targetField(t);
+        if (v) event.target = v;
+        else delete event.target;
+      },
       setTransform(list) {
         if (Array.isArray(list) && list.length) event.transform = list;
         else delete event.transform;
@@ -768,6 +783,12 @@ export function createCapture(plan, options = {}) {
       setError(code, message) {
         base.error = { code, message };
       },
+      /** Records the Target replica of the connection (§X5; callers only set it when replicas > 1). */
+      setTarget(t) {
+        const v = targetField(t);
+        if (v) base.target = v;
+        else delete base.target;
+      },
       /**
        * Records the decoder outcome on the connection event (M4 §V):
        * `tcp.decoder = { name, status: 'ok'|'fallback'|'capped', messages, error? }`.
@@ -852,6 +873,7 @@ export function createCapture(plan, options = {}) {
       response: { status: null, headers: {}, body: null, bodySize: 0, truncated: false, encoding: 'utf-8' },
       tcpMessage: tm,
       timing: { totalMs: Math.max(0, endMs - startMs), upstreamMs: 0, simulatedDelayMs: 0 },
+      ...(conn.target ? { target: { ...conn.target } } : {}),
     };
   }
 
@@ -954,9 +976,10 @@ export function createCapture(plan, options = {}) {
   /**
    * Starts a message-level event: kind 'jsonrpc' | 'jsonrpc-batch' | 'ws-message' (phase 'complete').
    * Bodies are masked and truncated like startHttp bodies.
-   * @param {object} info { kind, direction, peer, traceId?, batchId?, connectionId?, replayOf? (§X3), request:
-   *   { method?, path?, query?, headers?, body?, rpcId?, wsDirection?, wsMessage? } }
-   * @returns {object} { event, traceId, spanId, setDecision, setValidation, setError, setTiming, setTransform,
+   * @param {object} info { kind, direction, peer, traceId?, batchId?, connectionId?, replayOf? (§X3),
+   *   target? ({ replica, host }, §X5), request: { method?, path?, query?, headers?, body?, rpcId?, wsDirection?,
+   *   wsMessage? } }
+   * @returns {object} { event, traceId, spanId, setDecision, setValidation, setError, setTarget, setTiming, setTransform,
    *   setRequestBody, setResponse, finish } - finish() returns the event (a Promise of it while an
    *   asynchronous validation set through setValidation is pending).
    */
@@ -969,6 +992,8 @@ export function createCapture(plan, options = {}) {
     if (req.rpcId !== undefined) event.request.rpcId = req.rpcId;
     if (req.wsDirection !== undefined) event.request.wsDirection = req.wsDirection;
     if (req.wsMessage !== undefined) event.request.wsMessage = req.wsMessage;
+    const target = targetField(info.target);
+    if (target) event.target = target;
 
     const sampled = sampleBodies();
     const reqBody = bodyHolder();
@@ -1005,6 +1030,11 @@ export function createCapture(plan, options = {}) {
       },
       setError(code, message) {
         event.error = { code, message };
+      },
+      setTarget(t) {
+        const v = targetField(t);
+        if (v) event.target = v;
+        else delete event.target;
       },
       setTiming(t) {
         Object.assign(event.timing, t);
@@ -1076,6 +1106,12 @@ export function createCapture(plan, options = {}) {
       },
       setError(code, message) {
         event.error = { code, message };
+      },
+      /** Records the Target replica of the connection (§X5; callers only set it when replicas > 1). */
+      setTarget(t) {
+        const v = targetField(t);
+        if (v) event.target = v;
+        else delete event.target;
       },
       /** Event to enqueue when the connection opens (phase 'open'). */
       openEvent() {
