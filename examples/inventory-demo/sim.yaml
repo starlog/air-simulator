@@ -1,0 +1,38 @@
+# Two platforms joined by "Inventory API" (designed in Protocol Designer):
+#   order-web (client, written against 1.1.0)  ->  inventory-api (server, implements 1.0.0)
+# T (target) = 1.1.0. inventory-api's image label says it supports 1.0.0 (S), so AIR Simulator
+# forwards GET /items and GET /items/{itemId} to the real server (bypass) and simulates
+# POST /reservations, which inventory-api does not implement yet.
+apiVersion: airsim/v1
+name: inventory-demo
+protocols:
+  - ref: Inventory API
+    version: 1.1.0
+services:
+  - id: inventory-api
+    image: demo/inventory-api:1.0.0
+    serves:
+      - protocol: Inventory API
+        port: 8080
+        systemPaths: [/health]
+    healthcheck:
+      http: { port: 8080, path: /health }
+    simulation:
+      stubs:
+        - operation: "POST /reservations"
+          respond:
+            status: 201
+            body:
+              status: held
+  - id: order-web
+    image: demo/order-web:1.0.0
+    serves:
+      - protocol: http
+        port: 3000
+    env:
+      INVENTORY_URL: http://inventory-api:8080
+    expose:
+      - port: 3000
+    consumes: [inventory-api]
+    dependsOn:
+      - { service: inventory-api, condition: healthy }
