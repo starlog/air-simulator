@@ -1,0 +1,43 @@
+/* Protocol version page. Uses the theme variables of styles.css (light/dark). */
+.pr-page { max-width: 1100px; min-width: 0; overflow-wrap: anywhere; }
+.pr-page section { margin-top: 22px; }
+.pr-page h2 { font-size: 16px; margin: 0 0 8px; }
+.pr-page h3 { font-size: 13px; margin: 0 0 4px; }
+.pr-page h4 { font-size: 12px; font-weight: 600; color: var(--fg-muted); margin: 0 0 4px; }
+.pr-page p { margin: 4px 0; }
+.pr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.pr-head .page-title { margin: 0; }
+.pr-version { font-size: 15px; font-weight: 600; }
+.pr-versions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 8px 0; font-size: 13px; }
+.pr-facts { margin: 10px 0 0; font-size: 13px; }
+.pr-facts > div { display: flex; gap: 12px; padding: 2px 0; }
+.pr-facts dt { width: 120px; flex: none; color: var(--fg-muted); }
+.pr-facts dd { margin: 0; min-width: 0; }
+.pr-item { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; background: var(--bg); }
+.pr-item > summary { cursor: pointer; padding: 6px 10px; font-size: 13px; }
+.pr-item-name { font-weight: 600; }
+.pr-item-body { padding: 4px 12px 10px; border-top: 1px solid var(--border); font-size: 13px; }
+.pr-part { margin-top: 8px; }
+.pr-response { margin-bottom: 6px; }
+.pr-method, .pr-dir { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; color: var(--bg); background: var(--fg-muted); }
+.pr-method-get { background: var(--proto-rest); }
+.pr-method-post { background: var(--ok); }
+.pr-method-delete { background: var(--error); }
+.pr-method-put, .pr-method-patch { background: var(--warn); }
+.pr-dir-client { background: var(--proto-rest); }
+.pr-dir-server { background: var(--proto-websocket); }
+.pr-status { font-weight: 600; }
+.pr-channel { margin-bottom: 14px; }
+.pr-model { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin-bottom: 6px; font-size: 13px; }
+.pr-fields { list-style: none; margin: 0; padding: 0 0 0 2px; font-size: 13px; }
+.pr-fields .pr-fields { padding-left: 16px; border-left: 1px solid var(--border); margin: 2px 0 2px 2px; }
+.pr-fields li { padding: 1px 0; }
+.pr-field-name { font-weight: 600; }
+.pr-field-type { color: var(--fg-muted); }
+.pr-req { color: var(--error); margin-left: 1px; }
+.pr-enum { color: var(--fg-muted); font-size: 12px; }
+.pr-ref { all: unset; color: var(--accent); cursor: pointer; font-family: var(--mono); }
+.pr-ref:hover, .pr-ref:focus-visible { text-decoration: underline; }
+.pr-raw { margin-top: 22px; font-size: 13px; }
+.pr-raw > summary { cursor: pointer; color: var(--fg-muted); }
+.pr-raw pre { max-height: 480px; overflow: auto; padding: 8px; font-size: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; }

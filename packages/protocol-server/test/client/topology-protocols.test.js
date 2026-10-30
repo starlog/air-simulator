@@ -655,22 +655,22 @@ test('edge dialog: the protocol row, one dialog per split line with its own numb
   const closeIt = () => press(r, dialog(r), 'Escape');
   try {
     await opened(find(edges(r, 'sim'), { from: 'ops-console', to: 'order-api' }));
-    assert.equal(field(r, 'protocol'), 'Order API (REST)');
+    assert.equal(field(r, 'protocol'), 'Order API (REST) 1.0.0 → 1.1.0');
     assert.equal(r.textOf(dialog(r).querySelector('[data-field="protocol"] dt')), '프로토콜');
     await closeIt();
     await opened(find(edges(r, 'host'), { to: 'ops-console' }));
     assert.equal(field(r, 'protocol'), 'HTTP');
     await closeIt();
     await opened(find(edges(r, 'ingress'), { service: 'tracker-gw' }));
-    assert.equal(field(r, 'protocol'), 'Delivery Tracker (WebSocket)');
+    assert.equal(field(r, 'protocol'), 'Delivery Tracker (WebSocket) 1.0.0 → 1.1.0');
     await closeIt();
 
     // Each split line opens its own numbers. The latency comes from the recorded egress rows of that callee kind.
     const rows = rec('direction').series.filter((row) => row.group.direction === 'egress' && row.group.serviceId === 'ops-console');
     const cases = [
-      { proto: 'rest', callee: 'order-api', text: 'Order API (REST)' },
-      { proto: 'jsonrpc', callee: 'payment-rpc', text: 'Payment RPC (JSON-RPC)' },
-      { proto: 'websocket', callee: 'tracker-gw', text: 'Delivery Tracker (WebSocket)' },
+      { proto: 'rest', callee: 'order-api', text: 'Order API (REST) 1.0.0 → 1.1.0' },
+      { proto: 'jsonrpc', callee: 'payment-rpc', text: 'Payment RPC (JSON-RPC) 1.0.0 → 1.1.0' },
+      { proto: 'websocket', callee: 'tracker-gw', text: 'Delivery Tracker (WebSocket) 1.0.0 → 1.1.0' },
     ];
     for (const c of cases) {
       await opened(find(edges(r, 'egress'), { service: 'ops-console', proto: c.proto }));
@@ -689,7 +689,7 @@ test('edge dialog: the protocol row, one dialog per split line with its own numb
     // The pill layer opens the same dialog as its edge.
     const top = r.queryAll('use.ctopo-pill-top').find((u) => r.query(u.getAttribute('href')).getAttribute('data-proto') === 'websocket' && r.query(u.getAttribute('href')).closest('.ctopo-edge').getAttribute('data-kind') === 'sim');
     await opened(top);
-    assert.equal(field(r, 'protocol'), 'Delivery Tracker (WebSocket)');
+    assert.equal(field(r, 'protocol'), 'Delivery Tracker (WebSocket) 1.0.0 → 1.1.0');
     await closeIt();
     assertNoErrors(r);
   } finally {
@@ -700,7 +700,7 @@ test('edge dialog: the protocol row, one dialog per split line with its own numb
   try {
     await click(en, find(edges(en, 'sim'), { from: 'order-api', to: 'payment-rpc' }));
     assert.equal(en.textOf(dialog(en).querySelector('[data-field="protocol"] dt')), 'Protocol');
-    assert.equal(en.textOf(dialog(en).querySelector('[data-field="protocol"] dd')), 'Payment RPC (JSON-RPC)');
+    assert.equal(en.textOf(dialog(en).querySelector('[data-field="protocol"] dd')), 'Payment RPC (JSON-RPC) 1.0.0 → 1.1.0');
     assertNoErrors(en);
   } finally {
     await en.unmount();

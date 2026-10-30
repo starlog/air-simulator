@@ -1,0 +1,1980 @@
+{
+ "_recorded": {
+  "at": "2026-10-30T09:24:45.023Z",
+  "by": "test/client/record-protocol-page.mjs",
+  "base": "http://localhost:4300",
+  "protocols": {
+   "Gateway API": "7ee0efa5-2393-41d2-a274-92a8ad3e2d3e",
+   "Market Payment RPC": "1bc6b57e-ae39-4b15-9609-26a130b55dac",
+   "Courier Realtime": "27db8a43-768e-421e-a436-814eea734e10"
+  }
+ },
+ "responses": {
+  "GET /api/sim/catalog/protocols/7ee0efa5-2393-41d2-a274-92a8ad3e2d3e/versions": {
+   "status": 200,
+   "body": [
+    {
+     "version": "1.1.0",
+     "notes": "Adds GET /recommendations",
+     "createdAt": "2026-10-30T08:47:24.808Z",
+     "versionDocId": "59cb055d-f509-43ab-80bd-e10dea8a95ac",
+     "name": "Gateway API",
+     "type": "rest",
+     "description": "Market demo"
+    },
+    {
+     "version": "1.0.0",
+     "notes": "First release",
+     "createdAt": "2026-10-30T08:47:24.799Z",
+     "versionDocId": "2b41c1d5-83ad-4a8c-95e6-d812204a829d",
+     "name": "Gateway API",
+     "type": "rest",
+     "description": "Market demo"
+    }
+   ]
+  },
+  "GET /api/sim/catalog/protocols/7ee0efa5-2393-41d2-a274-92a8ad3e2d3e/versions/1.1.0": {
+   "status": 200,
+   "body": {
+    "protocolId": "7ee0efa5-2393-41d2-a274-92a8ad3e2d3e",
+    "name": "Gateway API",
+    "type": "rest",
+    "version": "1.1.0",
+    "description": "Market demo",
+    "spec": {
+     "servers": [
+      {
+       "id": "6b417361-0bef-4446-a1c2-9db52ee3030a",
+       "url": "http://gateway:8080/api",
+       "description": "Demo"
+      }
+     ],
+     "models": [
+      {
+       "id": "dd22025b-12d4-4d57-a935-0e5081f54618",
+       "name": "Product",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "33d883f2-02a8-48bf-a91d-b5468bdb766f",
+          "name": "id",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "p-100"
+          }
+         },
+         {
+          "id": "7becf9e9-c047-4226-bd7e-fe0cf50a2297",
+          "name": "name",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "Bibimbap"
+          }
+         },
+         {
+          "id": "f7f6e530-9007-403d-b600-b779175df3c6",
+          "name": "price",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         },
+         {
+          "id": "7cd9c189-3654-4953-b3dd-1b70a1abf43d",
+          "name": "stock",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 40
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "18d5a8d7-0cf6-46d8-aaad-ed7c66e53d5d",
+       "name": "Checkout",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "f5344c40-ca82-44b4-b6ee-38fff4a5e8e6",
+          "name": "orderId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "ord-1001"
+          }
+         },
+         {
+          "id": "1b597e78-85ab-4e09-ba15-20a6f2e9fb4d",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "confirmed"
+           ],
+           "example": "confirmed"
+          }
+         },
+         {
+          "id": "1db0d731-84fa-48e7-ba4b-b6f7631f6611",
+          "name": "amount",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         },
+         {
+          "id": "bf56650c-9d8d-45db-a9e9-ee02c4690692",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "02f17c96-929a-420c-a72e-60426847cd28",
+          "name": "dispatchId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "dsp-3001"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "6b6a4713-4634-4b17-b16a-e896a1147691",
+       "name": "CheckoutInput",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "5715192d-b815-46c0-aad9-a8b7b76a6c02",
+          "name": "productId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "p-100"
+          }
+         },
+         {
+          "id": "697c93b1-ab29-46a7-8e56-8c21bf915130",
+          "name": "quantity",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 1
+          }
+         },
+         {
+          "id": "9e127e14-1e27-44e5-be80-28deb95d5afe",
+          "name": "customerId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "cus-7"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "976a5c1a-1dcc-4657-a6f2-deaf3a820ee4",
+       "name": "CancelInput",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "7eb995e6-9aaa-40e1-8641-c19f76be6dc1",
+          "name": "orderId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "ord-1001"
+          }
+         },
+         {
+          "id": "9624c0f1-2c78-4c48-a308-bb0b5b4ab61a",
+          "name": "reason",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "customer request"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "ea030e9b-9d4b-4501-a200-367799dcd697",
+       "name": "Cancellation",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "304b1a94-e23a-4225-993c-e5a49f86cdc8",
+          "name": "orderId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "ord-1001"
+          }
+         },
+         {
+          "id": "a327903c-fed2-4846-aaea-82ba95771824",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "canceled"
+           ],
+           "example": "canceled"
+          }
+         },
+         {
+          "id": "e8e9e87f-a569-4968-ab3d-3a9d3af4444b",
+          "name": "reason",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "customer request"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "fcd0eb67-c10b-4f28-aa27-98e16f2c847b",
+       "name": "RefundInput",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "498a1e5a-3c75-4c90-a663-d1b4adc93901",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "bd9e0b1b-9326-4e64-bb54-37e84217e729",
+          "name": "amount",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "60ecc783-f59c-4c50-8d29-2f3f0a2f2e6b",
+       "name": "Refund",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "d96f1817-f88a-4c7d-a847-4cb91027d9d3",
+          "name": "refundId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "rf-0001"
+          }
+         },
+         {
+          "id": "e660e774-9c1a-4f3b-b2f7-060f4cd4000c",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "7bfa535e-83dc-4c05-9a5f-a886794caf90",
+          "name": "amount",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         },
+         {
+          "id": "6e3be7dc-5fbb-4864-a439-d1f86eefc224",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "refunded"
+           ],
+           "example": "refunded"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "625a78cc-88cf-4f86-888d-5b7cb85911d8",
+       "name": "Eta",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "d869d91d-3b17-40aa-bfbb-fecf6a986c35",
+          "name": "dispatchId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "dsp-3001"
+          }
+         },
+         {
+          "id": "3ea20362-0930-40e4-a771-09bab0c0a10f",
+          "name": "minutes",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 25
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "656f59c0-9c74-480f-aba9-845a9c353800",
+       "name": "Forecast",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "907fb700-f05e-4ab7-b304-ee434085ea11",
+          "name": "productId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "p-100"
+          }
+         },
+         {
+          "id": "ce7f2059-5e1b-4442-b5f0-69b98a8fde49",
+          "name": "nextWeekDemand",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 320
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "13df956b-eaaf-47d9-b10b-0a78c08bca9f",
+       "name": "Error",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "9a545be0-fb33-4933-8468-de142f4b8ad1",
+          "name": "code",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "not_found"
+          }
+         },
+         {
+          "id": "6626be98-6d8f-46c8-b756-ab9d658e0fb7",
+          "name": "message",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "not found"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "3302d8be-4c50-40b1-8d88-6d4fc9ceda33",
+       "name": "Recommendation",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "62410df2-44f0-4fdb-b351-50f309e5fd5b",
+          "name": "productId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "p-200"
+          }
+         },
+         {
+          "id": "986e5c2b-b05d-4702-b5d6-c2befea1c172",
+          "name": "reason",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "popular today"
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "auth": {
+      "type": "none"
+     },
+     "endpoints": [
+      {
+       "id": "43ec1a8d-bc16-4256-a75a-99c56be84e97",
+       "method": "GET",
+       "path": "/products",
+       "operationId": "listProducts",
+       "summary": "List products",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": null,
+       "responses": [
+        {
+         "id": "74b7ec5b-ec49-4324-9a5c-57c1cc5df324",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "array",
+          "items": {
+           "type": "ref",
+           "ref": "Product"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "id": "0a624d90-b6fe-41bd-85b9-81df84ace04f",
+       "method": "POST",
+       "path": "/checkout",
+       "operationId": "checkout",
+       "summary": "Place and pay an order",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": {
+        "contentType": "application/json",
+        "required": true,
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "CheckoutInput"
+        }
+       },
+       "responses": [
+        {
+         "id": "8300b573-11cb-4e21-b203-74a676d722b0",
+         "status": "201",
+         "description": "201",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Checkout"
+         }
+        },
+        {
+         "id": "672c08e3-998d-4573-95af-f866bc51e9c0",
+         "status": "502",
+         "description": "502",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Error"
+         }
+        }
+       ]
+      },
+      {
+       "id": "7e0183e4-e2bb-44a2-a3a3-e19bd406b1aa",
+       "method": "POST",
+       "path": "/cancellations",
+       "operationId": "cancelOrder",
+       "summary": "Cancel an order",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": {
+        "contentType": "application/json",
+        "required": true,
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "CancelInput"
+        }
+       },
+       "responses": [
+        {
+         "id": "fd6ca156-e428-4542-ac93-32e7e36bbd49",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Cancellation"
+         }
+        }
+       ]
+      },
+      {
+       "id": "78a0e6cb-76b5-43b1-8c39-cdf8e7e5c419",
+       "method": "POST",
+       "path": "/refunds",
+       "operationId": "refund",
+       "summary": "Refund a payment",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": {
+        "contentType": "application/json",
+        "required": true,
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "RefundInput"
+        }
+       },
+       "responses": [
+        {
+         "id": "202d2133-fe2b-42df-97ad-f54ed0242a31",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Refund"
+         }
+        }
+       ]
+      },
+      {
+       "id": "c735a8d0-7dac-4c5d-80da-893fa1a60fd6",
+       "method": "GET",
+       "path": "/deliveries/{dispatchId}/eta",
+       "operationId": "deliveryEta",
+       "summary": "Arrival estimate",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [
+        {
+         "id": "2f769f38-0c79-4a41-9343-6286c27d7636",
+         "name": "dispatchId",
+         "in": "path",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string"
+         }
+        }
+       ],
+       "requestBody": null,
+       "responses": [
+        {
+         "id": "4c6b7ed7-5b40-4b28-ad68-384c2416404d",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Eta"
+         }
+        }
+       ]
+      },
+      {
+       "id": "a044dffd-d46b-4965-91f5-1c9e15f341d8",
+       "method": "GET",
+       "path": "/products/{productId}/forecast",
+       "operationId": "productForecast",
+       "summary": "Demand forecast",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [
+        {
+         "id": "6cb93127-61c7-4b14-9054-7132a6aa9474",
+         "name": "productId",
+         "in": "path",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string"
+         }
+        }
+       ],
+       "requestBody": null,
+       "responses": [
+        {
+         "id": "3d84f7cf-28ea-465a-a04f-a58b2c566e3a",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Forecast"
+         }
+        }
+       ]
+      },
+      {
+       "id": "6f9f6a6b-350b-46c6-8338-685204152182",
+       "method": "GET",
+       "path": "/recommendations",
+       "operationId": "recommendations",
+       "summary": "Recommended products",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": null,
+       "responses": [
+        {
+         "id": "674cadaf-a2fd-4808-8bd7-1a392b084769",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "array",
+          "items": {
+           "type": "ref",
+           "ref": "Recommendation"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "versionDocId": "59cb055d-f509-43ab-80bd-e10dea8a95ac",
+    "specHash": "d786e5a9e800916d54fcf7beef48100715dee592583ff9296bc03faf45e7e5f4"
+   }
+  },
+  "GET /api/sim/catalog/protocols/7ee0efa5-2393-41d2-a274-92a8ad3e2d3e/versions/1.0.0": {
+   "status": 200,
+   "body": {
+    "protocolId": "7ee0efa5-2393-41d2-a274-92a8ad3e2d3e",
+    "name": "Gateway API",
+    "type": "rest",
+    "version": "1.0.0",
+    "description": "Market demo",
+    "spec": {
+     "servers": [
+      {
+       "id": "450a1e44-d163-4930-9806-6c246f27d3b4",
+       "url": "http://gateway:8080/api",
+       "description": "Demo"
+      }
+     ],
+     "models": [
+      {
+       "id": "cdf6ddb0-f193-405c-ac60-56ca506e2fdf",
+       "name": "Product",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "31bbbe7d-136c-4d2b-bf38-c9ff1eda41d9",
+          "name": "id",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "p-100"
+          }
+         },
+         {
+          "id": "b98820f0-683b-420b-b9f7-3a3ef83feb8b",
+          "name": "name",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "Bibimbap"
+          }
+         },
+         {
+          "id": "c5b92e3f-32e5-4098-8b32-a20e64e8f271",
+          "name": "price",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         },
+         {
+          "id": "2bb86114-d775-4f7c-b88c-f61e22706553",
+          "name": "stock",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 40
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "d4ff1ed2-ea83-456f-9606-2d7feee5f283",
+       "name": "Checkout",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "88334012-a72c-4145-a0aa-641e288ce93c",
+          "name": "orderId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "ord-1001"
+          }
+         },
+         {
+          "id": "6f294820-84b3-491d-b631-7c8989b964e2",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "confirmed"
+           ],
+           "example": "confirmed"
+          }
+         },
+         {
+          "id": "848dfa4c-8ea0-414b-8a8d-f70c545ed5d7",
+          "name": "amount",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         },
+         {
+          "id": "8b3be017-a17c-447b-9d93-23c1b84d0076",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "c1b50c91-4b8e-45d2-a168-144464e9de88",
+          "name": "dispatchId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "dsp-3001"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "530429ca-a4db-4abf-bd4b-18774473a963",
+       "name": "CheckoutInput",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "25d36f5a-eb83-4067-b663-60006417d765",
+          "name": "productId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "p-100"
+          }
+         },
+         {
+          "id": "499b15ee-dff8-4420-b89f-de5ab250f35a",
+          "name": "quantity",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 1
+          }
+         },
+         {
+          "id": "a6dc6725-1f12-48f6-9e57-0c3c773fa465",
+          "name": "customerId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "cus-7"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "3f81f314-14e6-4356-ae61-50831769fbff",
+       "name": "CancelInput",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "d188a0ab-00a2-4e43-9d81-701900675b3b",
+          "name": "orderId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "ord-1001"
+          }
+         },
+         {
+          "id": "81ba4deb-20ac-4b72-8fe1-f17b1c3efef5",
+          "name": "reason",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "customer request"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "8b092879-58ac-49e7-8b36-a9a7296b4b6c",
+       "name": "Cancellation",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "b69f2474-e36d-4e50-9fdc-01fb2b3b9546",
+          "name": "orderId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "ord-1001"
+          }
+         },
+         {
+          "id": "9403ad4b-e222-4271-a38c-fc00de775a21",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "canceled"
+           ],
+           "example": "canceled"
+          }
+         },
+         {
+          "id": "d747276e-3f4b-4ad6-9a23-42dfa26da27d",
+          "name": "reason",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "customer request"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "1eaeed18-93b4-43e1-874e-78889e7e725c",
+       "name": "RefundInput",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "151dbe25-c955-46aa-b896-30b05c5b119f",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "8084e8d0-5b38-4b7d-9dae-6a75fad2c2f5",
+          "name": "amount",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "1bf6cb1f-217d-43ce-b639-530da761c69a",
+       "name": "Refund",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "93c066c5-525b-4a84-8b77-39b49637651c",
+          "name": "refundId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "rf-0001"
+          }
+         },
+         {
+          "id": "e3562164-9f36-4dd5-8857-d5c281a9dda9",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "9725d900-7df5-42a2-86e4-62b58d9a2522",
+          "name": "amount",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         },
+         {
+          "id": "e709d6e7-dd38-4912-8d12-0ee03be1e1e2",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "refunded"
+           ],
+           "example": "refunded"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "2e8895eb-e874-4359-8de8-9a5c33306fbb",
+       "name": "Eta",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "1119e45f-fe59-46f9-9135-4510776da97f",
+          "name": "dispatchId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "dsp-3001"
+          }
+         },
+         {
+          "id": "e5e724fb-98d6-4690-b42c-4961770bff50",
+          "name": "minutes",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 25
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "1a8904ce-401e-4b0b-9db4-2b317485a3f0",
+       "name": "Forecast",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "16318041-983a-48aa-a313-85db6c8374d8",
+          "name": "productId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "p-100"
+          }
+         },
+         {
+          "id": "a14163f9-a77e-41dc-9b48-53e8c2052a81",
+          "name": "nextWeekDemand",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 320
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "2d25cb53-3079-4a2b-82d7-d7063f591d32",
+       "name": "Error",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "9f1f3bec-e606-4058-bea3-a1d04b007626",
+          "name": "code",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "not_found"
+          }
+         },
+         {
+          "id": "e2b75d79-60af-4b5b-acb1-d392e0e2f236",
+          "name": "message",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "not found"
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "auth": {
+      "type": "none"
+     },
+     "endpoints": [
+      {
+       "id": "9acb0ba0-1ecf-4774-8311-e42f3f8fe348",
+       "method": "GET",
+       "path": "/products",
+       "operationId": "listProducts",
+       "summary": "List products",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": null,
+       "responses": [
+        {
+         "id": "06027751-e7c9-417d-8618-e2d032812dad",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "array",
+          "items": {
+           "type": "ref",
+           "ref": "Product"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "id": "a1ae0055-2ca7-4ec5-8b34-9cc562799b69",
+       "method": "POST",
+       "path": "/checkout",
+       "operationId": "checkout",
+       "summary": "Place and pay an order",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": {
+        "contentType": "application/json",
+        "required": true,
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "CheckoutInput"
+        }
+       },
+       "responses": [
+        {
+         "id": "1f143632-93d7-4c5b-bdb8-7d749d2be19a",
+         "status": "201",
+         "description": "201",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Checkout"
+         }
+        },
+        {
+         "id": "d6d8957a-b766-4d04-aa0e-75e332067850",
+         "status": "502",
+         "description": "502",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Error"
+         }
+        }
+       ]
+      },
+      {
+       "id": "96606d68-551d-4931-b49f-c76905a8a284",
+       "method": "POST",
+       "path": "/cancellations",
+       "operationId": "cancelOrder",
+       "summary": "Cancel an order",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": {
+        "contentType": "application/json",
+        "required": true,
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "CancelInput"
+        }
+       },
+       "responses": [
+        {
+         "id": "6d9ac524-b027-444b-959f-7097441b1202",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Cancellation"
+         }
+        }
+       ]
+      },
+      {
+       "id": "64958187-b7b6-4ba6-9ed4-9bce410c9e32",
+       "method": "POST",
+       "path": "/refunds",
+       "operationId": "refund",
+       "summary": "Refund a payment",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [],
+       "requestBody": {
+        "contentType": "application/json",
+        "required": true,
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "RefundInput"
+        }
+       },
+       "responses": [
+        {
+         "id": "c2d6f410-fd74-447d-bbe4-026022129050",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Refund"
+         }
+        }
+       ]
+      },
+      {
+       "id": "b0e9da82-6262-48a7-bd8a-6a64d0ceb98a",
+       "method": "GET",
+       "path": "/deliveries/{dispatchId}/eta",
+       "operationId": "deliveryEta",
+       "summary": "Arrival estimate",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [
+        {
+         "id": "111d7115-6b7b-4376-851d-334871aec080",
+         "name": "dispatchId",
+         "in": "path",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string"
+         }
+        }
+       ],
+       "requestBody": null,
+       "responses": [
+        {
+         "id": "e96b7871-e540-4425-aa5d-ea29e0a0369b",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Eta"
+         }
+        }
+       ]
+      },
+      {
+       "id": "01d3793c-5477-4c8f-8d13-f669c6db9f72",
+       "method": "GET",
+       "path": "/products/{productId}/forecast",
+       "operationId": "productForecast",
+       "summary": "Demand forecast",
+       "description": "",
+       "tags": [
+        "Market"
+       ],
+       "auth": false,
+       "parameters": [
+        {
+         "id": "17cdf474-707e-4242-8d79-927084994716",
+         "name": "productId",
+         "in": "path",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string"
+         }
+        }
+       ],
+       "requestBody": null,
+       "responses": [
+        {
+         "id": "1987d466-64a9-470b-9b7e-6834c87a17f9",
+         "status": "200",
+         "description": "200",
+         "contentType": "application/json",
+         "schema": {
+          "type": "ref",
+          "ref": "Forecast"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "versionDocId": "2b41c1d5-83ad-4a8c-95e6-d812204a829d",
+    "specHash": "465c5e7568289cb6c38579772ae5275792211c1ff5127caae6e659888444474d"
+   }
+  },
+  "GET /api/sim/catalog/protocols/1bc6b57e-ae39-4b15-9609-26a130b55dac/versions": {
+   "status": 200,
+   "body": [
+    {
+     "version": "1.1.0",
+     "notes": "Adds payment.refund",
+     "createdAt": "2026-10-30T08:47:24.875Z",
+     "versionDocId": "a42cbb8c-fcd4-4fbf-bd81-03a2431a3fae",
+     "name": "Market Payment RPC",
+     "type": "jsonrpc",
+     "description": "Market demo"
+    },
+    {
+     "version": "1.0.0",
+     "notes": "First release",
+     "createdAt": "2026-10-30T08:47:24.870Z",
+     "versionDocId": "d77e98cc-faf7-4272-bc6e-e6c49bf1d9f5",
+     "name": "Market Payment RPC",
+     "type": "jsonrpc",
+     "description": "Market demo"
+    }
+   ]
+  },
+  "GET /api/sim/catalog/protocols/1bc6b57e-ae39-4b15-9609-26a130b55dac/versions/1.1.0": {
+   "status": 200,
+   "body": {
+    "protocolId": "1bc6b57e-ae39-4b15-9609-26a130b55dac",
+    "name": "Market Payment RPC",
+    "type": "jsonrpc",
+    "version": "1.1.0",
+    "description": "Market demo",
+    "spec": {
+     "servers": [
+      {
+       "id": "ea50a2bc-3523-4e5c-86e8-7f0fc5a03c0a",
+       "url": "http://payment:7001/rpc",
+       "description": "Demo"
+      }
+     ],
+     "models": [
+      {
+       "id": "96de5c7c-fdfe-4ea0-9da4-139bf9869b62",
+       "name": "Payment",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "7d2a9170-f5ec-4288-9810-c7dd242515a7",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "c028fbcf-fae2-4d28-a669-e207315f93ba",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "captured",
+            "refunded"
+           ],
+           "example": "captured"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "8a8f35be-477a-4b30-baee-062c4ea72c18",
+       "name": "RpcRefund",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "43d5d7c2-163a-4cd6-b936-ec049360f457",
+          "name": "refundId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "rf-0001"
+          }
+         },
+         {
+          "id": "17858691-3e27-4481-a451-e8ce2e56738e",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "bb0cc06f-7106-4a86-ab0a-17d04f713d65",
+          "name": "amount",
+          "required": true,
+          "schema": {
+           "type": "integer",
+           "example": 12000
+          }
+         },
+         {
+          "id": "5a2187cf-ee22-4642-bd9d-566dc2c3681d",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "refunded"
+           ],
+           "example": "refunded"
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "paramStructure": "by-name",
+     "methods": [
+      {
+       "id": "5de31290-7f68-43dc-a6ee-8b4874cae6a0",
+       "name": "payment.charge",
+       "summary": "Charge an order",
+       "description": "",
+       "notification": false,
+       "params": [
+        {
+         "id": "4903fba7-2094-4abf-98a1-a9558dbb520d",
+         "name": "orderId",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string",
+          "example": "ord-1001"
+         }
+        },
+        {
+         "id": "8a96e6ba-acca-4f9c-84c1-272d4b0096b7",
+         "name": "amount",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "integer",
+          "example": 12000
+         }
+        }
+       ],
+       "result": {
+        "name": "result",
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "Payment"
+        }
+       },
+       "errors": []
+      },
+      {
+       "id": "43e17458-20e8-4205-af21-b939549679e7",
+       "name": "payment.status",
+       "summary": "Status of a payment",
+       "description": "",
+       "notification": false,
+       "params": [
+        {
+         "id": "a33406d3-2836-4dd9-97f6-c241bfa12d9c",
+         "name": "paymentId",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string",
+          "example": "pay-5001"
+         }
+        }
+       ],
+       "result": {
+        "name": "result",
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "Payment"
+        }
+       },
+       "errors": []
+      },
+      {
+       "id": "155a26f1-c9a0-413e-ad23-846e8a96dcc6",
+       "name": "payment.refund",
+       "summary": "Refund a payment",
+       "description": "",
+       "notification": false,
+       "params": [
+        {
+         "id": "9f677786-5176-4aa1-9206-e2e07ecb9485",
+         "name": "paymentId",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string",
+          "example": "pay-5001"
+         }
+        },
+        {
+         "id": "d6f98bed-9de5-4c15-9f81-03a0dcda8971",
+         "name": "amount",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "integer",
+          "example": 12000
+         }
+        }
+       ],
+       "result": {
+        "name": "result",
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "RpcRefund"
+        }
+       },
+       "errors": []
+      }
+     ]
+    },
+    "versionDocId": "a42cbb8c-fcd4-4fbf-bd81-03a2431a3fae",
+    "specHash": "fe23cc4f3c03271fae764a2ffec59f1f9be51b985b60e63b905dcc278b3de7e8"
+   }
+  },
+  "GET /api/sim/catalog/protocols/1bc6b57e-ae39-4b15-9609-26a130b55dac/versions/1.0.0": {
+   "status": 200,
+   "body": {
+    "protocolId": "1bc6b57e-ae39-4b15-9609-26a130b55dac",
+    "name": "Market Payment RPC",
+    "type": "jsonrpc",
+    "version": "1.0.0",
+    "description": "Market demo",
+    "spec": {
+     "servers": [
+      {
+       "id": "010c6303-5bf2-4e5d-82f3-b9bab5c553e0",
+       "url": "http://payment:7001/rpc",
+       "description": "Demo"
+      }
+     ],
+     "models": [
+      {
+       "id": "d2f5fb8a-22d9-41a7-a81d-f6e8108cef04",
+       "name": "Payment",
+       "description": "",
+       "schema": {
+        "type": "object",
+        "properties": [
+         {
+          "id": "205a9d8d-d12c-419f-8c19-315c90b0a607",
+          "name": "paymentId",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "example": "pay-5001"
+          }
+         },
+         {
+          "id": "7fd496cf-d450-438d-9f11-f9c91c664478",
+          "name": "status",
+          "required": true,
+          "schema": {
+           "type": "string",
+           "enum": [
+            "captured",
+            "refunded"
+           ],
+           "example": "captured"
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "paramStructure": "by-name",
+     "methods": [
+      {
+       "id": "01d3c647-6b91-4767-8376-d5e4a91d5fc1",
+       "name": "payment.charge",
+       "summary": "Charge an order",
+       "description": "",
+       "notification": false,
+       "params": [
+        {
+         "id": "b7302762-c064-4b43-9965-ce50575fecb1",
+         "name": "orderId",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string",
+          "example": "ord-1001"
+         }
+        },
+        {
+         "id": "0246ca8e-9fc9-494b-bce5-2e8ffcb917bd",
+         "name": "amount",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "integer",
+          "example": 12000
+         }
+        }
+       ],
+       "result": {
+        "name": "result",
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "Payment"
+        }
+       },
+       "errors": []
+      },
+      {
+       "id": "91187f5b-e005-493a-ae27-080d419d9aab",
+       "name": "payment.status",
+       "summary": "Status of a payment",
+       "description": "",
+       "notification": false,
+       "params": [
+        {
+         "id": "a280bda0-2b70-4d8b-a2a4-2de85340ec50",
+         "name": "paymentId",
+         "required": true,
+         "description": "",
+         "schema": {
+          "type": "string",
+          "example": "pay-5001"
+         }
+        }
+       ],
+       "result": {
+        "name": "result",
+        "description": "",
+        "schema": {
+         "type": "ref",
+         "ref": "Payment"
+        }
+       },
+       "errors": []
+      }
+     ]
+    },
+    "versionDocId": "d77e98cc-faf7-4272-bc6e-e6c49bf1d9f5",
+    "specHash": "447988a3a98054c9d5b3039ce5b767bb8165a212d69f3b2b98fa9a5c9ba9fb03"
+   }
+  },
+  "GET /api/sim/catalog/protocols/27db8a43-768e-421e-a436-814eea734e10/versions": {
+   "status": 200,
+   "body": [
+    {
+     "version": "1.1.0",
+     "notes": "Adds the etaUpdated push",
+     "createdAt": "2026-10-30T08:47:24.906Z",
+     "versionDocId": "7caaa11d-2fac-41ba-a1dd-18b922749ebc",
+     "name": "Courier Realtime",
+     "type": "websocket",
+     "description": "Market demo"
+    },
+    {
+     "version": "1.0.0",
+     "notes": "First release",
+     "createdAt": "2026-10-30T08:47:24.902Z",
+     "versionDocId": "c6c99d01-3475-4ce9-89ef-2255df26b80c",
+     "name": "Courier Realtime",
+     "type": "websocket",
+     "description": "Market demo"
+    }
+   ]
+  },
+  "GET /api/sim/catalog/protocols/27db8a43-768e-421e-a436-814eea734e10/versions/1.1.0": {
+   "status": 200,
+   "body": {
+    "protocolId": "27db8a43-768e-421e-a436-814eea734e10",
+    "name": "Courier Realtime",
+    "type": "websocket",
+    "version": "1.1.0",
+    "description": "Market demo",
+    "spec": {
+     "servers": [
+      {
+       "id": "c1b7948b-0ba7-47ad-bc5d-8bb1adc77a5a",
+       "url": "ws://courier-gw:9001/ws",
+       "description": "Demo"
+      }
+     ],
+     "models": [],
+     "channels": [
+      {
+       "id": "bcc659c2-8149-48d8-9455-0b5e1c08afdc",
+       "address": "/fleets/{fleetId}",
+       "description": "",
+       "messages": [
+        {
+         "id": "0f1d4119-5898-43b2-ae5f-b415d4988af2",
+         "name": "assign",
+         "direction": "client",
+         "summary": "Assign an order to a courier",
+         "description": "",
+         "reply": "assigned",
+         "payload": {
+          "type": "object",
+          "properties": [
+           {
+            "id": "cf2299a0-dc51-4a02-aabd-8a00609b9d06",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "ord-1001"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "id": "cc501502-eab1-4d80-ac88-7bdab1f66d88",
+         "name": "assigned",
+         "direction": "server",
+         "summary": "A courier took the order",
+         "description": "",
+         "reply": "",
+         "payload": {
+          "type": "object",
+          "properties": [
+           {
+            "id": "54152cb7-3e1e-4c70-9eb0-feda554db1ce",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "ord-1001"
+            }
+           },
+           {
+            "id": "50fff113-d05d-4f95-a952-1807d3d86c6e",
+            "name": "courierId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "courier-9"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "id": "902f3655-ceb2-43a8-bd99-31e54810cde6",
+         "name": "locationChanged",
+         "direction": "server",
+         "summary": "Courier position",
+         "description": "",
+         "reply": "",
+         "payload": {
+          "type": "object",
+          "properties": [
+           {
+            "id": "2e1bfa80-19bb-43a6-bb12-c7584558161f",
+            "name": "courierId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "courier-9"
+            }
+           },
+           {
+            "id": "5b569d43-468b-4dac-ad7c-132dd7873814",
+            "name": "lat",
+            "required": true,
+            "schema": {
+             "type": "integer",
+             "example": 37
+            }
+           },
+           {
+            "id": "150cd831-8b13-4c59-8a55-67ad26cc8e40",
+            "name": "lng",
+            "required": true,
+            "schema": {
+             "type": "integer",
+             "example": 127
+            }
+           }
+          ]
+         }
+        },
+        {
+         "id": "c6f36218-a454-4f9c-bc8f-d35194345097",
+         "name": "etaUpdated",
+         "direction": "server",
+         "summary": "New arrival estimate",
+         "description": "",
+         "reply": "",
+         "payload": {
+          "type": "object",
+          "properties": [
+           {
+            "id": "40213554-b8f5-44cd-a12f-f803826ed18e",
+            "name": "courierId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "courier-9"
+            }
+           },
+           {
+            "id": "885324d9-4bf0-4ba7-bde5-7e76362d2c89",
+            "name": "minutes",
+            "required": true,
+            "schema": {
+             "type": "integer",
+             "example": 12
+            }
+           }
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "versionDocId": "7caaa11d-2fac-41ba-a1dd-18b922749ebc",
+    "specHash": "a20f72555bdced79275c10b8918685eacb2dd86cd3e6c124fe2d9e133c6bbaf2"
+   }
+  },
+  "GET /api/sim/catalog/protocols/27db8a43-768e-421e-a436-814eea734e10/versions/1.0.0": {
+   "status": 200,
+   "body": {
+    "protocolId": "27db8a43-768e-421e-a436-814eea734e10",
+    "name": "Courier Realtime",
+    "type": "websocket",
+    "version": "1.0.0",
+    "description": "Market demo",
+    "spec": {
+     "servers": [
+      {
+       "id": "74a85a2f-aad2-4648-9e91-1806c1ea9053",
+       "url": "ws://courier-gw:9001/ws",
+       "description": "Demo"
+      }
+     ],
+     "models": [],
+     "channels": [
+      {
+       "id": "56391514-03c5-49df-be55-694c09f82ecc",
+       "address": "/fleets/{fleetId}",
+       "description": "",
+       "messages": [
+        {
+         "id": "ce723db5-5e91-4013-98b6-0af6fdd2128d",
+         "name": "assign",
+         "direction": "client",
+         "summary": "Assign an order to a courier",
+         "description": "",
+         "reply": "assigned",
+         "payload": {
+          "type": "object",
+          "properties": [
+           {
+            "id": "3abb0881-885b-4fea-93b7-192ce30c615d",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "ord-1001"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "id": "d4345c54-1126-40d7-8e5e-4163edb0af5c",
+         "name": "assigned",
+         "direction": "server",
+         "summary": "A courier took the order",
+         "description": "",
+         "reply": "",
+         "payload": {
+          "type": "object",
+          "properties": [
+           {
+            "id": "7fd1cc65-f5f7-40dd-a890-c7ebeb588130",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "ord-1001"
+            }
+           },
+           {
+            "id": "6335f464-c2cf-4c91-be8d-aa1b8c92754f",
+            "name": "courierId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "courier-9"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "id": "21037514-3b49-4df2-bebe-45da2bdf61bf",
+         "name": "locationChanged",
+         "direction": "server",
+         "summary": "Courier position",
+         "description": "",
+         "reply": "",
+         "payload": {
+          "type": "object",
+          "properties": [
+           {
+            "id": "27953437-93c9-4c5c-83c5-e3a878979f1d",
+            "name": "courierId",
+            "required": true,
+            "schema": {
+             "type": "string",
+             "example": "courier-9"
+            }
+           },
+           {
+            "id": "00a86d26-ffba-4286-82f1-a88586899927",
+            "name": "lat",
+            "required": true,
+            "schema": {
+             "type": "integer",
+             "example": 37
+            }
+           },
+           {
+            "id": "f7f22d06-1afa-4ffc-a1ba-25d6d3c85b9b",
+            "name": "lng",
+            "required": true,
+            "schema": {
+             "type": "integer",
+             "example": 127
+            }
+           }
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "versionDocId": "c6c99d01-3475-4ce9-89ef-2255df26b80c",
+    "specHash": "427059d2feb866b5d2c1e988f60facf0a3488b043bf91e53b8ec3e20680c31ce"
+   }
+  }
+ }
+}

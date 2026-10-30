@@ -95,6 +95,9 @@ export function protocolText(list, k, lang) {
   return unique.length ? unique.join(', ') : kindLabel(k, lang);
 }
 
+/** Hash of the page of a protocol version (pages/ProtocolPage.jsx). */
+export const protocolHref = (ref, version) => `#/protocols/${encodeURIComponent(ref)}/versions/${encodeURIComponent(version)}`;
+
 /** Services of a run: the layout nodes, the run's service documents and its topology (never the driver). */
 function serviceIds(run, layout) {
   const ids = new Set();

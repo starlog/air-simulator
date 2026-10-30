@@ -17,6 +17,7 @@ import CompatPage from './pages/CompatPage.jsx';
 import TracePage from './pages/TracePage.jsx';
 import ArchivesPage from './pages/ArchivesPage.jsx';
 import PlanGapPage from './pages/PlanGapPage.jsx';
+import ProtocolPage from './pages/ProtocolPage.jsx';
 
 /**
  * Parses a location hash into a route.
@@ -36,6 +37,9 @@ export function parseRoute(hash) {
   if (parts[0] === 'admin') return { name: 'admin', params: {} };
   if (parts[0] === 'baselines') {
     return parts[1] ? { name: 'baseline', params: { name: parts.slice(1).join('/') } } : { name: 'baselines', params: {} };
+  }
+  if (parts[0] === 'protocols' && parts[1] && parts[2] === 'versions' && parts[3] && parts.length === 4) {
+    return { name: 'protocol', params: { ref: parts[1], version: parts[3] } };
   }
   if (parts[0] !== 'runs') return { name: 'runs', params: {} };
   if (parts.length === 1) return { name: 'runs', params: {} };
@@ -151,6 +155,9 @@ export default function App() {
       break;
     case 'planGap':
       page = <PlanGapPage runId={route.params.runId} serviceId={route.params.serviceId} />;
+      break;
+    case 'protocol':
+      page = <ProtocolPage protocolRef={route.params.ref} version={route.params.version} />;
       break;
     case 'login':
       page = <LoginPage />;

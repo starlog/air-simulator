@@ -37,7 +37,7 @@ async function renderHash(hash) {
 /** The runs page is the fallback for unknown routes; an M3 route must not end up there. */
 const isRunsFallback = (r) => [...r.queryAll('main h1, main h2')].some((h) => h.textContent.trim() === '실행 목록');
 
-const M3_ROUTES = ['#/readiness', '#/compat', '#/archives', `#/runs/${RUN}/traces/t-1`, `#/runs/${RUN}/services/api/plan`];
+const M3_ROUTES = ['#/readiness', '#/compat', '#/archives', `#/runs/${RUN}/traces/t-1`, `#/runs/${RUN}/services/api/plan`, '#/protocols/p-1/versions/1.0.0'];
 
 for (const hash of M3_ROUTES) {
   test(`App route ${hash} renders its own page`, async () => {

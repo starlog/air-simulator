@@ -32,7 +32,7 @@ import { getLanguage } from '../i18n.js';
 import ServicePage from '../pages/ServicePage.jsx';
 import LogsPage from '../pages/LogsPage.jsx';
 import { ProtoLegend, ProtoPill } from './Topology.jsx';
-import { KIND_IDS, PILL_H, kindOfService, pillWidth, protocolLegend, protocolText, protocolsOfService } from './protocolStyle.js';
+import { KIND_IDS, PILL_H, kindOfService, pillWidth, protocolHref, protocolLegend, protocolText, protocolsOfService } from './protocolStyle.js';
 import './container-topology.css';
 
 const L = {
@@ -1585,6 +1585,37 @@ function versionsOf(layout, sid) {
 }
 
 /**
+ * The protocol row of a link's dialog: name, kind and the versions, each version opening its protocol in a new tab.
+ * Without known versions (a plain http service) the row stays the text it was.
+ */
+function ProtocolRow({ run, layout, ids, list, kind, lang }) {
+  const seen = new Set();
+  const items = ids.flatMap((sid) => versionsOf(layout, sid)).filter((v) => {
+    const name = str(v?.protocol);
+    if (!name || !(str(v?.supported) || str(v?.target)) || seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+  if (!items.length) return protocolText(list, kind, lang);
+  return items.map((v, i) => {
+    const name = str(v.protocol);
+    const ref = str(arr(run?.protocols).find((p) => p?.name === name)?.protocolId) || name;
+    const s = str(v.supported);
+    const t = str(v.target);
+    const link = (version) => (
+      <a className="mono" data-testid="ctopo-protocol-version" href={protocolHref(ref, version)} target="_blank" rel="noopener noreferrer">{version}</a>
+    );
+    return (
+      <span key={name}>
+        {i > 0 ? ', ' : ''}
+        {protocolText(list.filter((p) => p.name === name), kind, lang)}{' '}
+        {s && t && s !== t ? <>{link(s)} → {link(t)}</> : link(t || s)}
+      </span>
+    );
+  });
+}
+
+/**
  * What a service serves, as lines of a label: the name, then the version ('1.0.0 → 1.1.0', one version when the two
  * are the same). Two lines, so that the label fits the gap between two cards.
  */
@@ -2018,6 +2049,7 @@ function dialogContent(sel, ctx) {
       if (!s || !agg) return null;
       proto = {
         kind: sel.kind === 'egress' ? sel.proto : kindOfService(run, s.id, layout),
+        ids: sel.kind === 'egress' ? agg.callees : [s.id],
         list: (sel.kind === 'egress' ? agg.callees : [s.id]).flatMap((id) => protocolsOfService(run, id, layout)),
       };
       e = { ...agg, observed: true };
@@ -2034,7 +2066,7 @@ function dialogContent(sel, ctx) {
       to = label(e.to);
       serviceId = e.to;
       net = e.kind === 'host' ? model.ctlNet?.name : model.simNet?.name;
-      proto = { kind: e.proto, list: protocolsOfService(run, e.to, layout) };
+      proto = { kind: e.proto, ids: [e.to], list: protocolsOfService(run, e.to, layout) };
     }
     const urls = sel.kind === 'host' ? model.expose.filter((x) => x.serviceId === e.to) : [];
     return {
@@ -2048,7 +2080,7 @@ function dialogContent(sel, ctx) {
               rows={[
                 ['fromTo', T.fFromTo, `${from} → ${to}`],
                 ['path', T.fPath, T.edgeKind[sel.kind]],
-                ['protocol', T.fProtocol, protocolText(proto.list, proto.kind, lang)],
+                ['protocol', T.fProtocol, <ProtocolRow run={run} layout={layout} ids={proto.ids} list={proto.list} kind={proto.kind} lang={lang} />],
                 ['network', T.fNetName, mono(net)],
                 ['observed', T.fObserved, <span className={`ctopo-dlg-obs ${e.observed ? 'yes' : 'no'}`}>{e.observed ? T.observedYes : T.observedNo}</span>],
                 ['calls', T.fCalls, e.observed ? String(e.count) : '0'],
