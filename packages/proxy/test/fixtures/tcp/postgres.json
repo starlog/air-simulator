@@ -1,0 +1,161 @@
+{
+  "protocol": "postgres",
+  "image": "postgres:16",
+  "serverVersion": "postgres (PostgreSQL) 16.15 (Debian 16.15-1.pgdg13+2)",
+  "recordedAt": "2026-10-30T02:05:15.344Z",
+  "description": "One connection: SSLRequest answered 'N', startup (trust), simple queries (DDL, INSERT, SELECT, multi-statement, error, empty, notice), extended Parse/Bind/Describe/Execute/Sync (named and unnamed, parse error, PortalSuspended, describe statement, bind error), Close, Terminate.",
+  "chunks": [
+    {
+      "dir": "in",
+      "data": "AAAACATSFi8="
+    },
+    {
+      "dir": "out",
+      "data": "Tg=="
+    },
+    {
+      "dir": "in",
+      "data": "AAAARQADAAB1c2VyAHBvc3RncmVzAGRhdGFiYXNlAHBvc3RncmVzAGFwcGxpY2F0aW9uX25hbWUAYWlyc2ltLXJlYwAA"
+    },
+    {
+      "dir": "out",
+      "data": "UgAAAAgAAAAAUwAAABdpbl9ob3Rfc3RhbmRieQBvZmYAUwAAABlpbnRlZ2VyX2RhdGV0aW1lcwBvbgBTAAAAFVRpbWVab25lAEV0Yy9VVEMAUwAAABtJbnRlcnZhbFN0eWxlAHBvc3RncmVzAFMAAAAUaXNfc3VwZXJ1c2VyAG9uAFMAAAAgYXBwbGljYXRpb25fbmFtZQBhaXJzaW0tcmVjAFMAAAAmZGVmYXVsdF90cmFuc2FjdGlvbl9yZWFkX29ubHkAb2ZmAFMAAAAac2NyYW1faXRlcmF0aW9ucwA0MDk2AFMAAAAXRGF0ZVN0eWxlAElTTywgTURZAFMAAAAjc3RhbmRhcmRfY29uZm9ybWluZ19zdHJpbmdzAG9uAFMAAAAjc2Vzc2lvbl9hdXRob3JpemF0aW9uAHBvc3RncmVzAFMAAAAZY2xpZW50X2VuY29kaW5nAFVURjgAUwAAADNzZXJ2ZXJfdmVyc2lvbgAxNi4xNSAoRGViaWFuIDE2LjE1LTEucGdkZzEzKzIpAFMAAAAZc2VydmVyX2VuY29kaW5nAFVURjgASwAAAAwAAABdNM9pnFoAAAAFSQ=="
+    },
+    {
+      "dir": "in",
+      "data": "UQAAADdDUkVBVEUgVEFCTEUgdXNlcnMgKGlkIGludCBQUklNQVJZIEtFWSwgbmFtZSB0ZXh0KQA="
+    },
+    {
+      "dir": "out",
+      "data": "QwAAABFDUkVBVEUgVEFCTEUAWgAAAAVJ"
+    },
+    {
+      "dir": "in",
+      "data": "UQAAAERJTlNFUlQgSU5UTyB1c2VycyBWQUxVRVMgKDEsICdhbGljZScpLCAoMiwgJ2JvYicpLCAoMywgJ2Nhcm9sJykA"
+    },
+    {
+      "dir": "out",
+      "data": "QwAAAA9JTlNFUlQgMCAzAFoAAAAFSQ=="
+    },
+    {
+      "dir": "in",
+      "data": "UQAAACtTRUxFQ1QgaWQsIG5hbWUgRlJPTSB1c2VycyBPUkRFUiBCWSBpZAA="
+    },
+    {
+      "dir": "out",
+      "data": "VAAAADIAAmlkAAAAQAAAAQAAABcABP////8AAG5hbWUAAABAAAACAAAAGf///////wAARAAAABQAAgAAAAExAAAABWFsaWNlRAAAABIAAgAAAAEyAAAAA2JvYkQAAAAUAAIAAAABMwAAAAVjYXJvbEMAAAANU0VMRUNUIDMAWgAAAAVJ"
+    },
+    {
+      "dir": "in",
+      "data": "UQAAAFFVUERBVEUgdXNlcnMgU0VUIG5hbWUgPSAnYm9iYnknIFdIRVJFIGlkID0gMjsgREVMRVRFIEZST00gdXNlcnMgV0hFUkUgaWQgPSAzAA=="
+    },
+    {
+      "dir": "out",
+      "data": "QwAAAA1VUERBVEUgMQBDAAAADURFTEVURSAxAFoAAAAFSQ=="
+    },
+    {
+      "dir": "in",
+      "data": "UQAAABdTRUxFQ1QgKiBGUk9NIG5vcGUA"
+    },
+    {
+      "dir": "out",
+      "data": "RQAAAGdTRVJST1IAVkVSUk9SAEM0MlAwMQBNcmVsYXRpb24gIm5vcGUiIGRvZXMgbm90IGV4aXN0AFAxNQBGcGFyc2VfcmVsYXRpb24uYwBMMTQ0OQBScGFyc2VyT3BlblRhYmxlAAA="
+    },
+    {
+      "dir": "out",
+      "data": "WgAAAAVJ"
+    },
+    {
+      "dir": "in",
+      "data": "UQAAAAUA"
+    },
+    {
+      "dir": "out",
+      "data": "SQAAAARaAAAABUk="
+    },
+    {
+      "dir": "in",
+      "data": "UQAAADRETyAkJCBCRUdJTiBSQUlTRSBOT1RJQ0UgJ2hlbGxvIG5vdGljZSc7IEVORCAkJAA="
+    },
+    {
+      "dir": "out",
+      "data": "TgAAAIFTTk9USUNFAFZOT1RJQ0UAQzAwMDAwAE1oZWxsbyBub3RpY2UAV1BML3BnU1FMIGZ1bmN0aW9uIGlubGluZV9jb2RlX2Jsb2NrIGxpbmUgMSBhdCBSQUlTRQBGcGxfZXhlYy5jAEwzODk3AFJleGVjX3N0bXRfcmFpc2UAAEMAAAAHRE8AWgAAAAVJ"
+    },
+    {
+      "dir": "in",
+      "data": "UAAAADJzMQBTRUxFQ1QgbmFtZSBGUk9NIHVzZXJzIFdIRVJFIGlkID0gJDEAAAEAAAAXQgAAABMAczEAAAAAAQAAAAExAABEAAAABlAARQAAAAkAAAAAAFMAAAAE"
+    },
+    {
+      "dir": "out",
+      "data": "MQAAAAQyAAAABFQAAAAdAAFuYW1lAAAAQAAAAgAAABn///////8AAEQAAAAPAAEAAAAFYWxpY2VDAAAADVNFTEVDVCAxAFoAAAAFSQ=="
+    },
+    {
+      "dir": "in",
+      "data": "UAAAACkASU5TRVJUIElOVE8gdXNlcnMgVkFMVUVTICgkMSwgJDIpAAAAQgAAABkAAAAAAAIAAAABNAAAAARkYXZlAABFAAAACQAAAAAAUwAAAAQ="
+    },
+    {
+      "dir": "out",
+      "data": "MQAAAAQyAAAABEMAAAAPSU5TRVJUIDAgMQBaAAAABUk="
+    },
+    {
+      "dir": "in",
+      "data": "UAAAABQAU0VMRUMgYnJva2VuAAAAQgAAAAwAAAAAAAAAAEUAAAAJAAAAAABTAAAABA=="
+    },
+    {
+      "dir": "out",
+      "data": "RQAAAF1TRVJST1IAVkVSUk9SAEM0MjYwMQBNc3ludGF4IGVycm9yIGF0IG9yIG5lYXIgIlNFTEVDIgBQMQBGc2Nhbi5sAEwxMjQ0AFJzY2FubmVyX3l5ZXJyb3IAAFoAAAAFSQ=="
+    },
+    {
+      "dir": "in",
+      "data": "UAAAACkAU0VMRUNUIGdlbmVyYXRlX3NlcmllcygxLCA1KSBBUyBuAAAAQgAAAA5wMQAAAAAAAAAARQAAAAtwMQAAAAACRQAAAAtwMQAAAAAAUwAAAAQ="
+    },
+    {
+      "dir": "out",
+      "data": "MQAAAAQyAAAABEQAAAALAAEAAAABMUQAAAALAAEAAAABMnMAAAAERAAAAAsAAQAAAAEzRAAAAAsAAQAAAAE0RAAAAAsAAQAAAAE1QwAAAA1TRUxFQ1QgMwBaAAAABUk="
+    },
+    {
+      "dir": "in",
+      "data": "UAAAACRzMgBTRUxFQ1QgJDE6OmludCArIDEgQVMgbmV4dAAAAEQAAAAIU3MyAFMAAAAE"
+    },
+    {
+      "dir": "out",
+      "data": "MQAAAAR0AAAACgABAAAAF1QAAAAdAAFuZXh0AAAAAAAAAAAAABcABP////8AAFoAAAAFSQ=="
+    },
+    {
+      "dir": "in",
+      "data": "QgAAABQAczIAAAAAAQAAAAI0MQAARQAAAAkAAAAAAFMAAAAE"
+    },
+    {
+      "dir": "out",
+      "data": "MgAAAAREAAAADAABAAAAAjQyQwAAAA1TRUxFQ1QgMQBaAAAABUk="
+    },
+    {
+      "dir": "in",
+      "data": "QgAAAB4AczEAAAAAAQAAAAw5OTk5OTk5OTk5OTkAAEUAAAAJAAAAAABTAAAABA=="
+    },
+    {
+      "dir": "out",
+      "data": "RQAAAJtTRVJST1IAVkVSUk9SAEMyMjAwMwBNdmFsdWUgIjk5OTk5OTk5OTk5OSIgaXMgb3V0IG9mIHJhbmdlIGZvciB0eXBlIGludGVnZXIAV3VubmFtZWQgcG9ydGFsIHBhcmFtZXRlciAkMSA9ICcuLi4nAEZudW11dGlscy5jAEw2MTEAUnBnX3N0cnRvaW50MzJfc2FmZQAAWgAAAAVJ"
+    },
+    {
+      "dir": "in",
+      "data": "QwAAAAhTczEAQwAAAAhTczIAUwAAAAQ="
+    },
+    {
+      "dir": "out",
+      "data": "MwAAAAQzAAAABFoAAAAFSQ=="
+    },
+    {
+      "dir": "in",
+      "data": "UQAAABVEUk9QIFRBQkxFIHVzZXJzAA=="
+    },
+    {
+      "dir": "out",
+      "data": "QwAAAA9EUk9QIFRBQkxFAFoAAAAFSQ=="
+    },
+    {
+      "dir": "in",
+      "data": "WAAAAAQ="
+    }
+  ]
+}
