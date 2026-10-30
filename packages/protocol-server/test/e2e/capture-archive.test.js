@@ -138,7 +138,7 @@ t('AC-P1-18: capture.payload yields the tcp-payload-unmasked warning and reaches
   assert.ok(w, JSON.stringify(parsed.warnings));
   assert.equal(w.path, `services[${dbIndex}].serves[0].capture.payload`);
   const dbSvc = parsed.config.services[dbIndex];
-  assert.deepEqual(dbSvc.serves[0].capture, { payload: true, maxBytesPerDirection: 65536 });
+  assert.deepEqual(dbSvc.serves[0].capture, { payload: true, maxBytesPerDirection: 65536, decoder: null });
 
   // The plan of store-db carries the capture settings on its tcp ingress listener (§P4).
   const p = await stack.api(`/api/sim/runs/${runId}/services/store-db/plan`);
