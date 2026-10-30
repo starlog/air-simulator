@@ -110,7 +110,7 @@ Per-service `simulation` and `serves[]` settings (see `packages/shared/src/confi
 | `SIM_DESIGNER_POLL_MS` | `10000` | Designer new-version watch interval |
 | `SIM_MEMORY_HEADROOM` | `0.8` | Fraction of host memory that runs may reserve (429 `capacity-exceeded`) |
 | `SIM_SERVICE_MAX_RUNS` | `4` | Concurrent runs per service token |
-| `SIM_IMAGE_GC_DAYS` | `14` | Unused pushed images older than this are removed |
+| `SIM_IMAGE_GC_DAYS` | `14` | Unused pushed images older than this are removed (`0` = no age threshold; negative = default) |
 | `SIM_IMAGE_STORAGE_QUOTA` | 200 GiB | Pushed image storage limit (413 `storage-quota-exceeded`) |
 | `SIM_SECRET_KEY` | random per process | 32 byte hex key encrypting run secrets |
 | `SIM_ARCHIVE_DIR` / `SIM_ARCHIVE_DAYS` / `SIM_ARCHIVE_QUOTA` | `.airsim/archives` / 90 / 500 GiB | Run archive location, retention and quota |

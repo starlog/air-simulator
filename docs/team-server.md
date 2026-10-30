@@ -189,7 +189,7 @@ server {
 | `SIM_ARCHIVE_DIR` | `<cwd>/.airsim/archives` | Run 아카이브 저장 위치 |
 | `SIM_ARCHIVE_DAYS` | `90` | 아카이브 보관 일수 |
 | `SIM_ARCHIVE_QUOTA` | 500 GiB | 아카이브 용량 한도 (바이트) |
-| `SIM_IMAGE_GC_DAYS` | `14` | 푸시된 이미지가 이 일수 동안 쓰이지 않고 활성/보관 Run 이나 베이스라인에서 참조되지 않으면 삭제 (0 이하이면 기본값 14 사용) |
+| `SIM_IMAGE_GC_DAYS` | `14` | 푸시된 이미지가 이 일수 동안 쓰이지 않고 활성/보관 Run 이나 베이스라인에서 참조되지 않으면 삭제 (`0` 이면 나이 조건 없이 미사용·미참조 이미지를 모두 정리, 음수이면 기본값 14 사용) |
 | `SIM_IMAGE_STORAGE_QUOTA` | 200 GiB | 푸시 이미지 저장 한도 (바이트). 초과 시 오래된 미사용 이미지를 지우고, 그래도 넘으면 `413 storage-quota-exceeded` |
 | `SIM_MEMORY_HEADROOM` | `0.8` | 호스트 메모리 중 Run 예약에 쓸 수 있는 비율. 초과 시 `429 capacity-exceeded`, 현황은 `GET /api/sim/admin/capacity` |
 | `SIM_SERVICE_MAX_RUNS` | `4` | 서비스 토큰당 동시 Run 수 |

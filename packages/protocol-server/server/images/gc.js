@@ -101,7 +101,9 @@ export function createImageGc(ctx) {
   async function runOnceInner() {
     const removed = [];
     if (!enabled() || !imagesStore()) return { removed };
-    const days = Number(ctx.config?.imageGcDays) > 0 ? Number(ctx.config.imageGcDays) : 14;
+    // 0 = no age threshold (every unused, unreferenced registered image); negative or invalid = the 14-day default.
+    const raw = Number(ctx.config?.imageGcDays);
+    const days = Number.isFinite(raw) && raw >= 0 ? raw : 14;
     const cutoff = Date.now() - days * DAY_MS;
     const used = await referenced();
     for (const doc of await registered()) {

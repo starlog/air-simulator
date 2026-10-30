@@ -90,6 +90,15 @@ test('runOnce removes 14-day unused registered images, keeps recent, baseline-re
   assert.deepEqual((await ctx.imageGc.runOnce()).removed, []);
 });
 
+test('imageGcDays 0 removes every unused unreferenced image; a negative value keeps the 14-day default', async () => {
+  await seed('sha256:z1', 'r/z1:1', { lastUsedAt: ago(0.01) });
+  await seed('sha256:z2', 'r/z2:1', { lastUsedAt: ago(2) });
+  const neg = mk({}, { imageGcDays: -1 });
+  assert.deepEqual((await neg.imageGc.runOnce()).removed.filter((id) => id.startsWith('sha256:z')), []);
+  const zero = mk({}, { imageGcDays: 0 });
+  assert.deepEqual((await zero.imageGc.runOnce()).removed.filter((id) => id.startsWith('sha256:z')).sort(), ['sha256:z1', 'sha256:z2']);
+});
+
 test('ensureQuota evicts the oldest unused images then answers 413', async () => {
   await seed('sha256:o1', 'r/o1:1', { size: 400, uploadedAt: ago(5) });
   await seed('sha256:o2', 'r/o2:1', { size: 400, uploadedAt: ago(3) });

@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 문서 버전 | 0.8 |
+| 문서 버전 | 0.8.1 |
 | 작성일 | 2026-10-29 |
 | 대상 저장소 | `~/aircode/air-simulator` (신규) |
 | 연관 저장소 | `~/aircode/protocol` (Protocol Designer — 프로토콜 저작 도구, 라이브러리로 재사용) |
@@ -736,7 +736,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | FR-11.5 | **이미지 push**: `airsim image push <ref>…`. ① **플랫폼 확인**: CLI가 로컬 이미지의 OS/아키텍처를 서버 플랫폼(`GET /me`에 포함, 서버 `docker info`)과 비교해 다르면 거부한다. Apple Silicon(arm64) PC에서 amd64 서버로 올릴 때는 `docker buildx build --platform linux/amd64`를 안내한다. containerd 이미지 저장소(멀티 플랫폼)이면 `docker save --platform <서버 플랫폼>`을 쓴다. ② **중복 확인**: 키는 서버 플랫폼 이미지의 **config digest**다. CLI는 `docker image inspect`(containerd 저장소에서는 플랫폼 manifest)에서 이를 구해 `HEAD /api/sim/images/by-id/:digest`로 묻고, 있으면 태그만 연결한다(전송 생략). digest를 구할 수 없으면 사전 확인 없이 업로드하고 서버가 판정한다. ③ **업로드**: `docker save` 스트림을 gzip으로 `PUT /api/sim/images/upload?tags=`에 보낸다(상한 `SIM_MAX_IMAGE_UPLOAD` 기본 10 GiB, 진행률 표시, 중단 시 처음부터). ④ **안전한 적재**: 서버는 임시 파일로 받은 뒤 tar의 `manifest.json`에서 `RepoTags`를 **제거하고** load한다(tar 안의 태그로 다른 이미지를 덮어쓰지 못하게). 그다음 요청한 태그만 권한 확인(FR-11.6) 후 붙이고, 적재된 config digest가 ②와 같은지 확인한다. ⑤ 적재 후 FR-2 라벨을 판독해 **메타데이터 미리보기**(serverName, releaseVersion, protocols, extra/pendingFeatures, 판독 오류)를 출력한다. ⑥ 내부 이미지 이름(`aircode/air-proxy`)은 거부한다. | P0 |
 | FR-11.6 | **이미지 관리·소유**: GUI/CLI(`airsim image ls/rm`)로 목록, 검색, 업로더, 업로드 시각, 크기, 플랫폼, 메타데이터, 사용 중인 Run·baseline, 태그 이력을 보여준다. **repository 소유**: repository(예: `aircode/store-api`)를 처음 push한 사용자가 소유자가 되고, 소유자가 다른 사용자를 공동 소유자로 추가한다. 그 repository에 대한 push·태그 덮어쓰기·삭제는 소유자·공동 소유자·admin만 한다. 서드파티 이미지(`mongo:7` 등)는 admin이 push하거나, 서버에 이미 있는 이미지를 `airsim image adopt <ref>`(admin)로 등록한다. **태그 규칙**: 정식 semver 태그(`3.6.0`)는 불변(`SIM_IMMUTABLE_RELEASE_TAGS=true`)이다. 그 밖의 태그(`3.6.0-dev.2`, `latest`)는 소유자가 덮어쓸 수 있고 이전 ID를 이력에 남긴다. baseline이 참조하는 태그를 덮어쓰면 경고하고 `--force`를 요구한다. 삭제는 사용 중이면 거부한다. 플랫폼은 Image 컬렉션에 등록된 이미지만 관리하며, 등록되지 않은 서버 이미지는 건드리지 않는다. | P0 |
-| FR-11.6b | **GC·저장소 한도**: Run·baseline에서 참조되지 않고 `SIM_IMAGE_GC_DAYS`(기본 14일) 동안 쓰이지 않은 **등록 이미지**를 매일 정리한다. `SIM_IMAGE_STORAGE_QUOTA`(기본 200 GiB)를 넘으면 오래된 미사용 이미지부터 정리하고, 그래도 넘으면 push를 거부한다. 로컬 모드에서는 꺼진다(서버 docker가 개발자 docker와 같으므로). | P1 |
+| FR-11.6b | **GC·저장소 한도**: Run·baseline에서 참조되지 않고 `SIM_IMAGE_GC_DAYS`(기본 14일, `0`이면 나이 조건 없음) 동안 쓰이지 않은 **등록 이미지**를 매일 정리한다. `SIM_IMAGE_STORAGE_QUOTA`(기본 200 GiB)를 넘으면 오래된 미사용 이미지부터 정리하고, 그래도 넘으면 push를 거부한다. 로컬 모드에서는 꺼진다(서버 docker가 개발자 docker와 같으므로). | P1 |
 | FR-11.7 | **레지스트리 pull**: `pullPolicy: ifNotPresent`를 `SIM_ALLOWED_REGISTRIES`(예: `registry.aircode.kr/`)에 속한 이미지에만 허용한다. 레지스트리 자격 정보는 서버 설정에만 둔다. 모듈 CI가 레지스트리에 push하는 팀을 위한 옵션이다. | P1 |
 
 #### FR-11-C. Baseline·한도·공유 자원
@@ -1510,10 +1510,10 @@ air-simulator/
 | # | 질문 | 상태 |
 | --- | --- | --- |
 | Q1 | Protocol Server를 Designer와 별도 프로세스로 둘지 병합할지 | ✅ **결정 (2026-10-29): 별도 프로세스** |
-| Q2 | 호환성 레지스트리의 영구 저장 위치: Protocol Server DB vs Designer 프로토콜 메타데이터(`implementations` 필드) | 제안: Protocol Server DB (Designer 스키마 변경 회피). P0는 설정 `compat:`라서 이 결정과 무관 |
-| Q3 | `changed` 기본 정책: `simulate` vs `adapt` | 기본안 반영: `simulate`(예측 가능). adapt 안정화(M3) 후 재검토 |
-| Q4 | 이벤트 보존 기간·최대 저장량 기본값 | 기본안 반영: 7일 / Run당 1천만 건 (FR-7.10, 환경변수로 변경 가능) |
-| Q5 | `changeSensitivity`를 operation별로 다르게 둘 필요가 있는지 | 제안: MVP는 서비스 단위 + `overrides`로 충분 |
+| Q2 | 호환성 레지스트리의 영구 저장 위치: Protocol Server DB vs Designer 프로토콜 메타데이터(`implementations` 필드) | ✅ **결정 (2026-10-30): 제안안 확정.** Protocol Server DB (Designer 스키마 변경 회피). P0는 설정 `compat:`라서 이 결정과 무관 |
+| Q3 | `changed` 기본 정책: `simulate` vs `adapt` | ✅ **결정 (2026-10-30): 제안안 확정.** `simulate`(예측 가능). adapt 안정화(M3) 후 재검토 |
+| Q4 | 이벤트 보존 기간·최대 저장량 기본값 | ✅ **결정 (2026-10-30): 제안안 확정.** 7일 / Run당 1천만 건 (FR-7.10, 환경변수로 변경 가능) |
+| Q5 | `changeSensitivity`를 operation별로 다르게 둘 필요가 있는지 | ✅ **결정 (2026-10-30): 제안안 확정.** MVP는 서비스 단위 + `overrides`로 충분 |
 | Q6 | **배포 형태**: ① 개발자별 로컬 실행 vs ② 팀 공유 서버 | ✅ **결정 (2026-10-29): 팀 공유 서버.** FR-11, §10, M1.5로 반영. 아래는 결정 전 검토 내용 — 결정 전 본문은 ①을 전제로 했다(127.0.0.1 바인딩, 인증 없음, "이미지는 로컬에 존재"). ②라면 다음이 P0로 추가되어야 한다: GUI/API 인증과 사용자 식별(Run 소유자), 원격 바인딩, 이미지 업로드 경로(`airsim image push` = `docker save` 스트림 → 서버 `docker load`, 또는 사내 registry에서 pull 허용), 사용자별 동시 Run 한도, 공유 baseline 관리 권한. 버전 준비도 뷰(FR-8.21)는 ②에서 가치가 가장 크다 |
 | Q7 | 팀 서버에서 **Protocol Designer**(프로토콜 저작, GitHub 토큰 보관, loopback 전용)에 팀원이 어떻게 접근하는가 | ✅ **결정 (2026-10-29): 제안안 채택.** Designer도 같은 서버에서 실행하고, 리버스 프록시 forward-auth로 Protocol Server 세션(`/auth/verify`, FR-11.17)을 재사용해 보호한다. Designer 코드는 바꾸지 않는다. localhost 단계(Q8)에서는 Designer를 `http://localhost:4000`으로 직접 쓰고, 팀 도메인으로 옮길 때 forward-auth를 적용한다 |
 | Q8 | 허용 이메일 도메인, 최초 admin, 팀 서버 주소(`PUBLIC_URL`) | ✅ **결정 (2026-10-29): 당분간 localhost.** 초기 설치 값은 §7.0 표를 따른다. 허용 도메인·최초 admin·팀 도메인은 팀 서버로 옮길 때 환경변수만 바꿔 지정한다(코드·설계 변경 없음) |
@@ -1588,5 +1588,6 @@ flowchart TD
 | 0.6 | 3차 독립 리뷰 25건 반영: ① 적합성 테스트에 `conformance.auth`(쓰기 전용)·fixtures 확장(headers·WS payload)·timeout, 판정을 2xx 기준으로 강화(`inconclusive`, `skipped(no-fixture)`, `failed(auth)`), 리포트에 실행자·옵션·image ID·Plan revision ② 실데이터 정정: AC-30 16개, AC-31을 실제 bypass operation 기준으로, selector 예시 `POST /orders/*/payments`, FR-4.11 `tag:Customers` ③ 기능 선언에 `featuresVersion` 필수(`declared-stale`/`declared-ahead`), extra·pending 동시 금지, version 오버라이드 시 목록 폐기, 경로 계약(S base path, `declaredBasePath`), ②의 구 operation 처리 명시, `--declare` overlay ④ 이미지: 플랫폼 확인(arm64↔amd64, `docker save --platform`), config digest 중복 키, tar `RepoTags` 제거 후 적재, repository 소유·공동 소유자, `image adopt`, baseline 참조 태그 덮어쓰기 `--force`, 미등록 이미지 불간섭 ⑤ image ID 고정(restart), baseline 이미지 고정·drift 경고·`--pin` ⑥ 자원 limit/reservation 분리, 수용 검사 P1(프록시·Driver 포함, MemTotal 기준), 서버 사양 재계산 ⑦ 마일스톤: M1은 REST 부분 설정, AC-28→M2, compact 기준 16개 초과(AC-23 17개), M1.5 완료 조건에 팀 서버 전환·실사용 포함, localhost 단계는 1인 사용 명시 ⑧ `--only` 규칙 재정의(dependsOn 폐쇄, Designer 프로토콜만 virtual 대체, passthrough 제외, 명시 옵션 우선) ⑨ 서버 baseline은 인라인 저장·서버 측 `${VAR}` 치환·GUI 변수 폼, `extends` 필드 정정 ⑩ 서비스 토큰 P1·owner kind ⑪ GC·저장소 한도 P1, 로컬 모드 GC 비활성 ⑫ `allowUnsafe`·privileged 등 admin 전용 필드, `pidsLimit` ⑬ swap P1 + 검증 후 중지·`503 swapping`·롤백·`swapping` 상태 ⑭ 준비도: 담당 모듈 = baseline serviceId, `overridden` 상태, 최신 판정 규칙, image ID 근거 ⑮ scope 밖 요청 기본 reject ⑯ 이벤트 `decidedBy/declared`, 메타데이터 기능 필드, Driver IP 사전 확보·토큰, violations request/response 차원, bypass 요청 비동기 검증 ⑰ 서비스 상세 '보낸 요청' 탭 ⑱ 남긴 리소스 24시간 TTL·한도 포함 ⑲ files uid/gid/mode·내용 가림·재주입 ⑳ CLI/API 목록 정리(extend, restart, adopt, baseline PATCH/DELETE, `owner=` 필터), FR-11.16/17 순서 ㉑ P0 축소: 서비스 토큰·GC·수용 검사·baseline diff·관리 자원/감사 화면·swap·JSON-RPC/WS 적합성 → P1. AC-38·41·44 수정, AC-45~47·AC-P1-12~15 추가 |
 | 0.7 | 통신 데이터 분석 보강: **내보내기 NDJSON/HAR P1→P0**(FR-7.9, 스트리밍, CLI `airsim export`, AC-48), **Run 아카이브**(FR-7.11, P1 — 종료 시 tar.zst, 90일 보존, 읽기 전용 복원), **전체 본문 보존**(FR-7.12, P1 — GridFS, `bodyRef`), **TCP 내용 캡처**(FR-7.13, P1 — 방향별 원본 바이트·hex 보기, 마스킹 불가 경고), **TCP 프로토콜 해석기**(FR-7.14, P2 — MongoDB·Redis·PostgreSQL). 이벤트 모델·필드 레퍼런스·API·GUI(FR-8.27 아카이브)·보안·NFR·마일스톤·리스크 갱신, AC-P1-16~18 |
 | 0.7.1 | docker 네트워크 검증 결과 반영(macOS Docker Desktop 29.8.2, 16/16 통과, `spikes/docker-network/`): gw-priority 불필요, 호스트 요청 판별 = Control 게이트웨이 소스 IP, DNS 스텁 동작·즉시 NXDOMAIN 필요, Linux 재검증 항목 명시 |
+| 0.8.1 | Q2~Q5 제안안 확정(2026-10-30), `SIM_IMAGE_GC_DAYS=0` 은 나이 조건 없음(FR-11.6b) |
 | 0.8 | M4 인수 기준 확정(2026-10-30): §13.3 AC-P2-1~12 신설(replicas, h2c, TLS 종단, 외부 egress 허용·보안, TCP 해석기 MongoDB/Redis/PostgreSQL, Replay, 부하 모드, MCP, Slack 알림, 회귀), §12 M4 행에 범위·단계(M4-A/B/C)·완료 조건, §14.2 Q9~Q13 결정(기본안 채택), 테스트 계층을 §13.4로 이동 |
 
