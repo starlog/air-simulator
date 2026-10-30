@@ -34,10 +34,10 @@ AC-P1-1..18 은 모두 통과하는 자동 테스트가 있습니다. 이 문서
 
 ## 2. 알려진 한계
 
-- fleet-gw 의 ws-stub 은 어떤 hello 토큰이든 받아들입니다. AC-P1-13 은 토큰이 **전송되는지**만 확인하며, 잘못된 토큰이 거절되는지는 확인하지 않습니다.
-- swap 을 virtual -> real 로 바꾸면 서비스 프록시는 재시작한 뒤에야 새 svc 네트워크에 바인딩됩니다.
+- fleet-gw 의 ws-stub 은 `WS_EXPECTED_TOKEN` 이 있을 때만 hello 토큰을 검사합니다(없으면 아무 토큰이나 허용). AC-P1-13 E2E 는 올바른 토큰 통과와 잘못된 토큰의 auth 실패를 모두 확인합니다.
+- swap 을 virtual -> real 로 바꾸면 컨트롤러가 서비스 프록시를 svc 서브넷이 든 env 로 다시 만들고(토큰·볼륨·expose 유지) ready 를 기다린 뒤 Target 으로 전환합니다. 이 동안 프록시가 잠깐 끊깁니다.
 - 프록시의 tcp-capture 단위 테스트는 IPv6 loopback(`::1`)이 필요합니다.
-- `test/e2e/helpers.js` 의 `stack.call()` 은 google 모드에서 expose URL 을 읽지 못합니다. 팀 테스트는 Bearer 토큰으로 직접 Run 을 조회합니다.
+- google 모드 E2E 는 `stack.withToken(token)` 으로 `api`/`call`/`expose` 를 Bearer 토큰에 묶어 씁니다.
 - `SIM_PROXY_SPOOL=false` 는 디스크 스풀을 끕니다 (M1 AC-22 테스트가 사용).
 
 ## 3. 아직 필요한 수동 GUI 확인
