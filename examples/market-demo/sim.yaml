@@ -1,0 +1,101 @@
+# Food delivery marketplace: ten Docker platforms joined by four REST, three JSON-RPC and two WebSocket protocols.
+#   portal -> gateway -> catalog -> inventory
+#                     -> orders  -> inventory (batch), payment -> ledger, dispatch -> courier-gw, notify-gw
+#                     -> dispatch, payment
+#   portal <-> notify-gw
+# T is 1.1.0 everywhere. catalog and ledger implement 1.1.0; the others implement 1.0.0, so what 1.1.0 added is simulated.
+apiVersion: airsim/v1
+name: market-demo
+protocols:
+  - { ref: Gateway API, version: 1.1.0 }
+  - { ref: Catalog API, version: 1.1.0 }
+  - { ref: Market Order API, version: 1.1.0 }
+  - { ref: Dispatch API, version: 1.1.0 }
+  - { ref: Market Payment RPC, version: 1.1.0 }
+  - { ref: Ledger RPC, version: 1.1.0 }
+  - { ref: Inventory RPC, version: 1.1.0 }
+  - { ref: Courier Realtime, version: 1.1.0 }
+  - { ref: Notification Hub, version: 1.1.0 }
+defaults:
+  resources: { memory: 256m, memoryReservation: 64m }
+services:
+  - id: portal
+    image: demo/mk-portal:1.0.0
+    serves: [{ protocol: http, port: 3000 }]
+    expose: [{ port: 3000 }]
+    env: { AUTO_TRAFFIC_MS: "5000" }
+    consumes: [gateway, notify-gw]
+    dependsOn:
+      - { service: gateway, condition: healthy }
+      - { service: notify-gw, condition: healthy }
+    ui: { group: 고객, order: 0 }
+  - id: gateway
+    image: demo/mk-gateway:1.0.0
+    serves: [{ protocol: Gateway API, port: 8080, systemPaths: [/health] }]
+    healthcheck: { http: { port: 8080, path: /health } }
+    consumes: [catalog, orders, dispatch, payment]
+    dependsOn:
+      - { service: catalog, condition: healthy }
+      - { service: orders, condition: healthy }
+    ui: { group: 고객, order: 1 }
+  - id: catalog
+    image: demo/mk-catalog:1.0.0
+    serves: [{ protocol: Catalog API, port: 8081, systemPaths: [/health] }]
+    healthcheck: { http: { port: 8081, path: /health } }
+    consumes: [inventory]
+    dependsOn:
+      - { service: inventory, condition: healthy }
+    ui: { group: 상품, order: 2 }
+  - id: inventory
+    image: demo/mk-inventory:1.0.0
+    serves: [{ protocol: Inventory RPC, port: 7003, systemPaths: [/health] }]
+    healthcheck: { http: { port: 7003, path: /health } }
+    ui: { group: 상품, order: 3 }
+  - id: orders
+    image: demo/mk-orders:1.0.0
+    serves: [{ protocol: Market Order API, port: 8082, systemPaths: [/health] }]
+    healthcheck: { http: { port: 8082, path: /health } }
+    consumes: [inventory, payment, dispatch, notify-gw]
+    dependsOn:
+      - { service: inventory, condition: healthy }
+      - { service: payment, condition: healthy }
+      - { service: dispatch, condition: healthy }
+      - { service: notify-gw, condition: healthy }
+    ui: { group: 주문·결제, order: 4 }
+  - id: payment
+    image: demo/mk-payment:1.0.0
+    serves: [{ protocol: Market Payment RPC, port: 7001, systemPaths: [/health] }]
+    healthcheck: { http: { port: 7001, path: /health } }
+    consumes: [ledger]
+    dependsOn:
+      - { service: ledger, condition: healthy }
+    ui: { group: 주문·결제, order: 5 }
+  - id: ledger
+    image: demo/mk-ledger:1.0.0
+    serves: [{ protocol: Ledger RPC, port: 7002, systemPaths: [/health] }]
+    healthcheck: { http: { port: 7002, path: /health } }
+    ui: { group: 주문·결제, order: 6 }
+  - id: dispatch
+    image: demo/mk-dispatch:1.0.0
+    serves: [{ protocol: Dispatch API, port: 8083, systemPaths: [/health] }]
+    healthcheck: { http: { port: 8083, path: /health } }
+    consumes: [courier-gw]
+    dependsOn:
+      - { service: courier-gw, condition: healthy }
+    ui: { group: 배달, order: 7 }
+  - id: courier-gw
+    image: demo/mk-courier-gw:1.0.0
+    serves: [{ protocol: Courier Realtime, port: 9001, systemPaths: [/health] }]
+    healthcheck: { http: { port: 9001, path: /health } }
+    simulation:
+      triggers:
+        - { message: "/fleets/{fleetId} › etaUpdated", interval: 6s }
+    ui: { group: 배달, order: 8 }
+  - id: notify-gw
+    image: demo/mk-notify-gw:1.0.0
+    serves: [{ protocol: Notification Hub, port: 9002, systemPaths: [/health] }]
+    healthcheck: { http: { port: 9002, path: /health } }
+    simulation:
+      triggers:
+        - { message: "/topics/{topic} › promoPublished", interval: 10s }
+    ui: { group: 알림, order: 9 }
