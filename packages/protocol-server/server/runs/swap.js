@@ -100,11 +100,12 @@ async function patchSwap(store, runId, swapId, patch) {
  *     snapshot(handle) -> previous state, setStatus(handle, status, reason?, extra?), control(handle, command),
  *     removeTarget(handle), ensureServiceNetwork(handle), applyPlan(handle, plan) -> revision,
  *     applyService(handle, state), startTarget(handle), targetHealth(handle) -> { state, ... },
- *     aborted(handle) -> boolean, finished(handle) }
+ *     aborted(handle) -> boolean, finished(handle), replicas?(handle) -> number }
  * @param {{ runId: string, serviceId: string, to: object, actor?: object, swapId?: string }} req
  * @returns {Promise<{ swapId: string, done: Promise<object> }>} resolves once validation passed and the swap
  *   started; `done` resolves with the final run.swaps record (never rejects).
- * @throws {HttpError} validation failures (nothing changed).
+ * @throws {HttpError} validation failures (nothing changed), 422 swap-replicas-unsupported when the service runs
+ *   more than one replica (M4 §S5).
  */
 export async function runSwap(ops, { runId, serviceId, to, actor, swapId } = {}) {
   const target = normalizeSwapTarget(to);
@@ -115,6 +116,14 @@ export async function runSwap(ops, { runId, serviceId, to, actor, swapId } = {})
   let from;
   let record;
   try {
+    // Replicas (M4 §S5): a service with more than one Target replica cannot be swapped.
+    const replicas = typeof ops.replicas === 'function' ? Number(ops.replicas(h)) || 1 : 1;
+    if (replicas > 1) {
+      throw new HttpError(422, 'swap-replicas-unsupported', `service ${serviceId} runs ${replicas} replicas; swap supports single-replica services only`, {
+        serviceId,
+        replicas,
+      });
+    }
     // 1. Validation: nothing changes on failure.
     candidate = await ops.validate(h, target);
     from = ops.snapshot(h);

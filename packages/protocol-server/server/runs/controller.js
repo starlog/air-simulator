@@ -17,7 +17,7 @@ import { compilePlan } from '../compiler/index.js';
 import { imagePlatform } from '../images/index.js';
 import { runSwap } from './swap.js';
 import { auditTarget, startAuditLoop, AUDIT_INTERVAL_MS } from './audit.js';
-import { interfacesEnv } from './topology.js';
+import { interfacesEnv, applyReplicas, replicaTargets, replicaCountOf, withReplicas } from './topology.js';
 import { ENC_PREFIX } from '../secrets/index.js';
 
 export const RUN_LABEL = 'io.aircode.sim.run';
@@ -37,7 +37,8 @@ const TRANSITIONS = {
   stopped: [],
   failed: [],
 };
-const BAD_SERVICE = new Set(['unhealthy', 'exited', 'violation', 'restarting', 'proxy-failed']);
+// 'degraded': a service with replicas > 1 where only some replicas are healthy (M4 §S5).
+const BAD_SERVICE = new Set(['unhealthy', 'exited', 'violation', 'restarting', 'proxy-failed', 'degraded']);
 /** Container event actions the controller reacts to (FR-8.17, AC-13). */
 export const WATCHED_EVENTS = ['die', 'start', 'restart', 'health_status', 'oom'];
 /** Restart policy of the air-proxy containers (see proxyBaseSpec). */
@@ -289,7 +290,10 @@ export function createRunController(ctx) {
       imageRef: prepSvc?.image?.ref ?? svcCfg.image ?? null,
       imageHealthcheck: !!prepSvc?.image?.healthcheck,
       proxyId: null,
-      targetId: null,
+      targetId: null, // replica 0
+      replicaCount: replicaCountOf(svcCfg), // M4 §S5: Target replicas (1 = M3 behaviour)
+      targetIds: [], // replicas > 1 only: container id per replica (index = replica)
+      replicaStates: [], // replicas > 1 only: [{ state, restarts, exitCode? }] per replica
       status: 'created',
       busy: false,
       restartCount: 0, // Docker RestartCount of the current Target container (as last seen)
@@ -317,7 +321,20 @@ export function createRunController(ctx) {
       s.restartCount = rec?.restartCount ?? 0;
       rt.services.set(svcCfg.id, s);
       if (s.proxyId) track(rt, s.proxyId, topo?.containers?.proxy, 'proxy', svcCfg.id);
-      if (s.targetId) track(rt, s.targetId, topo?.containers?.target, 'target', svcCfg.id);
+      if (s.replicaCount > 1) {
+        // Every replica is adopted (reconcile after a server restart, M4 §S5).
+        const reps = repsOf(s);
+        s.targetIds = Array.isArray(rec?.docker?.targetIds) ? rec.docker.targetIds.slice() : s.targetId ? [s.targetId] : [];
+        if (!s.targetId && s.targetIds[0]) s.targetId = s.targetIds[0];
+        const recReplicas = Array.isArray(rec?.replicas) ? rec.replicas : [];
+        s.replicaStates = s.targetIds.map((_, i) => {
+          const r = recReplicas.find((x) => x?.replica === i);
+          return { state: r?.state ?? 'starting', restarts: r?.restarts ?? 0 };
+        });
+        s.targetIds.forEach((id, i) => {
+          if (id) track(rt, id, reps[i]?.name ?? topo?.containers?.target, 'target', svcCfg.id);
+        });
+      } else if (s.targetId) track(rt, s.targetId, topo?.containers?.target, 'target', svcCfg.id);
     }
     const drv = byId.get('driver');
     if (drv?.docker?.proxyId) {
@@ -533,12 +550,16 @@ export function createRunController(ctx) {
     };
   }
 
-  function targetSpec(rt, s) {
+  /**
+   * Container spec of one Target replica.
+   * @param {object} [rep] replica `{ name, ip, aliases }` (replicaTargets); default = replica 0 (M3 shape).
+   */
+  function targetSpec(rt, s, rep) {
     const c = s.cfg;
     const svcNet = s.topo.networks.svc;
     const res = c.resources || {};
     return {
-      name: s.topo.containers.target,
+      name: rep?.name ?? s.topo.containers.target,
       image: s.imageId || s.imageRef,
       env: targetEnv(c, ctx.secrets),
       ...(c.command?.length ? { cmd: c.command } : {}),
@@ -548,7 +569,9 @@ export function createRunController(ctx) {
       ...(c.tmpfs && Object.keys(c.tmpfs).length ? { tmpfs: { ...c.tmpfs } } : {}),
       // Config labels first: the controller labels always win (io.aircode.* keys are rejected by validation).
       labels: { ...(c.labels || {}), ...labels(rt.runId, s.serviceId, 'target') },
-      network: { name: svcNet.name, ip: svcNet.targetIp, aliases: [s.topo.targetAlias || 'target'] },
+      network: rep
+        ? { name: svcNet.name, ip: rep.ip, aliases: rep.aliases }
+        : { name: svcNet.name, ip: svcNet.targetIp, aliases: [s.topo.targetAlias || 'target'] },
       // DNS stub (§S5): the Target resolves names through its own proxy's svc IP.
       ...(dnsStubEnabled() && svcNet.proxyIp ? { dns: [svcNet.proxyIp] } : {}),
       resources: {
@@ -566,6 +589,7 @@ export function createRunController(ctx) {
    * @param {{ status?: string|null }} [o] service status to announce (null = keep the current one, e.g. 'swapping').
    */
   async function createTarget(rt, s, { status = 'starting' } = {}) {
+    if (s.replicaCount > 1) return createReplicas(rt, s, { status });
     const id = await docker().createContainer(targetSpec(rt, s));
     track(rt, id, s.topo.containers.target, 'target', s.serviceId);
     s.targetId = id;
@@ -575,6 +599,61 @@ export function createRunController(ctx) {
     if (status) await setServiceStatus(rt, s.serviceId, status, null, { 'docker.targetId': id });
     else await store().services.upsert(rt.runId, s.serviceId, { 'docker.targetId': id });
     return id;
+  }
+
+  /** Target replicas `[{ replica, name, ip, aliases }]` of a service (one entry for replicas 1). */
+  function repsOf(s) {
+    return replicaTargets(s.replicaCount > 1 ? withReplicas(s.topo, s.replicaCount) : s.topo);
+  }
+
+  /** Container ids of every Target of a service (replicas > 1: all replicas; otherwise the single Target). */
+  function targetIdsOf(s) {
+    if (s.replicaCount > 1) return s.targetIds.filter(Boolean);
+    return s.targetId ? [s.targetId] : [];
+  }
+
+  /** `services.replicas` documents (M4 §S5): [{ replica, containerId, ip, state, restarts }]. */
+  function replicaDocs(s) {
+    const reps = repsOf(s);
+    return reps.map((r, i) => ({
+      replica: i,
+      containerId: s.targetIds[i] ?? null,
+      ip: r.ip,
+      state: s.replicaStates[i]?.state ?? 'created',
+      restarts: s.replicaStates[i]?.restarts ?? 0,
+    }));
+  }
+
+  /** Creates, fills (files) and starts every Target replica of a service with replicas > 1 (M4 §S5). */
+  async function createReplicas(rt, s, { status = 'starting' } = {}) {
+    const reps = repsOf(s);
+    s.targetIds = [];
+    s.replicaStates = [];
+    for (const rep of reps) {
+      const id = await docker().createContainer(targetSpec(rt, s, rep));
+      track(rt, id, rep.name, 'target', s.serviceId);
+      s.targetIds[rep.replica] = id;
+      s.replicaStates[rep.replica] = { state: 'starting', restarts: 0 };
+      if (rep.replica === 0) s.targetId = id;
+      if (s.cfg.files?.length) await docker().putFiles(id, toTarFiles(s.cfg.files));
+      await docker().start(id);
+    }
+    markImageUsed(s.imageId);
+    const patch = { 'docker.targetId': s.targetId, 'docker.targetIds': s.targetIds.slice(), replicas: replicaDocs(s) };
+    if (status) await setServiceStatus(rt, s.serviceId, status, null, patch);
+    else await store().services.upsert(rt.runId, s.serviceId, patch);
+    return s.targetId;
+  }
+
+  /** Stops and removes every Target replica of a service (restartService). */
+  async function removeTargets(rt, s) {
+    for (const id of targetIdsOf(s)) {
+      await docker().stop(id, graceSec(s.cfg.stopGracePeriod)).catch(() => {});
+      await docker().remove(id, { force: true });
+      rt.resources.containers.delete(id);
+    }
+    s.targetId = null;
+    s.targetIds = [];
   }
 
   /** Image GC input (§S5, §S10): best effort, never blocks or fails a start. */
@@ -614,12 +693,83 @@ export function createRunController(ctx) {
   }
 
   /**
+   * Service state of replica states (M4 §S5): `healthy` when all replicas are healthy, `degraded` when some are,
+   * `starting` while none is healthy and all are still starting, `unhealthy` otherwise.
+   * @param {Array<{ state: string }>} states
+   */
+  function aggregateReplicas(states) {
+    const healthy = states.filter((r) => r.state === 'healthy').length;
+    if (states.length && healthy === states.length) return 'healthy';
+    if (healthy > 0) return 'degraded';
+    if (states.length && states.every((r) => r.state === 'starting')) return 'starting';
+    return 'unhealthy';
+  }
+
+  /**
+   * Probes every replica of a service with replicas > 1.
+   * @param {Array<object|null>} [inspects] inspect results by replica (null = container missing).
+   * @returns {Promise<{ state: string, restarts: number, replicas: Array<{ state: string, restarts: number,
+   *   exitCode?: number|null, error?: string }> }>}
+   */
+  async function probeReplicas(rt, s, inspects) {
+    const replicas = [];
+    const reps = repsOf(s);
+    for (let i = 0; i < reps.length; i += 1) {
+      const id = s.targetIds[i];
+      let r;
+      if (!id) r = { state: 'exited', exitCode: null, restarts: 0, error: 'container-missing' };
+      else {
+        try {
+          const inspect = inspects ? inspects[i] : await docker().inspectContainer(id);
+          r = inspect ? await probeHealth(rt, s, inspect) : { state: 'exited', exitCode: null, restarts: 0, error: 'container-missing' };
+        } catch (err) {
+          r = { state: 'exited', exitCode: null, restarts: 0, error: err?.message || String(err) };
+        }
+      }
+      replicas.push(r);
+    }
+    const restarts = replicas.reduce((sum, r) => sum + (Number(r.restarts) || 0), 0);
+    return { state: aggregateReplicas(replicas), restarts, replicas };
+  }
+
+  /** Stores the replica states of a probe on the runtime; true when they changed. */
+  function noteReplicas(s, replicas) {
+    const next = replicas.map((r) => ({ state: r.state, restarts: Number(r.restarts) || 0 }));
+    const changed = JSON.stringify(next) !== JSON.stringify(s.replicaStates.map((r) => ({ state: r?.state, restarts: Number(r?.restarts) || 0 })));
+    s.replicaStates = next;
+    return changed;
+  }
+
+  /** Startup health of a service with replicas > 1 (see targetHealth). */
+  async function replicasHealth(rt, s) {
+    const deadline = Date.now() + (Number(s.cfg.startupTimeout) || 120000);
+    const policy = restartPolicy(s.cfg.restart);
+    const final = (r) => r.state === 'healthy'
+      || (r.state === 'exited' && (policy.name === 'no' || (policy.maximumRetryCount > 0 && (r.restarts ?? 0) >= policy.maximumRetryCount)));
+    for (;;) {
+      if (rt.stopRequested || rt.closed) return { state: 'aborted' };
+      const h = await probeReplicas(rt, s);
+      if (rt.stopRequested || rt.closed) return { state: 'aborted' };
+      noteReplicas(s, h.replicas);
+      if (h.state === 'healthy') return h;
+      const someHealthy = h.replicas.some((r) => r.state === 'healthy');
+      if (h.replicas.every(final)) {
+        const exited = h.replicas.find((r) => r.state === 'exited');
+        return { ...h, state: someHealthy ? 'degraded' : 'exited', exitCode: exited?.exitCode ?? null, ...(exited?.error ? { error: exited.error } : {}) };
+      }
+      if (Date.now() >= deadline) return { ...h, state: someHealthy ? 'degraded' : 'unhealthy', reason: 'startup-timeout' };
+      await sleep(opts.healthPollMs);
+    }
+  }
+
+  /**
    * Polls the Target health until it is known, without changing the service status.
    * @returns {Promise<{ state: 'healthy'|'exited'|'unhealthy'|'aborted', restarts?: number, exitCode?: number|null,
    *   error?: string, reason?: string }>}
    */
   async function targetHealth(rt, s) {
     if (s.virtual) return { state: 'healthy', restarts: 0 };
+    if (s.replicaCount > 1) return replicasHealth(rt, s);
     const deadline = Date.now() + (Number(s.cfg.startupTimeout) || 120000);
     for (;;) {
       if (rt.stopRequested || rt.closed) return { state: 'aborted' };
@@ -644,15 +794,22 @@ export function createRunController(ctx) {
     if (s.virtual) return 'healthy';
     const h = await targetHealth(rt, s);
     if (h.state === 'aborted') return 'aborted';
+    // Replicas (M4 §S5): the per-replica states go with the service status.
+    const rx = s.replicaCount > 1 ? { replicas: replicaDocs(s) } : {};
     if (h.state === 'healthy') {
-      await setServiceStatus(rt, s.serviceId, 'healthy', null, { restartCount: h.restarts ?? 0 });
+      await setServiceStatus(rt, s.serviceId, 'healthy', null, { restartCount: h.restarts ?? 0, ...rx });
       return 'healthy';
     }
+    if (h.state === 'degraded') {
+      const bad = (h.replicas || []).map((r, i) => (r.state === 'healthy' ? null : `r${i}:${r.state}`)).filter(Boolean);
+      await setServiceStatus(rt, s.serviceId, 'degraded', `replicas not healthy: ${bad.join(', ')}`, { restartCount: h.restarts ?? 0, ...rx });
+      return 'degraded';
+    }
     if (h.state === 'exited') {
-      await setServiceStatus(rt, s.serviceId, 'exited', h.error || `exited with code ${h.exitCode}`, { exitCode: h.exitCode ?? null, restartCount: h.restarts ?? 0 });
+      await setServiceStatus(rt, s.serviceId, 'exited', h.error || `exited with code ${h.exitCode}`, { exitCode: h.exitCode ?? null, restartCount: h.restarts ?? 0, ...rx });
       return 'exited';
     }
-    await setServiceStatus(rt, s.serviceId, 'unhealthy', 'startup-timeout');
+    await setServiceStatus(rt, s.serviceId, 'unhealthy', 'startup-timeout', rx);
     return 'unhealthy';
   }
 
@@ -668,7 +825,8 @@ export function createRunController(ctx) {
 
   async function persistPrepared(rt, prep) {
     const { runId } = rt;
-    const topo = prep.topology;
+    // Replica names/IPs (M4 §S5) are derived from the service configs (no-op without replicas > 1).
+    const topo = applyReplicas(prep.topology, rt.config.services || []);
     rt.topology = topo;
     rt.proxyImageId = prep.proxyImage?.id || null;
     const network = {
@@ -684,6 +842,7 @@ export function createRunController(ctx) {
       const t = topo.services.find((x) => x.serviceId === svcCfg.id);
       const s = serviceRuntime(svcCfg, p, t);
       rt.services.set(svcCfg.id, s);
+      const multi = s.replicaCount > 1;
       await store().services.upsert(runId, svcCfg.id, {
         virtual: !!svcCfg.virtual,
         role: 'service',
@@ -692,8 +851,16 @@ export function createRunController(ctx) {
         serves: p.serves,
         planRevision: 1,
         restarts: 0,
-        docker: { simIp: t.networks.sim.ip, ctlIp: t.networks.ctl.ip, targetIp: t.networks.svc?.targetIp ?? null, proxyId: null, targetId: null },
+        docker: {
+          simIp: t.networks.sim.ip,
+          ctlIp: t.networks.ctl.ip,
+          targetIp: t.networks.svc?.targetIp ?? null,
+          proxyId: null,
+          targetId: null,
+          ...(multi ? { targetIds: [] } : {}),
+        },
         containers: t.containers,
+        ...(multi ? { replicas: replicaDocs(s) } : {}),
       });
       await store().plans.save(p.plan);
       await setServiceStatus(rt, svcCfg.id, 'created');
@@ -747,13 +914,15 @@ export function createRunController(ctx) {
       checkStop(rt);
       const t = s.topo;
       const token = await ctx.ingest.issueToken(runId, s.serviceId);
+      // Replicas (M4 §S5, §X5): the proxy balances over every Target IP.
+      const targetHosts = s.replicaCount > 1 ? { AIRSIM_TARGET_HOSTS: JSON.stringify(repsOf(s).map((r) => r.ip)) } : {};
       const spec = proxyBaseSpec(rt, {
         name: t.containers.proxy,
         serviceId: s.serviceId,
         role: 'proxy',
         token,
         mode: 'proxy',
-        subnetsEnv: interfacesEnv(t, topology),
+        subnetsEnv: { ...interfacesEnv(t, topology), ...targetHosts },
         ctl: t.networks.ctl,
         publish: publishBy.get(s.serviceId),
       });
@@ -819,7 +988,8 @@ export function createRunController(ctx) {
   async function expectHealthy(rt, s) {
     const r = await untilStop(rt, healthOf(rt, s.serviceId));
     if (r === 'aborted') throw STOP;
-    if (r !== 'healthy' && s.cfg.failFast !== false) {
+    // A degraded service (some replicas healthy) still serves: it degrades the run but never fails it.
+    if (r !== 'healthy' && r !== 'degraded' && s.cfg.failFast !== false) {
       throw new HttpError(504, 'service-unhealthy', `service ${s.serviceId} is ${r} (failFast)`, { serviceId: s.serviceId, outcome: r });
     }
     return r;
@@ -1053,6 +1223,7 @@ export function createRunController(ctx) {
    */
   async function checkService(rt, s) {
     if (s.virtual || !s.targetId || s.busy || s.status === 'violation') return null;
+    if (s.replicaCount > 1) return checkReplicas(rt, s);
     const onViolation = rt.config?.run?.audit?.onViolation || 'stop';
     let inspect;
     try {
@@ -1090,6 +1261,56 @@ export function createRunController(ctx) {
         restartCount: h.restarts ?? 0,
         ...(h.exitCode !== undefined ? { exitCode: h.exitCode } : {}),
       });
+    }
+    return h;
+  }
+
+  /**
+   * checkService of a service with replicas > 1 (M4 §S5): audits every replica, aggregates their health
+   * (healthy / degraded / unhealthy) and keeps `services.replicas` current.
+   * @returns {Promise<object|null>} { state, restarts, replicas } or null (skipped / violation).
+   */
+  async function checkReplicas(rt, s) {
+    const onViolation = rt.config?.run?.audit?.onViolation || 'stop';
+    const ids = s.targetIds.slice();
+    const inspects = [];
+    for (const id of ids) {
+      try {
+        inspects.push(id ? await docker().inspectContainer(id) : null);
+      } catch {
+        inspects.push(null); // missing replica: counted as exited below
+      }
+    }
+    if (s.busy || s.status === 'violation') return null; // a manual restart began meanwhile
+    const violations = [];
+    inspects.forEach((inspect, replica) => {
+      if (!inspect) return;
+      for (const v of auditTarget(inspect, s.topo.networks.svc.name)) violations.push({ ...v, replica });
+    });
+    if (violations.length) {
+      await setServiceStatus(rt, s.serviceId, 'violation', [...new Set(violations.map((v) => v.code))].join(','), { violations });
+      publish(rt.runId, 'alert', { kind: 'audit-violation', serviceId: s.serviceId, violations, action: onViolation });
+      await recomputeRunStatus(rt);
+      if (onViolation === 'stop') {
+        for (const replica of new Set(violations.map((v) => v.replica))) {
+          try {
+            await docker().stop(ids[replica], graceSec(s.cfg.stopGracePeriod));
+          } catch (err) {
+            log.warn?.({ runId: rt.runId, serviceId: s.serviceId, replica, err: err.message }, 'violating target stop failed');
+          }
+        }
+      }
+      return null;
+    }
+    const h = await probeReplicas(rt, s, inspects);
+    if (s.busy || s.status === 'violation') return null;
+    const replicasChanged = noteReplicas(s, h.replicas);
+    s.restartCount = h.restarts;
+    const next = h.state === 'starting' ? null : h.state;
+    if (next && next !== s.status && !(s.status === 'starting' && next === 'unhealthy')) {
+      await setServiceStatus(rt, s.serviceId, next, null, { restartCount: h.restarts, replicas: replicaDocs(s) });
+    } else if (replicasChanged) {
+      await store().services.upsert(rt.runId, s.serviceId, { replicas: replicaDocs(s), restartCount: h.restarts });
     }
     return h;
   }
@@ -1208,7 +1429,7 @@ export function createRunController(ctx) {
     if (runLabel && runLabel !== rt.runId) return null;
     const id = ev?.Actor?.ID || ev?.id || null;
     for (const s of rt.services.values()) {
-      if (id && s.targetId === id) return { s, role: 'target', id };
+      if (id && (s.targetId === id || (s.replicaCount > 1 && s.targetIds.includes(id)))) return { s, role: 'target', id };
       if (id && s.proxyId === id) return { s, role: 'proxy', id };
     }
     if (runLabel !== rt.runId) return null;
@@ -1217,7 +1438,8 @@ export function createRunController(ctx) {
     if (!s || (role !== 'target' && role !== 'proxy')) return null;
     // A container of this service that is no longer the current one (e.g. replaced by restartService).
     const current = role === 'target' ? s.targetId : s.proxyId;
-    if (current && id && current !== id) return null;
+    if (role === 'target' && s.replicaCount > 1 && id && !s.targetIds.includes(id)) return null;
+    if (current && id && current !== id && !(role === 'target' && s.replicaCount > 1)) return null;
     if (!current) return null;
     return { s, role, id };
   }
@@ -1244,7 +1466,8 @@ export function createRunController(ctx) {
         s.oom = true;
         return;
       }
-      if (kind === 'die') await handleTargetDie(rt, s, id, ev);
+      if (s.replicaCount > 1) await handleReplicaEvent(rt, s);
+      else if (kind === 'die') await handleTargetDie(rt, s, id, ev);
       else if (kind === 'start' || kind === 'restart') await handleTargetStart(rt, s, id);
       else await checkService(rt, s); // health_status and anything else: re-check now
     }
@@ -1298,6 +1521,23 @@ export function createRunController(ctx) {
     }
   }
 
+  /** A probe result that is still settling (a starting Target, or a starting/restarting replica). */
+  function pending(h) {
+    if (!h) return false;
+    if (h.state === 'starting') return true;
+    return Array.isArray(h.replicas) && h.replicas.some((r) => r.state === 'starting' || r.state === 'restarting');
+  }
+
+  /**
+   * Any container event of a replica (die, start, restart, health_status): re-derive the aggregated state from
+   * Docker and follow the health of replicas that are coming back (M4 §S5).
+   */
+  async function handleReplicaEvent(rt, s) {
+    s.oom = false;
+    const h = await checkService(rt, s);
+    if (pending(h) && s.targetId) followHealth(rt, s, s.targetId);
+  }
+
   /** Polls a freshly (re)started Target until its health is known (proxy-side healthchecks emit no Docker event). */
   function followHealth(rt, s, id) {
     if (s.following === id) return;
@@ -1315,9 +1555,10 @@ export function createRunController(ctx) {
             return;
           }
           const h = await checkService(rt, s);
-          if (!h || h.state !== 'starting') done = true;
+          if (!pending(h)) done = true;
           else if (Date.now() >= deadline) {
-            await setServiceStatus(rt, s.serviceId, 'unhealthy', 'startup-timeout');
+            // Replicas: the aggregated status (degraded/unhealthy) is already set; stop following.
+            if (h.state === 'starting') await setServiceStatus(rt, s.serviceId, 'unhealthy', 'startup-timeout');
             done = true;
           }
           await recomputeRunStatus(rt);
@@ -1353,7 +1594,7 @@ export function createRunController(ctx) {
         return;
       }
       const h = await checkService(rt, s);
-      if (h?.state === 'starting' && s.targetId) followHealth(rt, s, s.targetId);
+      if (pending(h) && s.targetId) followHealth(rt, s, s.targetId);
     }
   }
 
@@ -1783,6 +2024,7 @@ export function createRunController(ctx) {
     targetHealth: (h) => targetHealth(h.rt, h.s),
     aborted: (h) => !!(h.rt.stopRequested || h.rt.closed),
     finished: swapFinished,
+    replicas: (h) => h.s.replicaCount, // > 1 -> 422 swap-replicas-unsupported (M4 §S5)
   };
 
   /**
@@ -1816,7 +2058,7 @@ export function createRunController(ctx) {
       ...(dryRun ? {} : { runId: prep.runId }),
       services: prep.services.map((s) => ({ serviceId: s.serviceId, virtual: s.virtual, image: s.image, metadata: s.metadata, serves: s.serves, plan: s.plan })),
       protocols: prep.protocols,
-      topology: prep.topology,
+      topology: applyReplicas(prep.topology, config?.services || []),
       warnings: prep.warnings,
     };
   }
@@ -1917,12 +2159,8 @@ export function createRunController(ctx) {
     if (s.busy) throw new HttpError(409, 'service-busy', `Service ${serviceId} is already restarting`);
     s.busy = true;
     try {
-      if (s.targetId) {
-        await docker().stop(s.targetId, graceSec(s.cfg.stopGracePeriod)).catch(() => {});
-        await docker().remove(s.targetId, { force: true });
-        rt.resources.containers.delete(s.targetId);
-        s.targetId = null;
-      }
+      // Every replica is removed and recreated (M4 §S5); replicas 1 = the single Target.
+      await removeTargets(rt, s);
       const rec = await store().services.get(runId, serviceId);
       await setServiceStatus(rt, serviceId, 'restarting', 'restart requested');
       await createTarget(rt, s); // pinned image ID, files re-injected
@@ -1934,7 +2172,13 @@ export function createRunController(ctx) {
     healthOf(rt, serviceId)
       .then(() => recomputeRunStatus(rt))
       .catch((err) => log.warn?.({ runId, serviceId, err: err.message }, 'health after restart failed'));
-    return { runId, serviceId, containerId: s.targetId, imageId: s.imageId };
+    return {
+      runId,
+      serviceId,
+      containerId: s.targetId,
+      ...(s.replicaCount > 1 ? { containerIds: s.targetIds.slice() } : {}),
+      imageId: s.imageId,
+    };
   }
 
   async function deleteRun(runId) {

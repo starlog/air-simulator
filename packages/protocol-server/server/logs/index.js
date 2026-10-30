@@ -28,8 +28,11 @@ function splitLines(out) {
  *   stop: () => Promise<void>,
  *   pollOnce: () => Promise<void>,
  *   list: (runId: string, serviceId: string, opts?: { tail?: number, since?: string,
- *     container?: 'target'|'proxy' }) => Promise<{ items: Array<{ ts: string, stream: string, line: string }> }>
+ *     container?: 'target'|'proxy' }) => Promise<{ items: Array<{ ts: string, stream: string, line: string,
+ *     replica?: number }> }>
  * }}
+ *   Services with replicas > 1 (`docker.targetIds`) collect every replica's Target; their rows (and items) carry
+ *   `replica`. Replicas 1 rows look exactly as in M3.
  */
 export function createLogs(ctx) {
   const col = () => ctx.db.collection(COLLECTION);
@@ -59,7 +62,7 @@ export function createLogs(ctx) {
   }
 
   async function pollContainer(target) {
-    const { id, runId, serviceId, container, exited } = target;
+    const { id, runId, serviceId, container, exited, replica } = target;
     let st = state.get(id);
     if (!st) {
       st = { sinceSec: undefined, skip: 0, done: false };
@@ -71,7 +74,9 @@ export function createLogs(ctx) {
     const fresh = lines.slice(st.skip);
     if (fresh.length) {
       const ts = new Date();
-      await col().insertMany(fresh.map((line) => ({ runId, serviceId, container, ts, stream: 'stdout', line })), { ordered: true });
+      // Target replicas of a service with replicas > 1 carry their replica index (M4 §S5).
+      const extra = replica !== undefined ? { replica } : {};
+      await col().insertMany(fresh.map((line) => ({ runId, serviceId, container, ...extra, ts, stream: 'stdout', line })), { ordered: true });
       st.skip += fresh.length;
     } else if (!exited) {
       // Idle: move the window to the current second so later reads stay small. The baseline count is read
@@ -84,12 +89,24 @@ export function createLogs(ctx) {
 
   async function targets() {
     const docs = await ctx.db.collection('services').find({
-      $or: [{ 'docker.targetId': { $type: 'string' } }, { 'docker.proxyId': { $type: 'string' } }],
+      $or: [
+        { 'docker.targetId': { $type: 'string' } },
+        { 'docker.targetIds': { $type: 'string' } },
+        { 'docker.proxyId': { $type: 'string' } },
+      ],
     }).toArray();
     const out = [];
     for (const d of docs) {
       const exited = DONE_STATUSES.has(d.status);
-      if (d.docker?.targetId) out.push({ id: d.docker.targetId, runId: d.runId, serviceId: d.serviceId, container: 'target', exited });
+      const ids = Array.isArray(d.docker?.targetIds) ? d.docker.targetIds : [];
+      if (ids.length > 1) {
+        // Replicas (M4 §S5): every replica's Target, rows tagged with the replica index.
+        ids.forEach((id, replica) => {
+          if (typeof id === 'string' && id) out.push({ id, runId: d.runId, serviceId: d.serviceId, container: 'target', replica, exited });
+        });
+      } else if (d.docker?.targetId) {
+        out.push({ id: d.docker.targetId, runId: d.runId, serviceId: d.serviceId, container: 'target', exited });
+      }
       if (d.docker?.proxyId) out.push({ id: d.docker.proxyId, runId: d.runId, serviceId: d.serviceId, container: 'proxy', exited });
     }
     return out;
@@ -168,7 +185,14 @@ export function createLogs(ctx) {
       }
       const rows = await col().find(filter).sort({ ts: -1, _id: -1 }).limit(tail).toArray();
       rows.reverse();
-      return { items: rows.map((r) => ({ ts: new Date(r.ts).toISOString(), stream: r.stream, line: r.line })) };
+      return {
+        items: rows.map((r) => ({
+          ts: new Date(r.ts).toISOString(),
+          stream: r.stream,
+          line: r.line,
+          ...(typeof r.replica === 'number' ? { replica: r.replica } : {}),
+        })),
+      };
     },
   };
 }

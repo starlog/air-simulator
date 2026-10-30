@@ -2,6 +2,8 @@
 import { HttpError } from '../errors.js';
 
 const MAX_SERVICES = 61;
+/** Highest replica count of one service (config-schema MAX_REPLICAS; replica IPs svc start+3 .. start+10). */
+export const MAX_REPLICAS = 8;
 
 function ipToInt(ip) {
   const p = String(ip).split('.').map(Number);
@@ -37,6 +39,92 @@ function allocateRunSubnet(pool, usedSubnets) {
   throw new HttpError(422, 'topology-invalid', `no free /20 subnet left in pool ${pool}`);
 }
 
+/**
+ * Replica count of a service config: 1 unless `replicas` is an integer > 1 (virtual services have no Target).
+ * @param {object} svc service config (or topology input).
+ * @returns {number}
+ */
+export function replicaCountOf(svc) {
+  if (!svc || svc.virtual) return 1;
+  const n = Number(svc.replicas);
+  return Number.isInteger(n) && n > 1 ? Math.min(n, MAX_REPLICAS) : 1;
+}
+
+/** Container name of replica `i` (replica 0 keeps the M3 name). */
+export function replicaContainerName(baseName, i) {
+  return i === 0 ? baseName : `${baseName}-r${i}`;
+}
+
+/** Network alias of replica `i` on the service network (replica 0 keeps `target`). */
+export function replicaAlias(targetAlias, i) {
+  const base = targetAlias || 'target';
+  return i === 0 ? base : `${base}-r${i}`;
+}
+
+/**
+ * Adds the replica fields to one service topology entry (only when replicas > 1; replicas 1 stays M3-shaped):
+ * `replicas: n`, `containers.targets: [names]`, `networks.svc.targetIps: [ips]` (svc start+3+i).
+ * @param {object} serviceTopo one entry of planTopology().services.
+ * @param {number} replicas
+ * @returns {object} the same entry (replicas 1 or virtual) or a new one.
+ */
+export function withReplicas(serviceTopo, replicas) {
+  const n = Number.isInteger(replicas) && replicas > 1 ? Math.min(replicas, MAX_REPLICAS) : 1;
+  if (n <= 1 || !serviceTopo || serviceTopo.virtual || !serviceTopo.networks?.svc || !serviceTopo.containers?.target) {
+    return serviceTopo;
+  }
+  const base = ipToInt(serviceTopo.networks.svc.targetIp);
+  return {
+    ...serviceTopo,
+    replicas: n,
+    containers: {
+      ...serviceTopo.containers,
+      targets: Array.from({ length: n }, (_, i) => replicaContainerName(serviceTopo.containers.target, i)),
+    },
+    networks: {
+      ...serviceTopo.networks,
+      svc: { ...serviceTopo.networks.svc, targetIps: Array.from({ length: n }, (_, i) => intToIp(base + i)) },
+    },
+  };
+}
+
+/**
+ * Applies the `replicas` of the service configs to a planned topology (idempotent; services with replicas 1
+ * are left untouched, so a config without replicas keeps the M3 topology).
+ * @param {object} topology planTopology() result.
+ * @param {object[]} services service configs ({ id, virtual, replicas }).
+ * @returns {object} topology.
+ */
+export function applyReplicas(topology, services = []) {
+  if (!topology?.services) return topology;
+  const counts = new Map((services || []).map((s) => [s?.id, replicaCountOf(s)]));
+  if (![...counts.values()].some((n) => n > 1)) return topology;
+  return {
+    ...topology,
+    services: topology.services.map((t) => withReplicas(t, counts.get(t.serviceId) ?? 1)),
+  };
+}
+
+/**
+ * Target replicas of one service topology entry: `[{ replica, name, ip, aliases }]` (one entry for replicas 1,
+ * none for a virtual service).
+ * @param {object} serviceTopo one entry of planTopology().services.
+ * @returns {Array<{ replica: number, name: string, ip: string, aliases: string[] }>}
+ */
+export function replicaTargets(serviceTopo) {
+  if (!serviceTopo || serviceTopo.virtual || !serviceTopo.networks?.svc) return [];
+  const svc = serviceTopo.networks.svc;
+  const name = serviceTopo.containers?.target;
+  const n = Number.isInteger(serviceTopo.replicas) && serviceTopo.replicas > 1 ? serviceTopo.replicas : 1;
+  const base = ipToInt(svc.targetIp);
+  return Array.from({ length: n }, (_, i) => ({
+    replica: i,
+    name: serviceTopo.containers?.targets?.[i] ?? replicaContainerName(name, i),
+    ip: svc.targetIps?.[i] ?? intToIp(base + i),
+    aliases: [replicaAlias(serviceTopo.targetAlias, i)],
+  }));
+}
+
 function listenerMode(serve) {
   if (serve.protocol === 'tcp') return 'tcp';
   if (serve.protocol === 'http') return 'http';
@@ -45,7 +133,8 @@ function listenerMode(serve) {
 
 /**
  * Plans the topology of a Run.
- * @param {object} input { runId, services, pool, usedSubnets, withDriver }.
+ * @param {object} input { runId, services, pool, usedSubnets, withDriver }; a service with `replicas` > 1 gets
+ *   `replicas`, `containers.targets` and `networks.svc.targetIps` (§S5).
  * @returns {object} { runId, subnet, ctlGateway, simGateway, networks, driver, services }.
  */
 export function planTopology({ runId, services = [], pool = '10.231.0.0/16', usedSubnets = [], withDriver = true } = {}) {
@@ -116,6 +205,7 @@ export function planTopology({ runId, services = [], pool = '10.231.0.0/16', use
 
   const out = entries.map((e) => {
     const { svc } = e;
+    const replicas = replicaCountOf(svc);
     const others = entries.filter((o) => o !== e);
     const byPort = new Map();
     for (const o of others) {
@@ -142,7 +232,7 @@ export function planTopology({ runId, services = [], pool = '10.231.0.0/16', use
     }
     const peers = { ...peersAll };
     delete peers[e.simIp];
-    return {
+    return withReplicas({
       serviceId: svc.id,
       virtual: !!svc.virtual,
       containers: {
@@ -160,7 +250,7 @@ export function planTopology({ runId, services = [], pool = '10.231.0.0/16', use
       egress,
       peers,
       ctlGateway: networks[0].gateway,
-    };
+    }, replicas);
   });
 
   return {

@@ -1,8 +1,10 @@
 // Host memory capacity check for runs (M3 §S9).
-// reservation(run) = Σ target memoryReservation (default 256 MiB) + 128 MiB × proxies + 128 MiB driver;
+// reservation(run) = Σ target memoryReservation (default 256 MiB) × replicas (M4 §S5) + 128 MiB × proxies
+// + 128 MiB driver;
 // active runs are summed from their stored reservation (runs.reservationBytes);
 // limit = docker.info().memTotal × config.memoryHeadroom (0.8).
 import { HttpError } from '../errors.js';
+import { replicaCountOf } from './topology.js';
 
 const MiB = 1024 * 1024;
 /** Default memory reservation of a Target without resources.memoryReservation. */
@@ -26,7 +28,7 @@ function memoryBytes(v) {
 }
 
 /**
- * Computes the memory reservation of a run config in bytes.
+ * Computes the memory reservation of a run config in bytes (Target reservation × replicas).
  * @param {object} config Simulation config (normalized or raw).
  * @returns {number}
  */
@@ -37,7 +39,8 @@ export function reservationOfConfig(config) {
   for (const s of services) {
     total += PROXY_RESERVATION;
     if (s.virtual === true) continue;
-    total += memoryBytes(s.resources?.memoryReservation) ?? fallback;
+    // One reservation per Target replica (one proxy fronts all of them).
+    total += (memoryBytes(s.resources?.memoryReservation) ?? fallback) * replicaCountOf(s);
   }
   return total;
 }
@@ -134,9 +137,11 @@ export function createCapacity(ctx) {
     const ids = [];
     for (const s of (await list(runId)) || []) {
       if (s?.docker?.targetId) ids.push(s.docker.targetId);
+      // Replicas 1..n-1 (targetIds[0] is targetId).
+      for (const id of Array.isArray(s?.docker?.targetIds) ? s.docker.targetIds : []) if (id) ids.push(id);
       if (s?.docker?.proxyId) ids.push(s.docker.proxyId);
     }
-    return ids;
+    return [...new Set(ids)];
   }
 
   /** Best-effort live usage of the run containers (docker.stats); nulls when nothing could be measured. */
