@@ -1,5 +1,6 @@
 // Run preparation: protocol snapshots, image inspection, metadata / S resolution, topology and plans.
 // Used both by the Run Controller (real runs) and by the dry-run plan preview.
+import { parseEgressRule } from '@airsim/shared/config-schema';
 import { HttpError } from '../errors.js';
 import { readImageMetadata, resolveSupportedVersion } from '../metadata/index.js';
 import { compilePlan } from '../compiler/index.js';
@@ -147,16 +148,145 @@ export function pullDecision(ref, pullPolicy, serverConfig = {}) {
 
 /**
  * Plan `system.dnsStub.names` of one service (§P5, §S5): every serviceId of the run -> the proxy svc IP of the
- * calling service (its sim IP for virtual services, which have no svc network).
+ * calling service (its sim IP for virtual services, which have no svc network). M4 §P: every allowed external host
+ * of the service (`extraHosts`, wildcards kept as `*.example.com`) maps to the same IP.
  * @param {object} topology planTopology() result.
  * @param {string} serviceId calling service.
+ * @param {string[]} [extraHosts] external host names (externalEgressOf(...).allow[].host).
  * @returns {Record<string, string>}
  */
-export function dnsStubNames(topology, serviceId) {
+export function dnsStubNames(topology, serviceId, extraHosts = []) {
   const self = topology?.services?.find((t) => t.serviceId === serviceId);
   const ip = self?.networks?.svc?.proxyIp ?? self?.networks?.sim?.ip;
   if (!ip) return {};
-  return Object.fromEntries((topology.services || []).map((t) => [t.serviceId, ip]));
+  const names = Object.fromEntries((topology.services || []).map((t) => [t.serviceId, ip]));
+  for (const h of extraHosts || []) if (typeof h === 'string' && h && !(h in names)) names[h] = ip;
+  return names;
+}
+
+// ── External egress (M4 §C, §P, §S7) ─────────────────────────────────────────
+
+/**
+ * The raw `egress.allow` entries of a service config (strings only; [] when absent).
+ * @param {object} svcCfg service config.
+ * @returns {string[]}
+ */
+export function egressAllowRules(svcCfg) {
+  const allow = svcCfg?.egress?.allow;
+  return Array.isArray(allow) ? allow.filter((r) => typeof r === 'string' && r !== '') : [];
+}
+
+/** Whether a service config allows external egress (non-empty `egress.allow`). */
+export function hasExternalEgress(svcCfg) {
+  return egressAllowRules(svcCfg).length > 0;
+}
+
+/**
+ * Whether an egress.allow host is a private name (§S7): `host.docker.internal`, `localhost`, and names under
+ * `.localhost`, `.local`, `.internal` or `.home.arpa` (wildcards are checked on the covered name).
+ * @param {string} host host of a parsed rule (may start with `*.`).
+ * @returns {boolean}
+ */
+export function isPrivateEgressHost(host) {
+  const h = String(host ?? '').toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
+  if (h === 'localhost' || h === 'host.docker.internal') return true;
+  return /\.(localhost|local|internal|home\.arpa)$/.test(h) || h === 'internal' || h === 'local' || h === 'home.arpa';
+}
+
+/**
+ * `plan.system.externalEgress` of one service (M4 §P): `{ allow: [{ host, ports }], allowPrivate }` with the rules
+ * merged per host (first-seen host order, ports ascending), or null without `egress.allow`. Unparseable rules are
+ * skipped (validateExternalEgress rejects them).
+ * @param {object} svcCfg service config.
+ * @param {{ allowPrivate?: boolean }} [o] server SIM_EGRESS_ALLOW_PRIVATE.
+ * @returns {{ allow: Array<{ host: string, ports: number[] }>, allowPrivate: boolean } | null}
+ */
+export function externalEgressOf(svcCfg, { allowPrivate = false } = {}) {
+  const rules = egressAllowRules(svcCfg);
+  if (!rules.length) return null;
+  const byHost = new Map();
+  for (const rule of rules) {
+    const r = parseEgressRule(rule);
+    if (r.error) continue;
+    if (!byHost.has(r.host)) byHost.set(r.host, new Set());
+    for (const p of r.ports) byHost.get(r.host).add(p);
+  }
+  if (!byHost.size) return null;
+  return {
+    allow: [...byHost].map(([host, ports]) => ({ host, ports: [...ports].sort((a, b) => a - b) })),
+    allowPrivate: allowPrivate === true,
+  };
+}
+
+/**
+ * Run document `externalEgress` (§S7): `[{ serviceId, hosts }]` for every service with `egress.allow` (hosts = the
+ * configured entries as written, e.g. `api.example.com:443`); [] when no service allows external egress.
+ * @param {object} config run config.
+ * @returns {Array<{ serviceId: string, hosts: string[] }>}
+ */
+export function externalEgressSummary(config) {
+  return (config?.services || [])
+    .filter((s) => hasExternalEgress(s))
+    .map((s) => ({ serviceId: s.id, hosts: egressAllowRules(s) }));
+}
+
+/**
+ * Server-side check of `egress.allow` (§S7): private names (`host.docker.internal`, `.local`, `.internal`, ...)
+ * need SIM_EGRESS_ALLOW_PRIVATE=true; entries the config schema would reject are refused too.
+ * @param {object} config normalized run config.
+ * @param {{ allowPrivate?: boolean }} [o]
+ * @throws {HttpError} 400 config-invalid { path: 'services[i].egress.allow[j]', errors: [{ path, message }] }.
+ */
+export function validateExternalEgress(config, { allowPrivate = false } = {}) {
+  const errors = [];
+  (config?.services || []).forEach((svc, i) => {
+    const allow = svc?.egress?.allow;
+    if (!Array.isArray(allow)) return;
+    allow.forEach((rule, j) => {
+      const path = `services[${i}].egress.allow[${j}]`;
+      const r = parseEgressRule(rule);
+      if (r.error) errors.push({ path, message: r.error });
+      else if (!allowPrivate && isPrivateEgressHost(r.host)) {
+        errors.push({
+          path,
+          message: `"${r.host}" is a private name; external egress to private hosts requires the server setting SIM_EGRESS_ALLOW_PRIVATE=true`,
+        });
+      }
+    });
+  });
+  if (errors.length) {
+    throw new HttpError(400, 'config-invalid', `egress.allow: ${errors[0].message}`, { path: errors[0].path, errors });
+  }
+}
+
+/**
+ * Whether the proxy of a service runs the DNS stub: server SIM_DNS_STUB, or the service has `egress.allow`
+ * (M4 §P: allowed external names resolve through the stub even when SIM_DNS_STUB is off).
+ * @param {object} svcCfg service config.
+ * @param {object} [serverConfig] ctx.config.
+ * @returns {boolean}
+ */
+export function dnsStubFor(svcCfg, serverConfig) {
+  return serverConfig?.dnsStub === true || hasExternalEgress(svcCfg);
+}
+
+/**
+ * Adds the M4 §P system fields of one service to a freshly compiled plan: `system.dnsStub` (when dnsStubFor) and
+ * `system.externalEgress` (when the service has `egress.allow`). A plan of a service without either stays as is.
+ * @param {object} plan compilePlan result (mutated and returned).
+ * @param {object} topology run topology.
+ * @param {object} svcCfg service config.
+ * @param {object} [serverConfig] ctx.config (dnsStub, egressAllowPrivate).
+ * @returns {object} plan
+ */
+export function applySystemFields(plan, topology, svcCfg, serverConfig) {
+  const external = externalEgressOf(svcCfg, { allowPrivate: serverConfig?.egressAllowPrivate === true });
+  if (dnsStubFor(svcCfg, serverConfig)) {
+    const names = dnsStubNames(topology, svcCfg.id, (external?.allow || []).map((a) => a.host));
+    plan.system = { ...(plan.system || {}), dnsStub: { names } };
+  }
+  if (external) plan.system = { ...(plan.system || {}), externalEgress: external };
+  return plan;
 }
 
 /**
@@ -287,13 +417,17 @@ export async function buildDeclaration(catalog, protocolId, declared, warn) {
  *   A missing service image is pulled (docker.pull) when its pullPolicy is ifNotPresent and the ref is under
  *   ctx.config.allowedRegistries; the image record then carries `pulled: true`.
  * @throws {HttpError} images-missing, metadata-*, supported-version-*, topology-invalid, protocol/version-not-found,
- *   config-invalid (422, invalid simulation.triggers).
+ *   config-invalid (422, invalid simulation.triggers; 400, private egress.allow names without
+ *   SIM_EGRESS_ALLOW_PRIVATE, M4 §S7).
  */
 export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubnets = [] } = {}) {
   const { catalog, docker } = ctx;
   const id = runId || 'dry-run';
   const warnings = [];
   const services = config.services || [];
+
+  // 0. External egress (M4 §S7): private names need SIM_EGRESS_ALLOW_PRIVATE (400 config-invalid).
+  validateExternalEgress(config, { allowPrivate: ctx.config?.egressAllowPrivate === true });
 
   // 1. Target snapshots ('latest-pre' / 'current' resolved by the catalog; drafts are flagged).
   const targets = await resolveTargets(catalog, config);
@@ -474,7 +608,7 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
   // 4. Topology.
   const topology = planTopology({
     runId: id,
-    services: services.map((s) => ({ id: s.id, virtual: !!s.virtual, serves: s.serves || [] })),
+    services: services.map((s) => ({ id: s.id, virtual: !!s.virtual, serves: s.serves || [], ...(s.replicas !== undefined ? { replicas: s.replicas } : {}) })),
     pool: ctx.config?.subnetPool || undefined,
     usedSubnets,
     withDriver: true,
@@ -500,8 +634,8 @@ export async function prepareRun(ctx, config, { runId, dryRun = false, usedSubne
       serves: p.compilerServes,
       tcpServes: svc.serves || [],
     });
-    // DNS stub (§S5, server config dnsStub): names resolved by the proxy of this service.
-    if (ctx.config?.dnsStub === true) plan.system = { ...(plan.system || {}), dnsStub: { names: dnsStubNames(topology, svc.id) } };
+    // DNS stub (§S5, server config dnsStub; M4 §P: also for egress.allow) and external egress (M4 §P).
+    applySystemFields(plan, topology, svc, ctx.config);
     markDraftTargets(plan, p.compilerServes);
     for (const w of plan.warnings || []) warnings.push({ serviceId: svc.id, ...w });
     out.push({

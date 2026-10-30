@@ -211,6 +211,8 @@ export function createMetaVerifier(ctx) {
     });
     // The DNS stub names (§P5, §S5) depend on the run topology, which a recompile does not change: keep them.
     if (prevPlan?.system?.dnsStub) plan.system = { ...(plan.system || {}), dnsStub: prevPlan.system.dnsStub };
+    // The external egress plan (M4 §P) is fixed at run start: keep it too.
+    if (prevPlan?.system?.externalEgress) plan.system = { ...(plan.system || {}), externalEgress: prevPlan.system.externalEgress };
     plan.warnings = [
       ...warnings,
       ...(plan.warnings || []),

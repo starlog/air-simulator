@@ -9,8 +9,11 @@ import {
   resolvedByLabel,
   buildDeclaration,
   imageHasHealthcheck,
-  dnsStubNames,
   pullDecision,
+  hasExternalEgress,
+  externalEgressSummary,
+  validateExternalEgress,
+  applySystemFields,
 } from './prepare.js';
 import { readImageMetadata, resolveSupportedVersion } from '../metadata/index.js';
 import { compilePlan } from '../compiler/index.js';
@@ -574,7 +577,31 @@ export function createRunController(ctx) {
     return ctx.config?.dnsStub === true;
   }
 
+  /** SIM_EGRESS_ALLOW_PRIVATE (M4 §S7, §S8). */
+  function egressAllowPrivate() {
+    return ctx.config?.egressAllowPrivate === true;
+  }
+
+  /** Service config of a run (null for the driver / unknown ids). */
+  function svcConfigOf(rt, serviceId) {
+    return (rt.config?.services || []).find((c) => c.id === serviceId) || null;
+  }
+
+  /**
+   * DNS stub of one service (§S5; M4 §P): SIM_DNS_STUB, or the service has `egress.allow` (allowed external names
+   * resolve through its proxy even when the server stub is off).
+   */
+  function dnsStubOf(svcCfg) {
+    return dnsStubEnabled() || hasExternalEgress(svcCfg);
+  }
+
+  /** Proxy env of a service with `egress.allow` (M4 §S7, §X9); {} otherwise (M3 env unchanged). */
+  function externalEgressEnv(svcCfg) {
+    return hasExternalEgress(svcCfg) && egressAllowPrivate() ? { AIRSIM_EGRESS_ALLOW_PRIVATE: '1' } : {};
+  }
+
   function proxyBaseSpec(rt, { name, serviceId, role, token, mode, subnetsEnv, ctl, publish: pub, tls = false }) {
+    const svcCfg = role === 'proxy' ? svcConfigOf(rt, serviceId) : null;
     return {
       name,
       image: rt.proxyImageId || ctx.config?.proxyImage,
@@ -588,7 +615,8 @@ export function createRunController(ctx) {
         ...(ctx.config?.proxyHeartbeatMs ? { AIRSIM_HEARTBEAT_MS: String(ctx.config.proxyHeartbeatMs) } : {}),
         ...(spoolEnabled() ? { AIRSIM_SPOOL_DIR: SPOOL_DIR } : {}),
         ...(spoolEnabled() && ctx.config?.proxySpoolMaxBytes ? { AIRSIM_SPOOL_MAX_BYTES: String(ctx.config.proxySpoolMaxBytes) } : {}),
-        ...(role === 'proxy' && dnsStubEnabled() ? { AIRSIM_DNS_STUB: '1' } : {}),
+        ...(role === 'proxy' && dnsStubOf(svcCfg) ? { AIRSIM_DNS_STUB: '1' } : {}),
+        ...(role === 'proxy' ? externalEgressEnv(svcCfg) : {}),
         ...(tls ? { AIRSIM_TLS_DIR: TLS_DIR } : {}),
         ...subnetsEnv,
       },
@@ -642,8 +670,8 @@ export function createRunController(ctx) {
       network: rep
         ? { name: svcNet.name, ip: rep.ip, aliases: rep.aliases }
         : { name: svcNet.name, ip: svcNet.targetIp, aliases: [s.topo.targetAlias || 'target'] },
-      // DNS stub (§S5): the Target resolves names through its own proxy's svc IP.
-      ...(dnsStubEnabled() && svcNet.proxyIp ? { dns: [svcNet.proxyIp] } : {}),
+      // DNS stub (§S5; M4 §P also with egress.allow): the Target resolves names through its own proxy's svc IP.
+      ...(dnsStubOf(c) && svcNet.proxyIp ? { dns: [svcNet.proxyIp] } : {}),
       resources: {
         ...(res.cpus ? { nanoCpus: Math.round(res.cpus * 1e9) } : {}),
         ...(res.memory ? { memory: res.memory } : {}),
@@ -1985,9 +2013,16 @@ export function createRunController(ctx) {
     } catch (err) {
       throw withServiceError(err, serviceId);
     }
-    // DNS stub names (§P5) depend on the run topology only: keep them.
-    if (prevPlan.system?.dnsStub) plan.system = { ...(plan.system || {}), dnsStub: prevPlan.system.dnsStub };
-    else if (dnsStubEnabled() && rt.topology) plan.system = { ...(plan.system || {}), dnsStub: { names: dnsStubNames(rt.topology, serviceId) } };
+    // DNS stub names (§P5) and the external egress plan (M4 §P) depend on the run topology / start config: keep them.
+    if (prevPlan.system?.dnsStub || prevPlan.system?.externalEgress) {
+      plan.system = {
+        ...(plan.system || {}),
+        ...(prevPlan.system.dnsStub ? { dnsStub: prevPlan.system.dnsStub } : {}),
+        ...(prevPlan.system.externalEgress ? { externalEgress: prevPlan.system.externalEgress } : {}),
+      };
+    } else if (rt.topology) {
+      applySystemFields(plan, rt.topology, { ...cfg, id: serviceId }, ctx.config);
+    }
     for (const w of plan.warnings || []) warnings.push({ serviceId, ...w });
 
     const image = to.virtual
@@ -2222,8 +2257,34 @@ export function createRunController(ctx) {
     };
   }
 
+  /**
+   * Audit `run.external-egress` (M4 §S7) when a run with `egress.allow` starts: actor = the run owner (system
+   * without one), detail { services: [{ serviceId, hosts }], allowPrivate }. Never fails the run.
+   */
+  async function auditExternalEgress(runId, services, owner) {
+    const record = ctx.team?.audit?.record;
+    if (typeof record !== 'function') return;
+    const actor = owner?.id
+      ? { userId: owner.id, email: owner.email ?? null, ...(owner.kind === 'service' ? { kind: 'service', name: owner.name ?? null } : {}) }
+      : { userId: 'system', email: null };
+    try {
+      await record.call(ctx.team.audit, {
+        actor,
+        action: 'run.external-egress',
+        target: { kind: 'run', id: runId },
+        detail: { services, allowPrivate: egressAllowPrivate() },
+        ip: null,
+      });
+    } catch (err) {
+      log.warn?.({ runId, err: err?.message }, 'audit run.external-egress failed');
+    }
+  }
+
   async function createRun(config, { name, owner, description, baseline } = {}) {
     if (!config || typeof config !== 'object') throw new HttpError(400, 'config-invalid', 'config is required');
+    // External egress (M4 §S7): private names need SIM_EGRESS_ALLOW_PRIVATE=true (400 before anything is stored).
+    validateExternalEgress(config, { allowPrivate: egressAllowPrivate() });
+    const externalEgress = externalEgressSummary(config);
     const maxRuns = ctx.config?.maxRuns;
     if (maxRuns) {
       const { items } = await store().runs.list({ status: ACTIVE_STATUSES, limit: 1000 });
@@ -2249,9 +2310,12 @@ export function createRunController(ctx) {
       owner: owner ?? null,
       // Stored before execute() starts so a fast failure still knows its baseline (notifications, §S4).
       ...(baseline ? { baseline } : {}),
+      // Services allowed to reach external hosts (M4 §S7); absent for runs without egress.allow.
+      ...(externalEgress.length ? { externalEgress } : {}),
       lastActivityAt: now,
     });
     publish(runId, 'run.status', { runId, status: 'pending', reason: null });
+    if (externalEgress.length) await auditExternalEgress(runId, externalEgress, owner);
     const rt = newRuntime(runId, config);
     active.set(runId, rt);
     rt.work = execute(rt);
