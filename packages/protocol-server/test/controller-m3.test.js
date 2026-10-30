@@ -711,7 +711,7 @@ test('prepare: serves[].scope and tcp serves capture reach the compiler', async 
   // Without serves capture the tcp listener gets the defaults and the protocol no scope block.
   const plain = await env.controller.prepare(m3Config(), { dryRun: true });
   const plainDb = plain.services.find((s) => s.serviceId === 'db').plan;
-  assert.deepEqual(plainDb.ingress.find((l) => l.mode === 'tcp').capture, { payload: false, maxBytesPerDirection: 65536 });
+  assert.deepEqual(plainDb.ingress.find((l) => l.mode === 'tcp').capture, { payload: false, maxBytesPerDirection: 65536, decoder: null });
   assert.equal(plain.services.find((s) => s.serviceId === 'store').plan.protocols[0].scope, undefined);
 });
 

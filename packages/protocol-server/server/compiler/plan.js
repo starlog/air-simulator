@@ -41,11 +41,25 @@ const ADAPT_TYPES = new Set(['rest', 'jsonrpc']);
 /** Fault defaults (mirror BUILTIN_DEFAULTS.faults in @airsim/shared/config-schema). */
 const FAULT_DEFAULTS = Object.freeze({ status: 503, rpcError: Object.freeze({ code: -32000, message: 'injected fault' }) });
 
-/** Capture defaults of the M3 keys, used when no capture settings are passed (§P4). */
-const CAPTURE_DEFAULTS = Object.freeze({ bodySampleRate: 1, fullBody: false, fullBodyMaxBytes: 10485760 });
+/** Default share of load-mode events kept (mirror BUILTIN_DEFAULTS.capture.loadSampleRate, M4 §P). */
+const LOAD_SAMPLE_RATE_DEFAULT = 0.01;
 
-/** tcp serves[].capture defaults (mirror BUILTIN_DEFAULTS.tcpCapture). */
-const TCP_CAPTURE_DEFAULTS = Object.freeze({ payload: false, maxBytesPerDirection: 65536 });
+/** Capture defaults (M3 keys + M4 loadSampleRate), used when no capture settings are passed (§P4, M4 §P). */
+const CAPTURE_DEFAULTS = Object.freeze({
+  bodySampleRate: 1,
+  fullBody: false,
+  fullBodyMaxBytes: 10485760,
+  loadSampleRate: LOAD_SAMPLE_RATE_DEFAULT,
+});
+
+/** tcp serves[].capture defaults (mirror BUILTIN_DEFAULTS.tcpCapture, incl. the M4 decoder). */
+const TCP_CAPTURE_DEFAULTS = Object.freeze({ payload: false, maxBytesPerDirection: 65536, decoder: null });
+
+/** serves[].tls modes carried by non-tcp ingress listeners (M4 §P). */
+const SERVE_TLS_MODES = new Set(['terminate', 'passthrough']);
+
+/** True for a tcp serves[] entry (protocol 'tcp', case-insensitive). */
+const isTcpServe = (sv) => sv.protocol !== undefined && String(sv.protocol).toLowerCase() === 'tcp';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -700,16 +714,22 @@ function compileProtocol(serve, simulation, policies, planWarnings) {
  * @param {string} [input.designerVersion]
  * @param {object} input.simulation Fully merged simulation settings (policies, overrides, stubs, ...).
  * @param {object} [input.capture] Merged capture settings (copied verbatim; when omitted the plan gets the
- *   M3 defaults { bodySampleRate: 1, fullBody: false, fullBodyMaxBytes: 10485760 }).
+ *   defaults { bodySampleRate: 1, fullBody: false, fullBodyMaxBytes: 10485760, loadSampleRate: 0.01 }).
+ *   Normalized configs always carry capture.loadSampleRate (BUILTIN_DEFAULTS, default 0.01).
  * @param {{ decisionHeader?: boolean, upstreamTimeout?: number }} [input.proxy]
  * @param {object} [input.healthcheck] Merged healthcheck of the service.
  * @param {string} [input.metaEndpoint]
  * @param {string[]} [input.systemPaths]
  * @param {{ ingress?, egress?, peers?, ctlGateway? }} [input.topology] Copied verbatim, except that tcp
- *   ingress listeners gain `capture: { payload, maxBytesPerDirection }` (§P4).
- * @param {Array<{ protocol?: string, port: number, capture?: { payload?: boolean, maxBytesPerDirection?: number } }>}
- *   [input.tcpServes] serves[] entries of the service (non-tcp entries are ignored); their `capture` is attached
- *   to the tcp ingress listener of the same port (defaults { payload: false, maxBytesPerDirection: 65536 }).
+ *   ingress listeners gain `capture: { payload, maxBytesPerDirection, decoder }` (§P4, M4 §P) and, when a
+ *   non-tcp serves entry sets `http2` or `tls`, every non-tcp listener gains `http2: boolean` and
+ *   `tls: 'terminate'|'passthrough'|null` (M4 §P; listeners keep their own values when already set).
+ * @param {Array<{ protocol?: string, port: number, http2?: boolean, tls?: 'terminate'|'passthrough',
+ *   capture?: { payload?: boolean, maxBytesPerDirection?: number, decoder?: string|null } }>}
+ *   [input.tcpServes] serves[] entries of the service. The `capture` of a tcp entry is attached to the tcp
+ *   ingress listener of the same port (defaults { payload: false, maxBytesPerDirection: 65536, decoder: null });
+ *   `http2` / `tls` of non-tcp entries become the flags of the non-tcp listener of the same port. A service
+ *   whose non-tcp entries set neither key keeps M3 listeners (no http2/tls fields).
  * @param {Array<{ protocolId: string, name?: string, type?: string, port?: number,
  *   supported: object|null, target: object, basePath?: string, targetBasePath?: string,
  *   targetSpecified?: boolean, scope?: { include?: string[], exclude?: string[] },
@@ -758,16 +778,33 @@ export async function compilePlan(input) {
     }
   }
 
-  // tcp ingress capture (§P4): listener.capture, else the tcp serves entry of the same port, over defaults.
+  // tcp ingress capture (§P4, M4 §P): listener.capture, else the tcp serves entry of the same port, over
+  // defaults (decoder null). Non-tcp listeners (M4 §P): http2 / tls of the serves entries of the same port.
   const tcpCapture = new Map();
+  const httpFlags = new Map(); // port -> { http2, tls }
+  let httpFlagsSet = false;
   for (const sv of Array.isArray(input.tcpServes) ? input.tcpServes : []) {
     if (!sv || typeof sv !== 'object') continue;
-    if (sv.protocol !== undefined && String(sv.protocol).toLowerCase() !== 'tcp') continue;
-    if (!tcpCapture.has(sv.port) && sv.capture && typeof sv.capture === 'object') tcpCapture.set(sv.port, sv.capture);
+    if (isTcpServe(sv)) {
+      if (!tcpCapture.has(sv.port) && sv.capture && typeof sv.capture === 'object') tcpCapture.set(sv.port, sv.capture);
+      continue;
+    }
+    const tls = SERVE_TLS_MODES.has(sv.tls) ? sv.tls : null;
+    if (sv.http2 !== undefined || tls !== null) httpFlagsSet = true;
+    const f = httpFlags.get(sv.port) ?? { http2: false, tls: null };
+    if (sv.http2 === true) f.http2 = true;
+    if (f.tls === null && tls !== null) f.tls = tls;
+    httpFlags.set(sv.port, f);
   }
-  const ingress = (topology.ingress ?? []).map((l) => (l && l.mode === 'tcp'
-    ? { ...l, capture: { ...TCP_CAPTURE_DEFAULTS, ...(tcpCapture.get(l.port) ?? {}), ...(l.capture ?? {}) } }
-    : l));
+  const ingress = (topology.ingress ?? []).map((l) => {
+    if (!l || typeof l !== 'object') return l;
+    if (l.mode === 'tcp') {
+      return { ...l, capture: { ...TCP_CAPTURE_DEFAULTS, ...(tcpCapture.get(l.port) ?? {}), ...(l.capture ?? {}) } };
+    }
+    if (!httpFlagsSet) return l;
+    const f = httpFlags.get(l.port) ?? { http2: false, tls: null };
+    return { ...l, http2: l.http2 ?? f.http2, tls: l.tls ?? f.tls };
+  });
 
   const healthPaths = [];
   const addPath = (p) => {

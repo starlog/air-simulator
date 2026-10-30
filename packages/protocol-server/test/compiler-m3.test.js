@@ -300,7 +300,8 @@ test('capture: M3 keys from a parsed config, defaults when omitted, verbatim whe
   assert.equal(fromConfig.capture.fullBodyMaxBytes, 10485760);
 
   const omitted = await compilePlan({ ...input([serve(S, T)]), capture: undefined });
-  assert.deepEqual(omitted.capture, { bodySampleRate: 1, fullBody: false, fullBodyMaxBytes: 10485760 });
+  // M4 §P adds the loadSampleRate default (0.01) to the omitted-capture defaults.
+  assert.deepEqual(omitted.capture, { bodySampleRate: 1, fullBody: false, fullBodyMaxBytes: 10485760, loadSampleRate: 0.01 });
 
   const capture = { maxBodyBytes: 1024, redact: [], redactDefaults: true, bodySampleRate: 0.2, fullBody: true, fullBodyMaxBytes: 2048 };
   const set = await compilePlan(input([serve(S, T)], {}, { capture }));
@@ -325,8 +326,8 @@ test('capture: tcp ingress listeners carry capture { payload, maxBytesPerDirecti
   }));
   assert.deepEqual(plan.ingress[0], ingress[0]);
   assert.equal(plan.ingress[0].capture, undefined);
-  assert.deepEqual(plan.ingress[1], { port: 5432, mode: 'tcp', capture: { payload: true, maxBytesPerDirection: 1024 } });
-  assert.deepEqual(plan.ingress[2], { port: 6379, mode: 'tcp', capture: { payload: false, maxBytesPerDirection: 65536 } });
+  assert.deepEqual(plan.ingress[1], { port: 5432, mode: 'tcp', capture: { payload: true, maxBytesPerDirection: 1024, decoder: null } });
+  assert.deepEqual(plan.ingress[2], { port: 6379, mode: 'tcp', capture: { payload: false, maxBytesPerDirection: 65536, decoder: null } });
   assert.equal(ingress[1].capture, undefined, 'topology input is not mutated');
 });
 
