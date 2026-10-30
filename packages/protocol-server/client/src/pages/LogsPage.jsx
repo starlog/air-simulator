@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { apiGet, openStream } from '../api.js';
+import { apiGet, openStream, postJSON } from '../api.js';
 import { addMessages, getLanguage, t, useLang } from '../i18n.js';
 import { CopyButton, Drawer, ErrorBanner, JsonView, KeyValue, Pill, Tabs } from '../components/ui.jsx';
 import './logs.css';
@@ -124,6 +124,30 @@ export const messages = {
     'logs.tab.timeline': '메시지 타임라인',
     'logs.tab.frameIn': '받은 프레임',
     'logs.tab.frameOut': '전달된 프레임',
+    'logs.tab.messages': '메시지',
+    'logs.tab.document': '문서',
+    'logs.replay': '재전송 (Replay)',
+    'logs.replay.running': '재전송 중…',
+    'logs.replay.done': '재전송 완료: 새 이벤트',
+    'logs.replay.open': '새 이벤트 열기',
+    'logs.replay.skipped': '재전송에서 제외된 헤더 ({n})',
+    'logs.replay.none': '제외된 헤더 없음',
+    'logs.replay.of': '재전송',
+    'logs.replay.original': '원본 이벤트 열기',
+    'logs.tcpmsg.title': '디코딩된 메시지 {n}개',
+    'logs.tcpmsg.empty': '이 연결의 디코딩된 메시지가 없습니다.',
+    'logs.tcpmsg.loading': '메시지를 불러오는 중…',
+    'logs.tcpmsg.more': '더 보기',
+    'logs.tcpmsg.in': '요청 (클라이언트 → 서버)',
+    'logs.tcpmsg.out': '푸시 (서버 → 클라이언트)',
+    'logs.tcpmsg.seq': '순번',
+    'logs.tcpmsg.dir': '메시지 방향',
+    'logs.tcpmsg.command': '명령',
+    'logs.tcpmsg.summary': '요약',
+    'logs.tcpmsg.rows': '행 수',
+    'logs.tcpmsg.error': '메시지 오류',
+    'logs.tcpmsg.connection': '소속 연결 보기',
+    'logs.tcpmsg.decoder': '디코더',
     'logs.batch.title': '배치 요소 {n}개',
     'logs.batch.root': 'JSON-RPC 배치',
     'logs.batch.notification': '알림 (응답 없음)',
@@ -276,6 +300,30 @@ export const messages = {
     'logs.tab.timeline': 'Message timeline',
     'logs.tab.frameIn': 'Received frame',
     'logs.tab.frameOut': 'Forwarded frame',
+    'logs.tab.messages': 'Messages',
+    'logs.tab.document': 'Document',
+    'logs.replay': 'Replay',
+    'logs.replay.running': 'Replaying…',
+    'logs.replay.done': 'Replayed: new event',
+    'logs.replay.open': 'Open new event',
+    'logs.replay.skipped': 'Headers left out of the replay ({n})',
+    'logs.replay.none': 'No headers were left out',
+    'logs.replay.of': 'replay',
+    'logs.replay.original': 'Open original event',
+    'logs.tcpmsg.title': '{n} decoded messages',
+    'logs.tcpmsg.empty': 'This connection has no decoded messages.',
+    'logs.tcpmsg.loading': 'Loading messages…',
+    'logs.tcpmsg.more': 'Show more',
+    'logs.tcpmsg.in': 'Request (client to server)',
+    'logs.tcpmsg.out': 'Push (server to client)',
+    'logs.tcpmsg.seq': 'Sequence',
+    'logs.tcpmsg.dir': 'Message direction',
+    'logs.tcpmsg.command': 'Command',
+    'logs.tcpmsg.summary': 'Summary',
+    'logs.tcpmsg.rows': 'Rows',
+    'logs.tcpmsg.error': 'Message error',
+    'logs.tcpmsg.connection': 'Show connection',
+    'logs.tcpmsg.decoder': 'Decoder',
     'logs.batch.title': '{n} batch elements',
     'logs.batch.root': 'JSON-RPC batch',
     'logs.batch.notification': 'notification (no response)',
@@ -459,6 +507,11 @@ export function operationLabel(e) {
   const req = e.request || {};
   if (e.kind === 'ws-message') return `${txt(req.path) ?? ''} › ${txt(req.wsMessage) ?? '?'}`;
   if (e.kind === 'jsonrpc-batch') return `batch ${txt(req.path) ?? ''}`.trim();
+  if (e.kind === 'tcp-message') {
+    const m = e.tcpMessage || {};
+    const cmd = txt(m.command) ?? '?';
+    return m.summary ? `${cmd} · ${txt(m.summary)}` : cmd;
+  }
   return req.method ? `${txt(req.method)} ${txt(req.path) ?? ''}` : '';
 }
 
@@ -482,6 +535,7 @@ function toRow(e) {
     kind: e.kind,
     system: !!e.system,
     serviceId: e.serviceId,
+    replayOf: e.replayOf ? String(e.replayOf) : null,
   };
 }
 
@@ -821,6 +875,7 @@ export default function LogsPage({ runId }) {
                     </span>
                   )}
                   {r.op || '—'}
+                  {r.replayOf && <span className="tl-badge logs-replay-badge" title={r.replayOf} data-testid="replay-badge">{t('logs.replay.of')}</span>}
                 </span>
                 <span>{r.decision ? <Pill value={r.decision}>{r.decision}</Pill> : '—'}</span>
                 <span className={`num ${statusClass(r.status)}`}>{r.status ?? '—'}</span>
@@ -1297,13 +1352,14 @@ function ValidationPane({ e }) {
 const byTsId = (a, b) => (new Date(a.ts).getTime() - new Date(b.ts).getTime()) || String(a._id).localeCompare(String(b._id));
 
 /** Events of the run with `param` = `id` (batchId / connectionId), paged with nextCursor. */
-function useRelatedEvents(runId, param, id) {
+function useRelatedEvents(runId, param, id, extra) {
+  const extraKey = JSON.stringify(extra || {});
   const [state, setState] = useState({ items: null, nextCursor: null, error: null });
   useEffect(() => {
     if (!id) return undefined;
     const ac = new AbortController();
     setState({ items: null, nextCursor: null, error: null });
-    apiGet(`/runs/${encodeURIComponent(runId)}/events`, { [param]: id, limit: RELATED_LIMIT }, { signal: ac.signal })
+    apiGet(`/runs/${encodeURIComponent(runId)}/events`, { ...JSON.parse(extraKey), [param]: id, limit: RELATED_LIMIT }, { signal: ac.signal })
       .then((r) => {
         if (!ac.signal.aborted) setState({ items: r?.items || [], nextCursor: r?.nextCursor || null, error: null });
       })
@@ -1311,17 +1367,17 @@ function useRelatedEvents(runId, param, id) {
         if (err.name !== 'AbortError' && !ac.signal.aborted) setState({ items: [], nextCursor: null, error: err });
       });
     return () => ac.abort();
-  }, [runId, param, id]);
+  }, [runId, param, id, extraKey]);
   const cursor = state.nextCursor;
   const loadMore = useCallback(() => {
     if (!cursor) return;
-    apiGet(`/runs/${encodeURIComponent(runId)}/events`, { [param]: id, limit: RELATED_LIMIT, cursor })
+    apiGet(`/runs/${encodeURIComponent(runId)}/events`, { ...JSON.parse(extraKey), [param]: id, limit: RELATED_LIMIT, cursor })
       .then((r) => setState((prev) => {
         const seen = new Set((prev.items || []).map((x) => x._id));
         return { items: [...(prev.items || []), ...(r?.items || []).filter((x) => !seen.has(x._id))], nextCursor: r?.nextCursor || null, error: null };
       }))
       .catch((err) => setState((prev) => ({ ...prev, error: err })));
-  }, [runId, param, id, cursor]);
+  }, [runId, param, id, cursor, extraKey]);
   return { ...state, loadMore };
 }
 
@@ -1511,6 +1567,136 @@ function WsTimeline({ runId, event, onOpenEvent, onFilter }) {
   );
 }
 
+/** tcp-message events of one decoded connection (kind=tcp-message&trace=<traceId>, then matched by connection event id). */
+function TcpMessages({ runId, event, onOpenEvent }) {
+  const { items, error, nextCursor, loadMore } = useRelatedEvents(runId, 'trace', event.traceId, { kind: 'tcp-message' });
+  const msgs = useMemo(
+    () => (items || [])
+      .filter((x) => x && x.kind === 'tcp-message' && (!x.tcpMessage?.connectionEventId || x.tcpMessage.connectionEventId === event._id))
+      .sort((a, b) => (Number(a.tcpMessage?.seq) || 0) - (Number(b.tcpMessage?.seq) || 0) || byTsId(a, b)),
+    [items, event._id],
+  );
+  const scrollRef = useRef(null);
+  const virt = useVirtualizer({
+    count: msgs.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => TL_ROW_H,
+    overscan: 10,
+  });
+  const dec = event.tcp?.decoder;
+  const height = Math.min(Math.max(msgs.length, 1) * TL_ROW_H, 440) + 2;
+  const t0 = new Date(event.ts).getTime();
+  return (
+    <div className="tl" data-testid="tcp-messages">
+      <div className="tl-head">
+        {dec && typeof dec === 'object' && (
+          <span className="tl-badge" title={t('logs.tcpmsg.decoder')}>
+            {txt(dec.name) ?? '?'}{dec.status && dec.status !== 'ok' ? ` · ${txt(dec.status)}` : ''}
+          </span>
+        )}
+        <span className="muted">{t('logs.tcpmsg.title', { n: msgs.length })}</span>
+      </div>
+      {dec?.error && <div className="warn">{txt(dec.error)}</div>}
+      <ErrorBanner error={error} />
+      {!items && !error && <div className="muted">{t('logs.tcpmsg.loading')}</div>}
+      {items && msgs.length === 0 && <div className="muted">{t('logs.tcpmsg.empty')}</div>}
+      {msgs.length > 0 && (
+        <div className="tl-scroll" ref={scrollRef} style={{ height }}>
+          <div style={{ height: virt.getTotalSize(), position: 'relative' }}>
+            {virt.getVirtualItems().map((vi) => {
+              const m = msgs[vi.index];
+              if (!m) return null;
+              const tm = m.tcpMessage || {};
+              const dir = tm.direction === 'out' ? 'server' : 'client';
+              const offset = new Date(m.ts).getTime() - t0;
+              return (
+                <button
+                  key={m._id}
+                  type="button"
+                  className={`tl-row tl-row-${dir}`}
+                  style={{ transform: `translateY(${vi.start}px)`, height: TL_ROW_H }}
+                  onClick={() => onOpenEvent(String(m._id))}
+                  data-event-id={m._id}
+                  data-testid="tcp-message-row"
+                >
+                  <span className="mono tl-time" title={fmtDateTime(m.ts)}>
+                    {Number.isFinite(offset) ? `+${fmtMs(Math.max(0, offset))}` : fmtTime(m.ts)}
+                  </span>
+                  <WsDirBadge dir={dir} />
+                  <span className="mono tl-msg" title={operationLabel(m)}>{operationLabel(m)}</span>
+                  <span className="tl-badges">
+                    {tm.error && <span className="tl-badge tl-badge-err" title={jsonText(tm.error)}>{txt(tm.error.code) ?? 'error'}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {nextCursor && <button type="button" className="btn btn-sm" onClick={loadMore}>{t('logs.tcpmsg.more')}</button>}
+    </div>
+  );
+}
+
+/** Decoded document of a tcp-message (mongodb { request, reply }, redis / postgres values). */
+function TcpMessageDocument({ e }) {
+  const doc = e.tcpMessage?.document;
+  if (doc === undefined || doc === null) return <div className="muted">—</div>;
+  return (
+    <div data-testid="tcp-message-document">
+      <CopyButton text={() => jsonText(doc)} />
+      <JsonView value={doc} />
+    </div>
+  );
+}
+
+/** Replay button and result of the drawer (POST /runs/:runId/events/:eventId/replay). */
+function ReplayBox({ runId, event, onOpenEvent }) {
+  const [state, setState] = useState({ busy: false, result: null, error: null });
+  useEffect(() => { setState({ busy: false, result: null, error: null }); }, [event._id]);
+  const go = () => {
+    setState({ busy: true, result: null, error: null });
+    postJSON(`/runs/${encodeURIComponent(runId)}/events/${encodeURIComponent(event._id)}/replay`, {})
+      .then((result) => setState({ busy: false, result, error: null }))
+      .catch((error) => setState({ busy: false, result: null, error }));
+  };
+  const { busy, result, error } = state;
+  const skipped = Array.isArray(result?.skippedHeaders) ? result.skippedHeaders : [];
+  return (
+    <div className="logs-replay" data-testid="replay-box" style={{ margin: '6px 0' }}>
+      <button type="button" className="btn btn-sm" data-testid="replay-button" disabled={busy} onClick={go}>
+        {busy ? t('logs.replay.running') : t('logs.replay')}
+      </button>
+      <ErrorBanner error={error} />
+      {result && (
+        <div data-testid="replay-result" style={{ marginTop: 6, fontSize: 12.5 }}>
+          <span>{t('logs.replay.done')}: </span>
+          <span className="mono">{txt(result.eventId)}</span>{' '}
+          <button type="button" className="btn btn-sm" data-testid="replay-open" onClick={() => onOpenEvent(String(result.eventId))}>
+            ↗ {t('logs.replay.open')}
+          </button>
+          <div data-testid="replay-skipped" className="muted" style={{ marginTop: 4, overflowWrap: 'anywhere' }}>
+            {skipped.length
+              ? <>{t('logs.replay.skipped', { n: skipped.length })}: <span className="mono">{skipped.map((h) => txt(h)).join(', ')}</span></>
+              : t('logs.replay.none')}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** True for events the server can replay (mirrors server/replay assertReplayable). */
+export function isReplayable(e) {
+  if (!e) return false;
+  if (e.kind === 'ws-message') {
+    const dir = e.request?.wsDirection;
+    return !!e.connectionId && (dir === 'client' || (dir === 'server' && !!e.request?.wsMessage));
+  }
+  if (e.kind === 'http' || e.kind === 'jsonrpc' || e.kind === 'jsonrpc-batch') return e.direction === 'ingress' && e.phase !== 'open';
+  return false;
+}
+
 function OverviewPane({ e, onFilterTrace, onOpenEvent }) {
   const items = [
     [t('logs.field.id'), <span className="mono">{txt(e._id)}</span>],
@@ -1556,6 +1742,27 @@ function OverviewPane({ e, onFilterTrace, onOpenEvent }) {
       [t('logs.tcp.duration'), fmtMs(e.tcp.durationMs)],
       [t('logs.tcp.close'), txt(e.tcp.closeReason)],
     );
+    const dec = e.tcp.decoder;
+    if (dec && typeof dec === 'object') {
+      items.push([t('logs.tcpmsg.decoder'), `${txt(dec.name) ?? '?'} · ${txt(dec.status) ?? '?'} · ${txt(dec.messages) ?? 0}${dec.error ? ` · ${txt(dec.error)}` : ''}`]);
+    }
+  }
+  if (e.kind === 'tcp-message' && e.tcpMessage) {
+    const m = e.tcpMessage;
+    items.push(
+      [t('logs.tcpmsg.seq'), txt(m.seq)],
+      [t('logs.tcpmsg.dir'), m.direction === 'out' ? t('logs.tcpmsg.out') : t('logs.tcpmsg.in')],
+      [t('logs.tcpmsg.command'), <span className="mono">{txt(m.command)}</span>],
+      [t('logs.tcpmsg.summary'), txt(m.summary)],
+      [t('logs.tcpmsg.rows'), m.rows !== undefined ? txt(m.rows) : null],
+      [t('logs.tcpmsg.error'), m.error ? jsonText(m.error) : null],
+    );
+    if (m.connectionEventId) {
+      items.push([t('logs.tcpmsg.connection'), <RelatedButton id={m.connectionEventId} label={t('logs.tcpmsg.connection')} onOpen={onOpenEvent} />]);
+    }
+  }
+  if (e.replayOf) {
+    items.push([t('logs.replay.of'), <RelatedButton id={e.replayOf} label={t('logs.replay.original')} onOpen={onOpenEvent} />]);
   }
   return (
     <div>
@@ -1611,6 +1818,8 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFi
     const list = [{ id: 'overview', label: t('logs.tab.overview') }];
     if (event?.kind === 'jsonrpc-batch') list.push({ id: 'batch', label: t('logs.tab.batch') });
     if (event?.kind === 'ws-connection') list.push({ id: 'timeline', label: t('logs.tab.timeline') });
+    if (event?.kind === 'tcp') list.push({ id: 'messages', label: t('logs.tab.messages') });
+    if (event?.kind === 'tcp-message') list.push({ id: 'document', label: t('logs.tab.document') });
     if (event?.tcp?.payload && typeof event.tcp.payload === 'object') list.push({ id: 'payload', label: t('logs.tab.payload') });
     list.push(
       { id: 'request', label: isMsg ? t('logs.tab.frameIn') : t('logs.tab.request') },
@@ -1643,12 +1852,16 @@ function EventDrawer({ runId, eventId, onClose, onFilterTrace, onOpenEvent, onFi
               {event.kind === 'ws-message' && event.connectionId && (
                 <RelatedButton id={event.connectionId} label={t('logs.rel.connection')} onOpen={open} />
               )}
+              {event.replayOf && <span className="tl-badge logs-replay-badge" data-testid="replay-badge-event" title={txt(event.replayOf)}>{t('logs.replay.of')}</span>}
               {canCurl && <CopyButton text={() => buildCurl(event)} label={t('logs.curl')} />}
             </div>
+            {isReplayable(event) && <ReplayBox runId={runId} event={event} onOpenEvent={open} />}
             <Tabs tabs={tabs} active={activeTab} onChange={setTab} />
             {activeTab === 'overview' && <OverviewPane e={event} onFilterTrace={onFilterTrace} onOpenEvent={open} />}
             {activeTab === 'batch' && <BatchTree runId={runId} event={event} onOpenEvent={open} onFilter={onFilter} />}
             {activeTab === 'timeline' && <WsTimeline runId={runId} event={event} onOpenEvent={open} onFilter={onFilter} />}
+            {activeTab === 'messages' && <TcpMessages runId={runId} event={event} onOpenEvent={open} />}
+            {activeTab === 'document' && <TcpMessageDocument e={event} />}
             {activeTab === 'request' && <MessagePane side="request" e={event} runId={runId} />}
             {activeTab === 'response' && <MessagePane side="response" e={event} runId={runId} />}
             {activeTab === 'payload' && <TcpPayloadPane e={event} runId={runId} />}
