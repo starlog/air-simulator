@@ -9,6 +9,8 @@ import { sampleValue } from '../../../../packages/shared/src/sample.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 9000);
+// When set, `hello` must carry this token; unset accepts any token.
+const EXPECTED_TOKEN = process.env.WS_EXPECTED_TOKEN || undefined;
 const file = process.env.SNAPSHOT_FILE || 'fleet-dispatch-realtime-api@1.0.0.json';
 const snap = JSON.parse(readFileSync(isAbsolute(file) ? file : resolve(here, 'snapshots', file), 'utf8'));
 const models = snap.spec?.models || [];
@@ -66,6 +68,14 @@ function onConnection(ws, channel) {
     const type = msg?.[wire.typeField];
     const data = msg?.[wire.dataField];
     messages.push({ channel: channel.address, type, data });
+    // Token enforcement (opt-in): a `hello` (on any channel) with a wrong or missing token is answered with the
+    // protocol's `connectionError` (UNAUTHORIZED) and the socket is closed with 4401 'invalid-token'.
+    if (EXPECTED_TOKEN !== undefined && type === 'hello' && data?.token !== EXPECTED_TOKEN) {
+      const errDef = byName('connectionError');
+      if (errDef) push('connectionError', { code: 'UNAUTHORIZED', message: 'invalid token', requestId: typeof data?.requestId === 'string' ? data.requestId : null });
+      ws.close(4401, 'invalid-token');
+      return;
+    }
     const def = byName(type);
     if (!def || def.direction !== 'client') return;
     if (def.reply) {

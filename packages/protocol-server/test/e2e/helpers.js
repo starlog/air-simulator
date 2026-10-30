@@ -132,15 +132,15 @@ export async function startStack(serverOverrides = {}) {
     throw new Error(`timeout waiting for ${want.join('|')} on ${runId}; last=${last?.status}`);
   }
 
-  async function expose(runId, serviceId, port) {
-    const run = (await api(`/api/sim/runs/${runId}`)).body;
+  async function expose(runId, serviceId, port, auth = {}) {
+    const run = (await api(`/api/sim/runs/${runId}`, auth.token ? { headers: { authorization: `Bearer ${auth.token}` } } : {})).body;
     const e = (run.expose || []).find((x) => x.serviceId === serviceId && (port === undefined || x.port === port));
     if (!e) throw new Error(`no expose entry for ${serviceId}:${port}`);
     return e.url;
   }
 
-  async function call(runId, method, path, body, headers) {
-    const u = new URL('/call', await expose(runId, 'store-web', 3000));
+  async function call(runId, method, path, body, headers, auth = {}) {
+    const u = new URL('/call', await expose(runId, 'store-web', 3000, auth));
     u.searchParams.set('method', method);
     u.searchParams.set('path', path);
     if (body !== undefined) u.searchParams.set('body', typeof body === 'string' ? body : JSON.stringify(body));
@@ -172,8 +172,19 @@ export async function startStack(serverOverrides = {}) {
     try { rmSync(archiveTmp, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 
+  /** Returns api/call/expose with the run read through a bearer token (team/google mode). */
+  function withToken(token) {
+    const auth = { token };
+    const bound = (opts = {}) => ({ ...opts, headers: { authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+    return {
+      api: (path, opts) => api(path, bound(opts)),
+      call: (runId, method, path, body, headers) => call(runId, method, path, body, headers, auth),
+      expose: (runId, serviceId, port) => expose(runId, serviceId, port, auth),
+    };
+  }
+
   return {
-    api, waitForStatus, call, expose, docker, stop,
+    api, waitForStatus, call, expose, withToken, docker, stop,
     pauseIngest: server.pauseIngest,
     resumeIngest: server.resumeIngest,
     adminUrl: base,

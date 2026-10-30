@@ -64,7 +64,7 @@ function stubGet(runId, serviceId, port, path) {
 }
 
 /** Fleet Dispatch Realtime API 1.0.0 served by aircode/fleet-gw:1.8.0 (S = T), with WS auth and a trip fixture. */
-function fleetConfig() {
+function fleetConfig(authToken = WS_TOKEN) {
   return {
     apiVersion: 'airsim/v1',
     name: 'fleet-conformance',
@@ -77,7 +77,7 @@ function fleetConfig() {
     }],
     conformance: {
       timeout: 5000,
-      auth: { ws: { message: '/connection › hello', payload: { token: WS_TOKEN } } },
+      auth: { ws: { message: '/connection › hello', payload: { token: authToken } } },
       fixtures: [{ operation: 'channel:/trips/{tripId}', request: { path: '/trips/t-1001' } }],
     },
     services: [{
@@ -85,6 +85,8 @@ function fleetConfig() {
       image: 'aircode/fleet-gw:1.8.0',
       serves: [{ protocol: 'Fleet Dispatch Realtime API', port: 9000 }],
       healthcheck: { http: { port: 9000, path: '/health' } },
+      // The ws-stub rejects a hello whose token differs (connectionError + close 4401).
+      env: { WS_EXPECTED_TOKEN: WS_TOKEN },
     }],
   };
 }
@@ -186,8 +188,8 @@ t('WebSocket: fleet-gw conformance with auth.ws hello validates the welcome repl
   assert.equal(byKey['/connection › welcome'], undefined, dump);
   assert.deepEqual(report.summary, { passed: 7, failed: 0, inconclusive: 0, skipped: 1 });
 
-  // The fleet-gw stub (fixtures/ws-stub) does not enforce the hello token, so the auth flow is asserted
-  // through what it recorded. The stub records client messages: every connection opened with hello carrying the configured token,
+  // The fleet-gw stub (fixtures/ws-stub) enforces the hello token (WS_EXPECTED_TOKEN), so passing proves the token
+  // was accepted; the auth flow is also asserted through what it recorded. The stub records client messages: every connection opened with hello carrying the configured token,
   // and the /connection › hello case itself also carried the token.
   const msgs = stubGet(runId, 'fleet-gw', 9000, '/__messages');
   const conn = msgs.filter((m) => m.channel === '/connection');
@@ -212,6 +214,27 @@ t('WebSocket: fleet-gw conformance with auth.ws hello validates the welcome repl
   const stored = items.find((x) => (x._id ?? x.reportId ?? x.id) === report._id);
   assert.ok(stored, 'report listed');
   assert.deepEqual(stored.summary, report.summary);
+
+  await stopRun(runId);
+});
+
+t('WebSocket: a wrong auth.ws token is rejected by fleet-gw and no case passes', async () => {
+  const runId = await startRun(fleetConfig('tok-wrong'));
+  await stack.waitForStatus(runId, ['running']);
+
+  const report = await conformance(runId, { service: 'fleet-gw' });
+  const dump = JSON.stringify(report.results);
+  assert.equal(report.summary.passed, 0, dump);
+  assert.ok(report.summary.failed + report.summary.inconclusive > 0, dump);
+  const hello = report.results.find((x) => x.operation === '/connection › hello');
+  assert.ok(hello && hello.status !== 'passed', dump);
+  assert.ok(report.results.some((x) => x.reason === 'auth'), `auth rejection is reported: ${dump}`);
+
+  // The stub saw only the wrong token.
+  const msgs = stubGet(runId, 'fleet-gw', 9000, '/__messages');
+  const hellos = msgs.filter((m) => m.type === 'hello');
+  assert.ok(hellos.length >= 1);
+  for (const h of hellos) assert.equal(h.data?.token, 'tok-wrong', JSON.stringify(h));
 
   await stopRun(runId);
 });

@@ -317,16 +317,12 @@ t('AC-P1-5: a new released Designer version raises target-update within 10 s; ap
       && e.data?.revision === rev0 + 1), 10000, 'SSE plan.updated');
 
     // The proxy applies the new revision: traffic through store-web is recorded with it.
-    // (stack.call() reads the run without credentials; team mode needs the bearer token for the expose URL.)
-    const web = ((await api(`/api/sim/runs/${runId}`)).body.expose || []).find((x) => x.serviceId === 'store-web' && x.port === 3000);
-    assert.ok(web?.url, 'store-web expose URL');
-    const callUrl = new URL('/call', web.url);
-    callUrl.searchParams.set('method', 'GET');
-    callUrl.searchParams.set('path', '/v2/products/p-1001');
+    // (team mode: the run is read with the bearer token, via stack.withToken().)
+    const authed = team.stack.withToken(token);
     let lastCall;
     let lastEvents = [];
     const ev = await poll(async () => {
-      lastCall = await fetch(callUrl).then((res) => res.json()).catch((err) => ({ error: err.message }));
+      lastCall = await authed.call(runId, 'GET', '/v2/products/p-1001').catch((err) => ({ error: err.message }));
       const list = await api(`/api/sim/runs/${runId}/events?service=store-api&limit=500`);
       lastEvents = list.body?.items || [];
       return lastEvents.find((e) => e.planRevision === rev0 + 1);
