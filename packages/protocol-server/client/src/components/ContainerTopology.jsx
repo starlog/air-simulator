@@ -60,6 +60,9 @@ const L = {
     legendCtl: 'ctl 연결 (이벤트·하트비트·플랜)',
     legendSim: 'sim 네트워크',
     legendSvc: 'svc 네트워크',
+    legendPod: '서비스 (프록시 + Target)',
+    podLabel: '{id} · 프록시 + Target',
+    podLabelVirtual: '{id} · 프록시 (가상)',
     legendProtocols: '프로토콜 범례',
     legendHint: '이 프로토콜의 연결을 강조합니다',
     ingress: '프록시 → Target',
@@ -222,6 +225,9 @@ const L = {
     legendCtl: 'ctl connection (events, heartbeat, plan)',
     legendSim: 'sim network',
     legendSvc: 'svc network',
+    legendPod: 'Service (proxy + Target)',
+    podLabel: '{id} · proxy + Target',
+    podLabelVirtual: '{id} · proxy (virtual)',
     legendProtocols: 'Protocol legend',
     legendHint: 'Highlights the links of this protocol',
     ingress: 'proxy → Target',
@@ -359,7 +365,7 @@ const L = {
 
 // Geometry (px). One column per service (plus the driver), the proxy card on the sim lane above its svc box.
 const MARGIN = 12;
-const COL_W = 200;
+const COL_W = 216;
 const CARD_W = 184;
 const HOST_W = 300;
 const PS_W = 240;
@@ -374,6 +380,9 @@ const TARGET_GAP = 8;
 const TARGET_INSET = 8;
 const TARGET_W = CARD_W - 30;
 const VIRTUAL_H = 60;
+// Box around one service's proxy and Target(s): the pair runs as one unit.
+const POD_PAD = 10;
+const POD_LABEL_H = 20;
 const MONO_CHAR = 6.8;
 const LOG_TAIL = 30;
 // Arc routing on the sim lane. LANE_STEP > PILL_H: pills on different levels can never touch.
@@ -928,7 +937,11 @@ function computeGeometry(model, simTitleEnd) {
       targets: s.targets.map((_, i) => ({ x: x + TARGET_INSET, y: boxTop + SVC_HEAD + i * (TARGET_H + TARGET_GAP), w: TARGET_W, h: TARGET_H })),
     });
   }
-  const lane3 = { top: lane3top, height: 30 + maxBox + 16 };
+  // All service boxes end on the same line, under the tallest svc network box, with the label row inside.
+  const podTop = cardTop - POD_PAD;
+  const podBottom = boxTop + maxBox + POD_PAD + POD_LABEL_H;
+  for (const c of cols3.values()) c.pod = { x: c.x - POD_PAD, y: podTop, w: CARD_W + POD_PAD * 2, h: podBottom - podTop };
+  const lane3 = { top: lane3top, height: podBottom - lane3top + 12 };
 
   // Lines. Arcs: straight up from the start anchor, over at their level, straight down onto the end anchor.
   const routes = new Map();
@@ -1985,6 +1998,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
         <span className="lg lg-ctl">{T.legendCtl}</span>
         <span className="lg-chip lg-chip-sim">{T.legendSim}</span>
         <span className="lg-chip lg-chip-svc">{T.legendSvc}</span>
+        <span className="lg-chip lg-chip-pod">{T.legendPod}</span>
       </div>
       <div className="ctopo-scroll" data-testid="ctopo-scroll" style={{ overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%' }}>
         {/* No viewBox: user units are pixels (text never shrinks); the lanes stretch to the box width. */}
@@ -2010,6 +2024,19 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
             <rect x={0} y={geo.lane3.top} width="100%" height={geo.lane3.height} />
             <LaneLabel lane="svc" x={MARGIN} y={geo.lane3.top + 18} text={T.laneSvc} act={act({ type: 'net', kind: 'svc' }, T.laneSvc)} />
           </g>
+
+          {/* One box per service: its proxy and Target(s) belong together (drawn under cards and lines). */}
+          {model.services.map((s) => {
+            const pod = cols.get(s.id).pod;
+            return (
+              <g key={`pod-${s.id}`} className="ctopo-pod" data-testid="ctopo-pod" data-service={s.id} aria-hidden="true">
+                <rect x={pod.x} y={pod.y} width={pod.w} height={pod.h} rx={10} />
+                <text x={pod.x + pod.w / 2} y={pod.y + pod.h - 7} textAnchor="middle">
+                  {(s.virtual ? T.podLabelVirtual : T.podLabel).replace('{id}', s.id)}
+                </text>
+              </g>
+            );
+          })}
 
           {/* Control connections (ctl network): every proxy and the driver to the Protocol Server. */}
           {showCtl

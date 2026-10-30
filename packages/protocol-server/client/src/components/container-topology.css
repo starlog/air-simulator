@@ -178,6 +178,16 @@
 .ctopo-target > rect { stroke: var(--decision-simulate); }
 .ctopo-st-bad > rect { stroke: var(--error); }
 
+/* One service: its proxy card and svc network box inside one outline. */
+.ctopo-pod { pointer-events: none; }
+.ctopo-pod > rect {
+  fill: color-mix(in srgb, var(--bg) 55%, transparent);
+  stroke: color-mix(in srgb, var(--fg) 50%, var(--bg));
+  stroke-width: 1.6;
+}
+.ctopo-pod > text { fill: var(--fg); font-size: 11px; font-weight: 600; }
+.lg-chip-pod { background: var(--bg); border-color: color-mix(in srgb, var(--fg) 50%, var(--bg)); }
+
 .ctopo-svcnet > rect {
   fill: color-mix(in srgb, var(--decision-simulate) 10%, var(--bg));
   stroke: color-mix(in srgb, var(--decision-simulate) 55%, var(--bg));

@@ -340,6 +340,38 @@ test('container view: replicated Targets #0..#2 and a virtual service (recorded 
   }
 });
 
+test('container view: one box per service holds its proxy and svc network box, boxes do not touch', async () => {
+  const s = recorded();
+  const { run } = s;
+  const r = await view({ runId: RUN_ID, run, layout: s.layout, peers: s.peers.body.series });
+  try {
+    const pods = r.queryAll('[data-testid="ctopo-pod"]');
+    assert.deepEqual(pods.map((p) => p.getAttribute('data-service')).sort(), run.topology.services.map((t) => t.serviceId).sort());
+    const num = (el, a) => Number(el.getAttribute(a));
+    const boxes = pods.map((p) => {
+      const rect = p.querySelector('rect');
+      return { id: p.getAttribute('data-service'), x: num(rect, 'x'), y: num(rect, 'y'), w: num(rect, 'width'), h: num(rect, 'height') };
+    });
+    // Same top and height; a visible gap between neighbours.
+    assert.equal(new Set(boxes.map((b) => `${b.y}/${b.h}`)).size, 1);
+    const sorted = [...boxes].sort((a, b) => a.x - b.x);
+    sorted.slice(1).forEach((b, i) => assert.ok(b.x >= sorted[i].x + sorted[i].w + 4, `${sorted[i].id} / ${b.id}`));
+    // The proxy card and the svc network box of each service are inside its box.
+    for (const b of boxes) {
+      const tr = (el) => /translate\(([-\d.]+)[, ]+([-\d.]+)\)/.exec(el.getAttribute('transform')).slice(1).map(Number);
+      const [cx, cy] = tr(proxyEl(r, b.id));
+      assert.ok(cx >= b.x && cx < b.x + b.w && cy >= b.y, `proxy of ${b.id}`);
+      const [sx, sy] = tr(r.query(`.ctopo-svcnet[data-service="${b.id}"]`));
+      assert.ok(sx >= b.x && sx < b.x + b.w && sy < b.y + b.h, `svc box of ${b.id}`);
+    }
+    assert.ok(r.textOf(pods[0]).includes(`${boxes[0].id} · 프록시 + Target`));
+    assert.ok(r.text().includes('서비스 (프록시 + Target)'), 'legend entry');
+  } finally {
+    await r.unmount();
+  }
+  assertNoErrors(r);
+});
+
 test('container view at 420px: the diagram scrolls inside its own box, the page does not', async () => {
   const s = recorded();
   const r = await dash(s, { width: 420, storage: { [VIEW_KEY]: 'containers' } });
