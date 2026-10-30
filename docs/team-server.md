@@ -203,3 +203,54 @@ server {
 
 이미지 GC 와 저장 한도는 `AUTH_MODE=google` 에서만 동작하고 로컬 모드에서는 꺼져 있습니다. 레지스트리 pull 자격 증명은 서버 환경에만 두고 설정 파일에 넣지 않습니다.
 아카이브는 Run 이 정지/실패할 때 만들어지고(`run.archive: false` 이면 생략), `airsim archive ls|get|import` 또는 아카이브 페이지로 내려받거나 복원합니다. 복원된 Run 은 읽기 전용입니다.
+
+## 8. M4 운영 설정
+
+M4 에서 추가된 서버 환경 변수입니다. 형식이 잘못되면(예: 동시성 상한이 1 미만) 서버가 시작되지 않습니다.
+
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `SIM_LOAD_MAX_CONCURRENCY` | `50` | 부하 모드(`airsim scenario run --load`)의 동시성 상한. 초과하면 `400` |
+| `SIM_LOAD_MAX_DURATION` | `30m` | 부하 모드 실행 시간 상한 (`500ms`, `30s`, `15m`, `24h` 또는 정수 ms) |
+| `SIM_EGRESS_ALLOW_PRIVATE` | `false` | `true` 이면 `egress.allow` 에 사설 이름(`host.docker.internal`, `localhost`, `.local`/`.internal` 등)을 허용하고, 사설 주소로의 중계도 허용 |
+| `SIM_NOTIFY_ALLOW_HTTP` | `false` | `true` 이면 `http://` Slack 웹훅 URL 허용 (기본은 https 만) |
+| `SIM_MCP_ENABLED` | `true` | `false` 이면 `/api/sim/mcp` 가 404 |
+
+### TLS 종단
+
+설정에 `run.tls.enabled: true` 를 주면 Run 마다 자체 CA 를 발급합니다. Target 에는 `/etc/airsim/ca.pem` 이 주입되고 `NODE_EXTRA_CA_CERTS`, `AIRSIM_CA_FILE`
+(외부 egress 허용이 없는 서비스에는 `SSL_CERT_FILE` 도) 이 설정됩니다. `serves[].tls: terminate` 인 서비스는 프록시가 피어 이름(serviceId, localhost, 127.0.0.1, expose 호스트)용
+인증서를 제시하고, `passthrough` 는 SNI 를 기록하며 L4 로 중계합니다. 프록시는 읽기 전용 rootfs 이므로 인증서와 leaf 키는 named volume
+`airsim_<run>_<svc>_tls`(`/run/airsim/tls`)에 두며 Run 이 끝나면 삭제됩니다. CA 개인키는 DB, 로그, export, 아카이브에 저장하지 않습니다.
+이 때문에 서버 재시작 뒤 TLS Run 의 서비스를 restart/swap 하면 `409 tls-ca-unavailable` 입니다. 사용자가 지정한 `NODE_EXTRA_CA_CERTS` 는 컨트롤러 값으로 덮어써집니다.
+CA 를 신뢰하지 않는 클라이언트의 연결은 `tls-handshake-failed` 이벤트로 남습니다. 서버 앞에 TLS 리버스 프록시를 두는 3장과는 별개입니다.
+
+### 외부 egress 허용
+
+서비스의 `egress.allow`(`host` 또는 `host:port`, 와일드카드 `*.example.com`, 포트를 생략하면 80과 443)에 적은 외부 이름만 Target 이 프록시를 통해 부를 수 있습니다.
+DNS 스텁이 허용 이름을 프록시 Service IP 로 해석하고, HTTP 는 Host 로, HTTPS 는 SNI 로 판별해 Control 네트워크로 L4 중계합니다(복호화하지 않음).
+목록에 없는 이름은 NXDOMAIN 이고, 허용 포트에서 목록에 없는 Host/SNI 는 연결을 끊고 `egress-blocked` 로 기록됩니다.
+검증은 `*` 단독, IP 리터럴, 사설 이름을 `400 config-invalid` 로 거부하며 사설 이름은 `SIM_EGRESS_ALLOW_PRIVATE=true` 일 때만 통과합니다. 이 값이 없으면 허용 이름이 사설 주소로
+해석될 때 HTTP 는 `502 egress-private-blocked`, TLS 는 연결 종료입니다. 허용 목록이 있는 Run 은 Run 상세에 "외부 egress 사용" 과 대상 목록이 표시되고,
+감사 로그에 `run.external-egress`(서비스 목록과 `allowPrivate`)가 남습니다. 인터넷에 열려 있지 않은 서버에서는 외부 이름이 해석되지 않으므로 팀 서버의 네트워크 정책과 맞춰 허용 목록을 관리합니다.
+
+### Slack 알림
+
+baseline 마다 웹훅을 설정합니다: baselines 페이지 또는 `PUT /api/sim/baselines/:name/notify` (`{ "slack": { "webhook": "https://hooks.slack.com/..." } }`, `null` 이나 빈 문자열이면 해제).
+웹훅 URL 은 암호화되어 저장되고 maintainer/admin 이 아니면 마스킹되어 보입니다. 그 baseline 으로 만든 Run 의 실패, 적합성 실패, baseline 변경, Designer 새 버전 감지가 각각
+메시지 1건으로 갑니다. 같은 사건은 중복 전송하지 않으며 전송이 실패하면 3회 재시도한 뒤 감사 로그(`notify.failed`)에 남고 Run 동작에는 영향이 없습니다.
+http URL 은 `SIM_NOTIFY_ALLOW_HTTP=true` 일 때만 받습니다.
+
+### MCP 엔드포인트
+
+`POST /api/sim/mcp` 는 상태를 갖지 않는 Streamable HTTP MCP 서버입니다(GET/DELETE 는 405, `SIM_MCP_ENABLED=false` 이면 404). 개인/서비스 토큰(Bearer)이 필요하고
+`AUTH_MODE=none`(로컬)에서는 loopback 클라이언트만 허용합니다(그 밖은 403). 권한은 토큰 주인과 같습니다. 도구는 `sim_list_runs`, `sim_get_run`, `sim_start_run`, `sim_stop_run`,
+`sim_query_events`, `sim_get_coverage`, `sim_preview_plan` 7개이며 오류는 `isError` 로 REST 오류 본문 JSON 을 돌려줍니다. 로컬 에이전트는 `airsim mcp`(stdio)가 이 엔드포인트로 중계합니다.
+
+### 부하 모드 제한
+
+`airsim scenario run <run> <file> --load --concurrency N --duration 60s` 는 `SIM_LOAD_MAX_CONCURRENCY` 와 `SIM_LOAD_MAX_DURATION` 을 넘으면 400 입니다.
+Run 하나에 부하 리포트는 동시에 하나만 돌 수 있고(`409 load-running`), `airsim scenario stop <run> <reportId>` 나 Run 종료로 즉시 멈춥니다.
+부하 중 이벤트는 `capture.loadSampleRate`(기본 1%)만 저장하고 오류/reject 는 전부 저장하며 지표는 전체를 셉니다.
+
+자세한 내용과 알려진 한계: [m4-acceptance.md](m4-acceptance.md).

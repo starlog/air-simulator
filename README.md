@@ -71,7 +71,15 @@ The proxy dispatches each request by protocol (`selectProtocol`):
   (with `triggers`: `onConnect`, `interval`, `after`), rejects the handshake of removed channels (404), and records
   `ws-connection` (open/closed) and `ws-message` events.
 
-Details and limits: [docs/m1-acceptance.md](docs/m1-acceptance.md), [docs/m2-acceptance.md](docs/m2-acceptance.md), [docs/m3-acceptance.md](docs/m3-acceptance.md).
+- **HTTP/2 (h2c)**: every non-TCP ingress listener accepts HTTP/1.1 and h2c prior knowledge on the same port; events carry `http.version: "2"`
+  for HTTP/2. The Target is reached over HTTP/1.1 unless the serve sets `http2: true`.
+- **TLS**: with `run.tls.enabled: true` a per-run CA is issued; the proxy terminates TLS for `serves[].tls: terminate` with peer-name
+  certificates (`passthrough` relays L4) and the Target gets the CA (`/etc/airsim/ca.pem`, `NODE_EXTRA_CA_CERTS`).
+- **TCP decoders**: `serves[].capture.decoder` = `mongodb` | `redis` | `postgres` turns TCP traffic into `tcp-message` events linked to the
+  connection; undecodable bytes fall back to raw capture (`tcp.decoder.status: fallback`).
+- **External egress**: `services[].egress.allow` lets a Target reach listed external hosts through the proxy (HTTP by Host, HTTPS by SNI, L4).
+
+Details and limits: [docs/m1-acceptance.md](docs/m1-acceptance.md), [docs/m2-acceptance.md](docs/m2-acceptance.md), [docs/m3-acceptance.md](docs/m3-acceptance.md), [docs/m4-acceptance.md](docs/m4-acceptance.md).
 
 ## CLI commands (M3)
 
@@ -111,6 +119,39 @@ Per-service `simulation` and `serves[]` settings (see `packages/shared/src/confi
 
 Details: [docs/team-server.md](docs/team-server.md). Acceptance map: [docs/m3-acceptance.md](docs/m3-acceptance.md).
 
+## CLI commands (M4)
+
+| Command | Description |
+| --- | --- |
+| `airsim replay <runId> <eventId> [--json]` | Re-send a recorded event (HTTP, JSON-RPC, WebSocket) through the same proxy; masked headers are skipped and listed; prints the new event id and `replayOf`. Run owner or admin only; stopped/imported runs answer 409 `run-not-running` |
+| `airsim mcp` | stdio MCP server that bridges to `/api/sim/mcp` with the CLI token. Tools: `sim_list_runs`, `sim_get_run`, `sim_start_run`, `sim_stop_run`, `sim_query_events`, `sim_get_coverage`, `sim_preview_plan` |
+| `airsim scenario run <runId> <file> --load --concurrency N --duration 60s` | Repeat the scenario with N workers for the duration and print iterations, errors and per-step percentiles (`--concurrency` and `--duration` need `--load`) |
+| `airsim scenario stop <runId> <reportId>` | Stop a running load report |
+
+## New config keys (M4)
+
+- `services[].replicas`: 1..8 Target containers behind one proxy (round-robin); not with `virtual: true`.
+- `services[].egress.allow`: list of `host` or `host:port` (host may be `*.name`; default ports 80 and 443). `*` alone, IP literals and private
+  names are rejected (private names only with `SIM_EGRESS_ALLOW_PRIVATE=true`).
+- `serves[].http2`: forward to the Target over h2c (not for tcp serves).
+- `serves[].tls`: `terminate` | `passthrough` (needs `run.tls.enabled: true`).
+- `run.tls.enabled`: issue a per-run CA and inject it into the Targets.
+- `serves[].capture.decoder` (tcp serves): `mongodb` | `redis` | `postgres`; `redact` applies to decoded documents.
+- `capture.loadSampleRate`: share of load-mode events stored (default `0.01`; errors and rejects are always kept).
+- Baseline Slack webhook: `PUT /api/sim/baselines/:name/notify` with `{ "slack": { "webhook": "<url>" } }` (GUI: baselines page).
+
+## New environment keys (M4)
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SIM_LOAD_MAX_CONCURRENCY` | `50` | Upper bound of load-mode concurrency (400 above) |
+| `SIM_LOAD_MAX_DURATION` | `30m` | Upper bound of a load-mode duration |
+| `SIM_EGRESS_ALLOW_PRIVATE` | `false` | Allow private names (e.g. `host.docker.internal`) in `egress.allow` and private addresses on relay |
+| `SIM_NOTIFY_ALLOW_HTTP` | `false` | Accept `http://` Slack webhook URLs (only https otherwise) |
+| `SIM_MCP_ENABLED` | `true` | Serve `/api/sim/mcp` (404 when `false`) |
+
+Details: [docs/team-server.md](docs/team-server.md). Acceptance map: [docs/m4-acceptance.md](docs/m4-acceptance.md).
+
 ## GUI render tests
 
 `packages/protocol-server/test/client` renders the real React pages with happy-dom (no browser, no Docker):
@@ -130,7 +171,8 @@ Visual checks (1920x1080 without horizontal scroll, live status pill change) sti
 
 `npm run bench:proxy` compares a direct request with the same request through the real proxy ingress (autocannon,
 1000 req/s, 50 connections, Target and proxy in separate processes) and fails when the p95 overhead exceeds 3 ms.
-Options: `--rate --duration --connections --rounds --json --assert`, `--profile <dir>` (V8 CPU profile of the proxy),
+Options: `--rate --duration --connections --rounds --json --assert --h2c`, `--profile <dir>` (V8 CPU profile of the proxy),
 `--baseline` (also measure a minimal keep-alive Node proxy to separate the cost of a process hop from air-proxy itself).
 AC-15 is **not met** on the development Mac (p95 overhead 4.12 ms; a bare Node proxy hop already costs 2.78 ms) and
 must be re-measured on the Linux team server. Numbers: [docs/m2-acceptance.md](docs/m2-acceptance.md).
+`npm run bench:proxy -- --h2c` measures the same with HTTP/2 prior-knowledge sessions (p95 overhead 0.169 ms on the development Mac).
