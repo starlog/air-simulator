@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { apiGet } from '../api.js';
+import { apiGet, openStream, postJSON } from '../api.js';
 import { addMessages, t, useLang } from '../i18n.js';
 import { ErrorBanner, JsonView, KeyValue, Pill } from '../components/ui.jsx';
 
@@ -60,6 +60,26 @@ export const messages = {
     'conformance.scenario.trace': '트레이스 보기',
     'conformance.reason.expectation-failed': '기대값 불일치',
     'conformance.reason.previous-step-failed': '이전 단계 실패로 건너뜀',
+    'conformance.load.title': '부하 테스트',
+    'conformance.load.settings': '설정',
+    'conformance.load.concurrency': '동시성',
+    'conformance.load.duration': '기간',
+    'conformance.load.iterations': '반복 횟수',
+    'conformance.load.requests': '요청 수',
+    'conformance.load.errors': '오류',
+    'conformance.load.errorRate': '오류율',
+    'conformance.load.rps': 'RPS',
+    'conformance.load.elapsed': '경과 시간',
+    'conformance.load.live': '실시간 진행',
+    'conformance.load.stopped': '중지됨',
+    'conformance.load.stop': '중지',
+    'conformance.load.stopping': '중지 요청 중…',
+    'conformance.load.stopRequested': '중지를 요청했습니다. 진행 중인 요청이 끝나면 보고서가 마무리됩니다.',
+    'conformance.load.decisions': '판정 분포',
+    'conformance.load.steps': '단계별 지연 시간 (ms)',
+    'conformance.load.count': '실행 수',
+    'conformance.load.noResult': '부하 테스트 결과가 없습니다',
+    'conformance.load.noDecisions': '판정 정보가 없습니다',
   },
   en: {
     'conformance.summary': 'Summary',
@@ -116,6 +136,26 @@ export const messages = {
     'conformance.scenario.trace': 'View trace',
     'conformance.reason.expectation-failed': 'Expectation mismatch',
     'conformance.reason.previous-step-failed': 'Skipped: previous step failed',
+    'conformance.load.title': 'Load test',
+    'conformance.load.settings': 'Settings',
+    'conformance.load.concurrency': 'Concurrency',
+    'conformance.load.duration': 'Duration',
+    'conformance.load.iterations': 'Iterations',
+    'conformance.load.requests': 'Requests',
+    'conformance.load.errors': 'Errors',
+    'conformance.load.errorRate': 'Error rate',
+    'conformance.load.rps': 'RPS',
+    'conformance.load.elapsed': 'Elapsed',
+    'conformance.load.live': 'Live progress',
+    'conformance.load.stopped': 'Stopped',
+    'conformance.load.stop': 'Stop',
+    'conformance.load.stopping': 'Stopping…',
+    'conformance.load.stopRequested': 'Stop requested. The report is finalized when the requests in flight end.',
+    'conformance.load.decisions': 'Decisions',
+    'conformance.load.steps': 'Latency per step (ms)',
+    'conformance.load.count': 'Executions',
+    'conformance.load.noResult': 'No load test result',
+    'conformance.load.noDecisions': 'No decision data',
   },
 };
 addMessages(messages);
@@ -147,6 +187,17 @@ const CSS = `
 .sc-step { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; background: var(--surface); }
 .sc-step-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sc-step-head .op { font-family: var(--mono); word-break: break-all; }
+.ld-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 6px 0 10px; }
+.ld-bar > div { height: 100%; background: var(--accent); transition: width 0.3s; }
+.ld-live { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 10px 14px; margin: 12px 0; }
+.ld-live-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ld-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); }
+.ld-table { width: 100%; border-collapse: collapse; min-width: 480px; }
+.ld-table th, .ld-table td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+.ld-table th:first-child, .ld-table td:first-child, .ld-table th:nth-child(2), .ld-table td:nth-child(2) { text-align: left; }
+.ld-table td.op { font-family: var(--mono); word-break: break-all; }
+.ld-decisions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ld-neg { color: var(--bad); }
 .sc-step h4 { font-size: 12px; margin: 8px 0 2px; color: var(--muted); }
 `;
 
@@ -309,7 +360,194 @@ function ScenarioStep({ result, definition, runId }) {
   );
 }
 
-function ScenarioView({ report, runId, finished }) {
+const nf = (v, digits = 0) => (typeof v === 'number' && Number.isFinite(v)
+  ? v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  : '—');
+
+function fmtDuration(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '—';
+  return ms >= 10000 ? `${nf(ms / 1000, 1)} s` : `${nf(ms)} ms`;
+}
+
+/** Error rate in percent: failed step executions over all step executions (requests when no step data). */
+export function loadErrorRate(load, progress) {
+  const errors = Number(load?.errors ?? progress?.errors);
+  if (!Number.isFinite(errors)) return null;
+  const executions = Array.isArray(load?.steps) && load.steps.length
+    ? load.steps.reduce((sum, s) => sum + (Number(s?.count) || 0), 0)
+    : Number(load?.requests ?? progress?.requests);
+  if (!(executions > 0)) return errors > 0 ? 100 : 0;
+  return Math.min(100, (errors / executions) * 100);
+}
+
+function LoadCard({ label, value, bad, testid }) {
+  return (
+    <div className="conf-card" data-testid={testid}>
+      <div className="muted">{label}</div>
+      <div className={`n${bad ? ' ld-neg' : ''}`}>{value}</div>
+    </div>
+  );
+}
+
+function LoadView({ report, runId, finished, onFinished }) {
+  const [live, setLive] = useState(null);
+  const [stopState, setStopState] = useState('idle');
+  const [stopError, setStopError] = useState(null);
+  const reportId = report._id;
+  const settings = report.loadSettings || {};
+
+  useEffect(() => {
+    setLive(null);
+    setStopState('idle');
+    setStopError(null);
+  }, [reportId]);
+
+  // Live progress comes from the run stream (hub load.progress); scenario.finished refreshes the report.
+  useEffect(() => {
+    if (finished) return undefined;
+    return openStream(runId, {
+      'load.progress': (d) => {
+        if (d && d.reportId === reportId) setLive(d);
+      },
+      'scenario.finished': (d) => {
+        if (d && d.reportId === reportId) onFinished();
+      },
+    });
+  }, [runId, reportId, finished, onFinished]);
+
+  const stop = async () => {
+    setStopState('stopping');
+    setStopError(null);
+    try {
+      await postJSON(`/runs/${encodeURIComponent(runId)}/scenarios/${encodeURIComponent(reportId)}/stop`);
+      setStopState('requested');
+    } catch (e) {
+      setStopError(e);
+      setStopState('idle');
+    }
+  };
+
+  const load = report.load && typeof report.load === 'object' ? report.load : null;
+  const reported = report.progress && typeof report.progress === 'object' ? report.progress : null;
+  const progress = !finished && live && (!reported || live.elapsedMs >= reported.elapsedMs) ? live : reported;
+  const shown = finished ? (load || progress) : progress;
+  const durationMs = settings.durationMs;
+  const elapsedMs = finished ? (load?.durationMs ?? progress?.elapsedMs) : progress?.elapsedMs;
+  const pct = !finished && Number.isFinite(durationMs) && durationMs > 0 && Number.isFinite(elapsedMs)
+    ? Math.min(100, Math.round((elapsedMs / durationMs) * 100)) : null;
+  const rate = shown ? loadErrorRate(load && finished ? load : null, shown) : null;
+  const rps = finished
+    ? (load && load.durationMs > 0 ? load.requests / (load.durationMs / 1000) : null)
+    : progress?.rps;
+  const decisions = load?.decisions && typeof load.decisions === 'object' ? Object.entries(load.decisions) : [];
+  const steps = Array.isArray(load?.steps) ? load.steps : [];
+
+  return (
+    <div data-testid="load-report">
+      <h2>
+        {t('conformance.load.title')}{' '}
+        {!finished && <span className="muted">{t('conformance.running')}</span>}
+        {finished && (report.stopped === true || load?.stopped === true) && <Pill value="stopped">{t('conformance.load.stopped')}</Pill>}
+      </h2>
+      {!finished && (
+        <div className="ld-live" data-testid="load-live">
+          <div className="ld-live-head">
+            <strong>{t('conformance.load.live')}</strong>
+            <span className="muted">{t('conformance.load.elapsed')}: {fmtDuration(elapsedMs)} / {fmtDuration(durationMs)}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              data-testid="load-stop"
+              disabled={stopState !== 'idle'}
+              onClick={stop}
+            >
+              {stopState === 'stopping' ? t('conformance.load.stopping') : t('conformance.load.stop')}
+            </button>
+          </div>
+          {pct !== null && (
+            <div className="ld-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+              <div style={{ width: `${pct}%` }} />
+            </div>
+          )}
+          {stopState === 'requested' && <div className="muted" data-testid="load-stop-requested">{t('conformance.load.stopRequested')}</div>}
+          <ErrorBanner error={stopError} />
+        </div>
+      )}
+      {finished && !load && <p className="muted" data-testid="load-no-result">{t('conformance.load.noResult')}{report.reason ? ` (${reasonText(report.reason)})` : ''}</p>}
+      {shown && (
+        <div className="conf-cards" data-testid="load-cards">
+          <LoadCard testid="load-iterations" label={t('conformance.load.iterations')} value={nf(shown.iterations)} />
+          <LoadCard testid="load-requests" label={t('conformance.load.requests')} value={nf(shown.requests)} />
+          <LoadCard testid="load-rps" label={t('conformance.load.rps')} value={nf(rps, 1)} />
+          <LoadCard testid="load-errors" label={t('conformance.load.errors')} value={nf(shown.errors)} bad={shown.errors > 0} />
+          <LoadCard testid="load-error-rate" label={t('conformance.load.errorRate')} value={rate === null ? '—' : `${nf(rate, 1)}%`} bad={rate > 0} />
+        </div>
+      )}
+      <div className="conf-meta">
+        <KeyValue
+          items={[
+            [t('conformance.scenario.name'), String(report.scenario ?? '—')],
+            [t('conformance.scenario.status'), report.status ? <StatusPill key="s" status={report.status} /> : '—'],
+            [t('conformance.load.concurrency'), nf(settings.concurrency)],
+            [t('conformance.load.duration'), fmtDuration(settings.durationMs)],
+            [t('conformance.scenario.services'), (report.services || []).join(', ') || '—'],
+            [t('conformance.actor'), report.actor],
+            [t('conformance.started'), fmtTime(report.startedAt)],
+            [t('conformance.finished'), report.finishedAt ? fmtTime(report.finishedAt) : t('conformance.running')],
+          ]}
+        />
+        <div>
+          <h2>{t('conformance.load.decisions')}</h2>
+          {decisions.length ? (
+            <div className="ld-decisions" data-testid="load-decisions">
+              {decisions.map(([name, count]) => (
+                <span key={name} data-decision={name}><Pill value={name}>{name}</Pill> {nf(count)}</span>
+              ))}
+            </div>
+          ) : <span className="muted">{t('conformance.load.noDecisions')}</span>}
+        </div>
+      </div>
+      {steps.length > 0 && (
+        <>
+          <h2>{t('conformance.load.steps')}</h2>
+          <div className="ld-scroll">
+            <table className="ld-table" data-testid="load-steps">
+              <thead>
+                <tr>
+                  <th>{t('conformance.scenario.step')}</th>
+                  <th>{t('conformance.operation')}</th>
+                  <th>{t('conformance.load.count')}</th>
+                  <th>{t('conformance.load.errors')}</th>
+                  <th>p50</th>
+                  <th>p95</th>
+                  <th>p99</th>
+                </tr>
+              </thead>
+              <tbody>
+                {steps.map((s) => (
+                  <tr key={s.step} data-testid="load-step" data-step={s.step}>
+                    <td>#{Number(s.step) + 1}</td>
+                    <td className="op">{s.operation}</td>
+                    <td>{nf(s.count)}</td>
+                    <td className={s.errors > 0 ? 'ld-neg' : ''}>{nf(s.errors)}</td>
+                    <td data-col="p50">{nf(s.p50, 2)}</td>
+                    <td data-col="p95">{nf(s.p95, 2)}</td>
+                    <td data-col="p99">{nf(s.p99, 2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <h2>{t('conformance.scenario.definition')}</h2>
+      {report.definition ? <JsonView value={report.definition} defaultOpen={1} /> : <span>—</span>}
+    </div>
+  );
+}
+
+function ScenarioView({ report, runId, finished, onFinished }) {
+  if (report.mode === 'load') return <LoadView report={report} runId={runId} finished={finished} onFinished={onFinished} />;
   const summary = report.summary || {};
   const results = report.results || [];
   const countOf = (s) => summary[s] ?? results.filter((r) => r.status === s).length;
@@ -483,7 +721,7 @@ export default function ConformancePage({ runId, reportId }) {
       <h1 className="page-title">{isScenario ? t('conformance.scenario.title') : t('conformance.title')}</h1>
       <ErrorBanner error={error} onRetry={retry} />
       {!report && !error && <p>{t('common.loading')}</p>}
-      {report && isScenario && <ScenarioView report={report} runId={runId} finished={finished} />}
+      {report && isScenario && <ScenarioView report={report} runId={runId} finished={finished} onFinished={retry} />}
       {report && !isScenario && (
         <>
           <h2>{t('conformance.summary')} {!finished && <span className="muted">{t('conformance.running')}</span>}</h2>

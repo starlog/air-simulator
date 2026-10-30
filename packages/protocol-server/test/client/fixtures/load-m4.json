@@ -1,0 +1,981 @@
+{
+  "_recorded": {
+    "at": "2026-10-30T03:04:44.944Z",
+    "runId": "r-20261030-load",
+    "scenario": "order-payment",
+    "passed": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+    "stopped": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+    "failed": "sc-b88ac092-1819-4278-8784-83663e389379",
+    "stopOfRunning": 202
+  },
+  "responses": {
+    "POST /api/sim/runs/r-20261030-load/scenarios#passed": {
+      "status": 202,
+      "body": {
+        "reportId": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd"
+      }
+    },
+    "GET /api/sim/runs/r-20261030-load/scenarios/sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd#running": {
+      "status": 200,
+      "body": {
+        "_id": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+        "runId": "r-20261030-load",
+        "kind": "scenario",
+        "scenario": "order-payment",
+        "mode": "load",
+        "loadSettings": {
+          "concurrency": 2,
+          "durationMs": 3500
+        },
+        "load": null,
+        "stopped": false,
+        "services": [
+          "store-api"
+        ],
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "actor": "owner@example.com",
+        "definition": {
+          "name": "order-payment",
+          "steps": [
+            {
+              "call": "POST /orders",
+              "service": "store-api",
+              "request": {
+                "headers": {
+                  "Idempotency-Key": "9a5c2f4e-3b1d-4c8e-9f20-6d7a1b2c3e40"
+                },
+                "body": {
+                  "items": [
+                    {
+                      "productId": "p-1001",
+                      "quantity": 1
+                    }
+                  ]
+                }
+              },
+              "capture": {
+                "orderId": "$.id"
+              },
+              "expect": {
+                "schema": true
+              }
+            },
+            {
+              "call": "POST /orders/{orderId}/payments",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}/payments",
+                "body": {
+                  "method": "card",
+                  "amount": 10
+                }
+              },
+              "expect": {
+                "status": 201
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}"
+              },
+              "expect": {
+                "status": 200,
+                "schema": true
+              }
+            }
+          ]
+        },
+        "startedAt": "2026-10-30T03:04:36.529Z",
+        "finishedAt": null,
+        "status": "running",
+        "summary": {
+          "passed": 0,
+          "failed": 0,
+          "inconclusive": 0,
+          "skipped": 0
+        },
+        "results": [],
+        "createdAt": "2026-10-30T03:04:36.529Z",
+        "progress": {
+          "reportId": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+          "elapsedMs": 1001,
+          "iterations": 127,
+          "requests": 382,
+          "errors": 0,
+          "rps": 381.76
+        }
+      }
+    },
+    "GET /api/sim/runs/r-20261030-load/scenarios/sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd": {
+      "status": 200,
+      "body": {
+        "_id": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+        "runId": "r-20261030-load",
+        "kind": "scenario",
+        "scenario": "order-payment",
+        "mode": "load",
+        "loadSettings": {
+          "concurrency": 2,
+          "durationMs": 3500
+        },
+        "load": {
+          "iterations": 486,
+          "requests": 1459,
+          "errors": 0,
+          "durationMs": 3503,
+          "stopped": false,
+          "steps": [
+            {
+              "step": 0,
+              "operation": "POST /orders",
+              "count": 487,
+              "errors": 0,
+              "p50": 5.34,
+              "p95": 7.08,
+              "p99": 8.51
+            },
+            {
+              "step": 1,
+              "operation": "POST /orders/{orderId}/payments",
+              "count": 486,
+              "errors": 0,
+              "p50": 4.47,
+              "p95": 7.06,
+              "p99": 7.72
+            },
+            {
+              "step": 2,
+              "operation": "GET /orders/{orderId}",
+              "count": 486,
+              "errors": 0,
+              "p50": 4.35,
+              "p95": 7.02,
+              "p99": 7.36
+            }
+          ],
+          "decisions": {
+            "simulate": 365,
+            "bypass": 1094
+          }
+        },
+        "stopped": false,
+        "services": [
+          "store-api"
+        ],
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "actor": "owner@example.com",
+        "definition": {
+          "name": "order-payment",
+          "steps": [
+            {
+              "call": "POST /orders",
+              "service": "store-api",
+              "request": {
+                "headers": {
+                  "Idempotency-Key": "9a5c2f4e-3b1d-4c8e-9f20-6d7a1b2c3e40"
+                },
+                "body": {
+                  "items": [
+                    {
+                      "productId": "p-1001",
+                      "quantity": 1
+                    }
+                  ]
+                }
+              },
+              "capture": {
+                "orderId": "$.id"
+              },
+              "expect": {
+                "schema": true
+              }
+            },
+            {
+              "call": "POST /orders/{orderId}/payments",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}/payments",
+                "body": {
+                  "method": "card",
+                  "amount": 10
+                }
+              },
+              "expect": {
+                "status": 201
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}"
+              },
+              "expect": {
+                "status": 200,
+                "schema": true
+              }
+            }
+          ]
+        },
+        "startedAt": "2026-10-30T03:04:36.529Z",
+        "finishedAt": "2026-10-30T03:04:40.035Z",
+        "status": "passed",
+        "summary": {
+          "passed": 0,
+          "failed": 0,
+          "inconclusive": 0,
+          "skipped": 0
+        },
+        "results": [],
+        "createdAt": "2026-10-30T03:04:36.529Z",
+        "progress": {
+          "reportId": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+          "elapsedMs": 3503,
+          "iterations": 486,
+          "requests": 1459,
+          "errors": 0,
+          "rps": 436.05
+        }
+      }
+    },
+    "POST /api/sim/runs/r-20261030-load/scenarios#stopped": {
+      "status": 202,
+      "body": {
+        "reportId": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519"
+      }
+    },
+    "GET /api/sim/runs/r-20261030-load/scenarios/sc-30fb376d-7d7e-4c47-9a36-841e8751e519#running": {
+      "status": 200,
+      "body": {
+        "_id": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+        "runId": "r-20261030-load",
+        "kind": "scenario",
+        "scenario": "order-payment",
+        "mode": "load",
+        "loadSettings": {
+          "concurrency": 3,
+          "durationMs": 60000
+        },
+        "load": null,
+        "stopped": false,
+        "services": [
+          "store-api"
+        ],
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "actor": "owner@example.com",
+        "definition": {
+          "name": "order-payment",
+          "steps": [
+            {
+              "call": "POST /orders",
+              "service": "store-api",
+              "request": {
+                "headers": {
+                  "Idempotency-Key": "9a5c2f4e-3b1d-4c8e-9f20-6d7a1b2c3e40"
+                },
+                "body": {
+                  "items": [
+                    {
+                      "productId": "p-1001",
+                      "quantity": 1
+                    }
+                  ]
+                }
+              },
+              "capture": {
+                "orderId": "$.id"
+              },
+              "expect": {
+                "schema": true
+              }
+            },
+            {
+              "call": "POST /orders/{orderId}/payments",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}/payments",
+                "body": {
+                  "method": "card",
+                  "amount": 10
+                }
+              },
+              "expect": {
+                "status": 201
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}"
+              },
+              "expect": {
+                "status": 200,
+                "schema": true
+              }
+            }
+          ]
+        },
+        "startedAt": "2026-10-30T03:04:40.048Z",
+        "finishedAt": null,
+        "status": "running",
+        "summary": {
+          "passed": 0,
+          "failed": 0,
+          "inconclusive": 0,
+          "skipped": 0
+        },
+        "results": [],
+        "createdAt": "2026-10-30T03:04:40.048Z",
+        "progress": {
+          "reportId": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+          "elapsedMs": 1001,
+          "iterations": 216,
+          "requests": 652,
+          "errors": 0,
+          "rps": 651.28
+        }
+      }
+    },
+    "POST /api/sim/runs/r-20261030-load/scenarios/sc-30fb376d-7d7e-4c47-9a36-841e8751e519/stop": {
+      "status": 202,
+      "body": {
+        "reportId": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519"
+      }
+    },
+    "GET /api/sim/runs/r-20261030-load/scenarios/sc-30fb376d-7d7e-4c47-9a36-841e8751e519": {
+      "status": 200,
+      "body": {
+        "_id": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+        "runId": "r-20261030-load",
+        "kind": "scenario",
+        "scenario": "order-payment",
+        "mode": "load",
+        "loadSettings": {
+          "concurrency": 3,
+          "durationMs": 60000
+        },
+        "load": {
+          "iterations": 491,
+          "requests": 1475,
+          "errors": 0,
+          "durationMs": 2223,
+          "stopped": true,
+          "steps": [
+            {
+              "step": 0,
+              "operation": "POST /orders",
+              "count": 493,
+              "errors": 0,
+              "p50": 4.61,
+              "p95": 7.03,
+              "p99": 8.39
+            },
+            {
+              "step": 1,
+              "operation": "POST /orders/{orderId}/payments",
+              "count": 491,
+              "errors": 0,
+              "p50": 4.38,
+              "p95": 6.41,
+              "p99": 7.34
+            },
+            {
+              "step": 2,
+              "operation": "GET /orders/{orderId}",
+              "count": 491,
+              "errors": 0,
+              "p50": 4.36,
+              "p95": 6.92,
+              "p99": 7.36
+            }
+          ],
+          "decisions": {
+            "bypass": 1106,
+            "simulate": 369
+          }
+        },
+        "stopped": true,
+        "services": [
+          "store-api"
+        ],
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "actor": "owner@example.com",
+        "definition": {
+          "name": "order-payment",
+          "steps": [
+            {
+              "call": "POST /orders",
+              "service": "store-api",
+              "request": {
+                "headers": {
+                  "Idempotency-Key": "9a5c2f4e-3b1d-4c8e-9f20-6d7a1b2c3e40"
+                },
+                "body": {
+                  "items": [
+                    {
+                      "productId": "p-1001",
+                      "quantity": 1
+                    }
+                  ]
+                }
+              },
+              "capture": {
+                "orderId": "$.id"
+              },
+              "expect": {
+                "schema": true
+              }
+            },
+            {
+              "call": "POST /orders/{orderId}/payments",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}/payments",
+                "body": {
+                  "method": "card",
+                  "amount": 10
+                }
+              },
+              "expect": {
+                "status": 201
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}"
+              },
+              "expect": {
+                "status": 200,
+                "schema": true
+              }
+            }
+          ]
+        },
+        "startedAt": "2026-10-30T03:04:40.048Z",
+        "finishedAt": "2026-10-30T03:04:42.273Z",
+        "status": "passed",
+        "summary": {
+          "passed": 0,
+          "failed": 0,
+          "inconclusive": 0,
+          "skipped": 0
+        },
+        "results": [],
+        "createdAt": "2026-10-30T03:04:40.048Z",
+        "progress": {
+          "reportId": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+          "elapsedMs": 2223,
+          "iterations": 491,
+          "requests": 1475,
+          "errors": 0,
+          "rps": 682.23
+        }
+      }
+    },
+    "POST /api/sim/runs/r-20261030-load/scenarios#failed": {
+      "status": 202,
+      "body": {
+        "reportId": "sc-b88ac092-1819-4278-8784-83663e389379"
+      }
+    },
+    "GET /api/sim/runs/r-20261030-load/scenarios/sc-b88ac092-1819-4278-8784-83663e389379#running": {
+      "status": 200,
+      "body": {
+        "_id": "sc-b88ac092-1819-4278-8784-83663e389379",
+        "runId": "r-20261030-load",
+        "kind": "scenario",
+        "scenario": "order-payment",
+        "mode": "load",
+        "loadSettings": {
+          "concurrency": 2,
+          "durationMs": 2500
+        },
+        "load": null,
+        "stopped": false,
+        "services": [
+          "store-api"
+        ],
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "actor": "owner@example.com",
+        "definition": {
+          "name": "order-payment",
+          "steps": [
+            {
+              "call": "POST /orders",
+              "service": "store-api",
+              "request": {
+                "headers": {
+                  "Idempotency-Key": "9a5c2f4e-3b1d-4c8e-9f20-6d7a1b2c3e40"
+                },
+                "body": {
+                  "items": [
+                    {
+                      "productId": "p-1001",
+                      "quantity": 1
+                    }
+                  ]
+                }
+              },
+              "capture": {
+                "orderId": "$.id"
+              },
+              "expect": {
+                "schema": true
+              }
+            },
+            {
+              "call": "POST /orders/{orderId}/payments",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}/payments",
+                "body": {
+                  "method": "card",
+                  "amount": 10
+                }
+              },
+              "expect": {
+                "status": 201
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}"
+              },
+              "expect": {
+                "status": 200,
+                "schema": true
+              }
+            }
+          ]
+        },
+        "startedAt": "2026-10-30T03:04:42.298Z",
+        "finishedAt": null,
+        "status": "running",
+        "summary": {
+          "passed": 0,
+          "failed": 0,
+          "inconclusive": 0,
+          "skipped": 0
+        },
+        "results": [],
+        "createdAt": "2026-10-30T03:04:42.298Z",
+        "progress": {
+          "reportId": "sc-b88ac092-1819-4278-8784-83663e389379",
+          "elapsedMs": 999,
+          "iterations": 215,
+          "requests": 432,
+          "errors": 215,
+          "rps": 432.27
+        }
+      }
+    },
+    "GET /api/sim/runs/r-20261030-load/scenarios/sc-b88ac092-1819-4278-8784-83663e389379": {
+      "status": 200,
+      "body": {
+        "_id": "sc-b88ac092-1819-4278-8784-83663e389379",
+        "runId": "r-20261030-load",
+        "kind": "scenario",
+        "scenario": "order-payment",
+        "mode": "load",
+        "loadSettings": {
+          "concurrency": 2,
+          "durationMs": 2500
+        },
+        "load": {
+          "iterations": 547,
+          "requests": 1095,
+          "errors": 547,
+          "durationMs": 2503,
+          "stopped": false,
+          "steps": [
+            {
+              "step": 0,
+              "operation": "POST /orders",
+              "count": 548,
+              "errors": 0,
+              "p50": 4.4,
+              "p95": 7.09,
+              "p99": 7.44
+            },
+            {
+              "step": 1,
+              "operation": "POST /orders/{orderId}/payments",
+              "count": 547,
+              "errors": 547,
+              "p50": 4.32,
+              "p95": 6.85,
+              "p99": 7.12
+            },
+            {
+              "step": 2,
+              "operation": "GET /orders/{orderId}",
+              "count": 0,
+              "errors": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null
+            }
+          ],
+          "decisions": {
+            "bypass": 821,
+            "simulate": 274
+          }
+        },
+        "stopped": false,
+        "services": [
+          "store-api"
+        ],
+        "protocols": [
+          "c48c5543-84b3-4f84-81d8-a5c3e57943e7"
+        ],
+        "actor": "owner@example.com",
+        "definition": {
+          "name": "order-payment",
+          "steps": [
+            {
+              "call": "POST /orders",
+              "service": "store-api",
+              "request": {
+                "headers": {
+                  "Idempotency-Key": "9a5c2f4e-3b1d-4c8e-9f20-6d7a1b2c3e40"
+                },
+                "body": {
+                  "items": [
+                    {
+                      "productId": "p-1001",
+                      "quantity": 1
+                    }
+                  ]
+                }
+              },
+              "capture": {
+                "orderId": "$.id"
+              },
+              "expect": {
+                "schema": true
+              }
+            },
+            {
+              "call": "POST /orders/{orderId}/payments",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}/payments",
+                "body": {
+                  "method": "card",
+                  "amount": 10
+                }
+              },
+              "expect": {
+                "status": 201
+              }
+            },
+            {
+              "call": "GET /orders/{orderId}",
+              "service": "store-api",
+              "request": {
+                "path": "/orders/{{orderId}}"
+              },
+              "expect": {
+                "status": 200,
+                "schema": true
+              }
+            }
+          ]
+        },
+        "startedAt": "2026-10-30T03:04:42.298Z",
+        "finishedAt": "2026-10-30T03:04:44.803Z",
+        "status": "failed",
+        "summary": {
+          "passed": 0,
+          "failed": 0,
+          "inconclusive": 0,
+          "skipped": 0
+        },
+        "results": [],
+        "createdAt": "2026-10-30T03:04:42.298Z",
+        "progress": {
+          "reportId": "sc-b88ac092-1819-4278-8784-83663e389379",
+          "elapsedMs": 2503,
+          "iterations": 547,
+          "requests": 1095,
+          "errors": 547,
+          "rps": 443.34
+        }
+      }
+    },
+    "POST /api/sim/runs/r-20261030-load/scenarios#conflict": {
+      "status": 409,
+      "body": {
+        "error": "run r-20261030-load already has a running load test",
+        "code": "load-running",
+        "reportId": "sc-641251f3-9ee7-4055-9df7-995d41b78d0f"
+      }
+    }
+  },
+  "progress": {
+    "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd": [
+      {
+        "reportId": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+        "elapsedMs": 1001,
+        "iterations": 127,
+        "requests": 382,
+        "errors": 0,
+        "rps": 381.76
+      },
+      {
+        "reportId": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+        "elapsedMs": 2002,
+        "iterations": 267,
+        "requests": 801,
+        "errors": 0,
+        "rps": 418.23
+      },
+      {
+        "reportId": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+        "elapsedMs": 3003,
+        "iterations": 413,
+        "requests": 1241,
+        "errors": 0,
+        "rps": 439.9
+      },
+      {
+        "reportId": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+        "elapsedMs": 3503,
+        "iterations": 486,
+        "requests": 1459,
+        "errors": 0,
+        "rps": 436.05
+      }
+    ],
+    "sc-30fb376d-7d7e-4c47-9a36-841e8751e519": [
+      {
+        "reportId": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+        "elapsedMs": 1001,
+        "iterations": 216,
+        "requests": 652,
+        "errors": 0,
+        "rps": 651.28
+      },
+      {
+        "reportId": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+        "elapsedMs": 2001,
+        "iterations": 440,
+        "requests": 1324,
+        "errors": 0,
+        "rps": 671.77
+      },
+      {
+        "reportId": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+        "elapsedMs": 2223,
+        "iterations": 491,
+        "requests": 1475,
+        "errors": 0,
+        "rps": 682.23
+      }
+    ],
+    "sc-b88ac092-1819-4278-8784-83663e389379": [
+      {
+        "reportId": "sc-b88ac092-1819-4278-8784-83663e389379",
+        "elapsedMs": 999,
+        "iterations": 215,
+        "requests": 432,
+        "errors": 215,
+        "rps": 432.27
+      },
+      {
+        "reportId": "sc-b88ac092-1819-4278-8784-83663e389379",
+        "elapsedMs": 2000,
+        "iterations": 436,
+        "requests": 872,
+        "errors": 436,
+        "rps": 439.88
+      },
+      {
+        "reportId": "sc-b88ac092-1819-4278-8784-83663e389379",
+        "elapsedMs": 2503,
+        "iterations": 547,
+        "requests": 1095,
+        "errors": 547,
+        "rps": 443.34
+      }
+    ]
+  },
+  "finished": {
+    "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd": {
+      "reportId": "sc-d3b387aa-7dcb-4c6d-8fd1-6572b52c23bd",
+      "scenario": "order-payment",
+      "status": "passed",
+      "summary": {
+        "passed": 0,
+        "failed": 0,
+        "inconclusive": 0,
+        "skipped": 0
+      },
+      "mode": "load",
+      "load": {
+        "iterations": 486,
+        "requests": 1459,
+        "errors": 0,
+        "durationMs": 3503,
+        "stopped": false,
+        "steps": [
+          {
+            "step": 0,
+            "operation": "POST /orders",
+            "count": 487,
+            "errors": 0,
+            "p50": 5.34,
+            "p95": 7.08,
+            "p99": 8.51
+          },
+          {
+            "step": 1,
+            "operation": "POST /orders/{orderId}/payments",
+            "count": 486,
+            "errors": 0,
+            "p50": 4.47,
+            "p95": 7.06,
+            "p99": 7.72
+          },
+          {
+            "step": 2,
+            "operation": "GET /orders/{orderId}",
+            "count": 486,
+            "errors": 0,
+            "p50": 4.35,
+            "p95": 7.02,
+            "p99": 7.36
+          }
+        ],
+        "decisions": {
+          "simulate": 365,
+          "bypass": 1094
+        }
+      },
+      "stopped": false
+    },
+    "sc-30fb376d-7d7e-4c47-9a36-841e8751e519": {
+      "reportId": "sc-30fb376d-7d7e-4c47-9a36-841e8751e519",
+      "scenario": "order-payment",
+      "status": "passed",
+      "summary": {
+        "passed": 0,
+        "failed": 0,
+        "inconclusive": 0,
+        "skipped": 0
+      },
+      "mode": "load",
+      "load": {
+        "iterations": 491,
+        "requests": 1475,
+        "errors": 0,
+        "durationMs": 2223,
+        "stopped": true,
+        "steps": [
+          {
+            "step": 0,
+            "operation": "POST /orders",
+            "count": 493,
+            "errors": 0,
+            "p50": 4.61,
+            "p95": 7.03,
+            "p99": 8.39
+          },
+          {
+            "step": 1,
+            "operation": "POST /orders/{orderId}/payments",
+            "count": 491,
+            "errors": 0,
+            "p50": 4.38,
+            "p95": 6.41,
+            "p99": 7.34
+          },
+          {
+            "step": 2,
+            "operation": "GET /orders/{orderId}",
+            "count": 491,
+            "errors": 0,
+            "p50": 4.36,
+            "p95": 6.92,
+            "p99": 7.36
+          }
+        ],
+        "decisions": {
+          "bypass": 1106,
+          "simulate": 369
+        }
+      },
+      "stopped": true
+    },
+    "sc-b88ac092-1819-4278-8784-83663e389379": {
+      "reportId": "sc-b88ac092-1819-4278-8784-83663e389379",
+      "scenario": "order-payment",
+      "status": "failed",
+      "summary": {
+        "passed": 0,
+        "failed": 0,
+        "inconclusive": 0,
+        "skipped": 0
+      },
+      "mode": "load",
+      "load": {
+        "iterations": 547,
+        "requests": 1095,
+        "errors": 547,
+        "durationMs": 2503,
+        "stopped": false,
+        "steps": [
+          {
+            "step": 0,
+            "operation": "POST /orders",
+            "count": 548,
+            "errors": 0,
+            "p50": 4.4,
+            "p95": 7.09,
+            "p99": 7.44
+          },
+          {
+            "step": 1,
+            "operation": "POST /orders/{orderId}/payments",
+            "count": 547,
+            "errors": 547,
+            "p50": 4.32,
+            "p95": 6.85,
+            "p99": 7.12
+          },
+          {
+            "step": 2,
+            "operation": "GET /orders/{orderId}",
+            "count": 0,
+            "errors": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        ],
+        "decisions": {
+          "bypass": 821,
+          "simulate": 274
+        }
+      },
+      "stopped": false
+    }
+  }
+}
