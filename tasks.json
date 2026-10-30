@@ -79,7 +79,8 @@
       "modifiedFiles": [
         "packages/protocol-server/server/compiler/plan.js",
         "packages/protocol-server/server/compiler/index.js",
-        "packages/protocol-server/test/compiler-m3.test.js"
+        "packages/protocol-server/test/compiler-m3.test.js",
+        "packages/protocol-server/test/controller-m3.test.js"
       ],
       "outputFiles": [
         "packages/protocol-server/test/compiler-m4.test.js"
@@ -88,7 +89,7 @@
         "shared-config-m4"
       ],
       "verification": {
-        "command": "node --test packages/protocol-server/test/compiler-m4.test.js packages/protocol-server/test/compiler-m3.test.js packages/protocol-server/test/compiler-plan.test.js packages/protocol-server/test/compiler-ws.test.js packages/protocol-server/test/compiler-golden.test.js packages/protocol-server/test/compiler-classify.test.js",
+        "command": "node --test packages/protocol-server/test/compiler-m4.test.js packages/protocol-server/test/compiler-m3.test.js packages/protocol-server/test/compiler-plan.test.js packages/protocol-server/test/compiler-ws.test.js packages/protocol-server/test/compiler-golden.test.js packages/protocol-server/test/compiler-classify.test.js packages/protocol-server/test/controller-m3.test.js",
         "timeoutSec": 900
       }
     },
