@@ -1,0 +1,191 @@
+{
+  "_recorded": {
+    "at": "2026-10-30T02:16:18.799Z"
+  },
+  "responses": {
+    "get-unset": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/notify-bl",
+        "user": "alice"
+      },
+      "status": 200,
+      "body": {
+        "name": "notify-bl",
+        "description": "",
+        "maintainers": [
+          "alice@example.com"
+        ],
+        "revision": 1,
+        "latestRevision": 1,
+        "config": "apiVersion: airsim/v1\nname: notify-bl\nservices:\n  - id: api\n    image: aircode/api:1.0.0\n    serves:\n      - protocol: http\n        port: 8080\n",
+        "note": "first",
+        "author": "alice@example.com",
+        "createdAt": "2026-10-30T02:16:18.746Z",
+        "imageIds": {},
+        "notify": {
+          "slack": {
+            "webhook": null
+          }
+        }
+      }
+    },
+    "put-set": {
+      "request": {
+        "method": "PUT",
+        "path": "/api/sim/baselines/notify-bl/notify",
+        "user": "alice",
+        "body": {
+          "slack": {
+            "webhook": "https://hooks.slack.com/services/T0000/B0000/notify-fixture"
+          }
+        }
+      },
+      "status": 200,
+      "body": {
+        "name": "notify-bl",
+        "notify": {
+          "slack": {
+            "webhook": "https://hooks.slack.com/services/T0000/B0000/notify-fixture"
+          }
+        }
+      }
+    },
+    "get-maintainer": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/notify-bl",
+        "user": "alice"
+      },
+      "status": 200,
+      "body": {
+        "name": "notify-bl",
+        "description": "",
+        "maintainers": [
+          "alice@example.com"
+        ],
+        "revision": 1,
+        "latestRevision": 1,
+        "config": "apiVersion: airsim/v1\nname: notify-bl\nservices:\n  - id: api\n    image: aircode/api:1.0.0\n    serves:\n      - protocol: http\n        port: 8080\n",
+        "note": "first",
+        "author": "alice@example.com",
+        "createdAt": "2026-10-30T02:16:18.746Z",
+        "imageIds": {},
+        "notify": {
+          "slack": {
+            "webhook": "https://hooks.slack.com/services/T0000/B0000/notify-fixture"
+          }
+        }
+      }
+    },
+    "get-masked": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/notify-bl",
+        "user": "bob"
+      },
+      "status": 200,
+      "body": {
+        "name": "notify-bl",
+        "description": "",
+        "maintainers": [
+          "alice@example.com"
+        ],
+        "revision": 1,
+        "latestRevision": 1,
+        "config": "apiVersion: airsim/v1\nname: notify-bl\nservices:\n  - id: api\n    image: aircode/api:1.0.0\n    serves:\n      - protocol: http\n        port: 8080\n",
+        "note": "first",
+        "author": "alice@example.com",
+        "createdAt": "2026-10-30T02:16:18.746Z",
+        "imageIds": {},
+        "notify": {
+          "slack": {
+            "webhook": "****"
+          }
+        }
+      }
+    },
+    "put-http-400": {
+      "request": {
+        "method": "PUT",
+        "path": "/api/sim/baselines/notify-bl/notify",
+        "user": "alice",
+        "body": {
+          "slack": {
+            "webhook": "http://hooks.example.com/x"
+          }
+        }
+      },
+      "status": 400,
+      "body": {
+        "error": "slack.webhook must be an https URL",
+        "code": "invalid-request"
+      }
+    },
+    "put-forbidden": {
+      "request": {
+        "method": "PUT",
+        "path": "/api/sim/baselines/notify-bl/notify",
+        "user": "bob",
+        "body": {
+          "slack": {
+            "webhook": "https://hooks.slack.com/services/T0000/B0000/notify-fixture"
+          }
+        }
+      },
+      "status": 403,
+      "body": {
+        "error": "only admins and baseline maintainers may change notification settings",
+        "code": "forbidden"
+      }
+    },
+    "put-clear": {
+      "request": {
+        "method": "PUT",
+        "path": "/api/sim/baselines/notify-bl/notify",
+        "user": "alice",
+        "body": {
+          "slack": {
+            "webhook": null
+          }
+        }
+      },
+      "status": 200,
+      "body": {
+        "name": "notify-bl",
+        "notify": {
+          "slack": {
+            "webhook": null
+          }
+        }
+      }
+    },
+    "get-cleared": {
+      "request": {
+        "method": "GET",
+        "path": "/api/sim/baselines/notify-bl",
+        "user": "alice"
+      },
+      "status": 200,
+      "body": {
+        "name": "notify-bl",
+        "description": "",
+        "maintainers": [
+          "alice@example.com"
+        ],
+        "revision": 1,
+        "latestRevision": 1,
+        "config": "apiVersion: airsim/v1\nname: notify-bl\nservices:\n  - id: api\n    image: aircode/api:1.0.0\n    serves:\n      - protocol: http\n        port: 8080\n",
+        "note": "first",
+        "author": "alice@example.com",
+        "createdAt": "2026-10-30T02:16:18.746Z",
+        "imageIds": {},
+        "notify": {
+          "slack": {
+            "webhook": null
+          }
+        }
+      }
+    }
+  }
+}

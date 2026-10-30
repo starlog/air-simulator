@@ -18,6 +18,10 @@ const L = {
     op: '서비스', decisions: '오퍼레이션', loading: '불러오는 중…', maintSaved: '관리자 저장됨', author: '작성자',
     compare: '리비전 비교', compareHide: '비교 닫기', from: '기준 리비전', to: '대상 리비전', unified: '통합', sideBySide: '나란히',
     noChanges: '두 리비전이 동일합니다.', diffLoading: '비교 중…', added: '추가', removed: '삭제', masked: '비밀 값은 관리자가 아니면 마스킹됩니다.',
+    notify: '알림', notifyHint: 'Baseline이 변경되면 알림을 보낼 Slack 수신 웹훅입니다 (https URL).',
+    webhook: 'Slack 웹훅 URL', webhookNone: '설정된 웹훅이 없습니다.', webhookMasked: '웹훅은 숨겨져 있습니다. 관리자만 보고 변경할 수 있습니다.',
+    notifySave: '웹훅 저장', notifyClear: '웹훅 제거', notifySaved: '웹훅이 저장되었습니다', notifyCleared: '웹훅이 제거되었습니다',
+    notifyForbidden: '권한이 없습니다. 이 baseline의 관리자만 알림을 변경할 수 있습니다.',
   },
   en: {
     title: 'Baselines', create: 'New baseline', name: 'Name', description: 'Description', yaml: 'YAML config', createBtn: 'Create',
@@ -32,6 +36,10 @@ const L = {
     op: 'Service', decisions: 'Operations', loading: 'Loading…', maintSaved: 'Maintainers saved', author: 'Author',
     compare: 'Compare revisions', compareHide: 'Close compare', from: 'From revision', to: 'To revision', unified: 'Unified', sideBySide: 'Side by side',
     noChanges: 'The two revisions are identical.', diffLoading: 'Comparing…', added: 'added', removed: 'removed', masked: 'Secret values are masked unless you are a maintainer.',
+    notify: 'Notifications', notifyHint: 'Slack incoming webhook that is notified when this baseline changes (https URL).',
+    webhook: 'Slack webhook URL', webhookNone: 'No webhook is set.', webhookMasked: 'The webhook is hidden. Only maintainers can see and change it.',
+    notifySave: 'Save webhook', notifyClear: 'Remove webhook', notifySaved: 'Webhook saved', notifyCleared: 'Webhook removed',
+    notifyForbidden: 'Forbidden. Only admins and maintainers of this baseline can change notifications.',
   },
 };
 
@@ -413,6 +421,63 @@ function RevisionDiff({ name, l, fallback }) {
   );
 }
 
+const NOTIFY_MASK = '****';
+
+/** Slack webhook settings of a baseline (docs/m4-contracts.md §S4/§G): maintainers edit, others see the mask. */
+function NotifyPanel({ name, notify, l }) {
+  const raw = notify?.slack?.webhook;
+  const current = typeof raw === 'string' ? raw : '';
+  const masked = current === NOTIFY_MASK;
+  const [value, setValue] = useState(masked ? '' : current);
+  const [saved, setSaved] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { setValue(masked ? '' : current); setSaved(current); }, [current, masked]);
+
+  const put = async (webhook, okText) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await request('PUT', `/baselines/${encodeURIComponent(name)}/notify`, { body: { slack: { webhook } } });
+      const next = typeof res?.notify?.slack?.webhook === 'string' ? res.notify.slack.webhook : '';
+      setSaved(next);
+      setValue(next);
+      setMsg({ ok: okText });
+    } catch (e) {
+      setMsg({ error: e });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="bl-card" data-testid="bl-notify">
+      <h3>{l.notify}</h3>
+      <div style={{ color: 'var(--muted)', fontSize: 12 }}>{l.notifyHint}</div>
+      {masked ? (
+        <div data-testid="bl-notify-masked">
+          <code>{NOTIFY_MASK}</code> <span style={{ color: 'var(--muted)' }}>{l.webhookMasked}</span>
+        </div>
+      ) : (
+        <>
+          <label style={{ fontSize: 12, color: 'var(--muted)' }}>{l.webhook}</label>
+          <input className="input" aria-label={l.webhook} placeholder="https://hooks.slack.com/services/…" value={value}
+            onChange={(e) => setValue(e.target.value)} />
+          {!saved && <div style={{ color: 'var(--muted)', fontSize: 12 }}>{l.webhookNone}</div>}
+          <div className="bl-row">
+            <button className="btn btn-primary" disabled={busy || !value.trim()} onClick={() => put(value.trim(), l.notifySaved)}>{l.notifySave}</button>
+            <button className="btn" disabled={busy || !saved} onClick={() => put(null, l.notifyCleared)}>{l.notifyClear}</button>
+          </div>
+        </>
+      )}
+      {msg?.ok && <div className="bl-msg-ok">{msg.ok}</div>}
+      {msg?.error && (
+        <div className="bl-msg-err">{msg.error.status === 403 ? l.notifyForbidden : String(msg.error.message || msg.error)}</div>
+      )}
+    </div>
+  );
+}
+
 function BaselineDetail({ name, l }) {
   const [detail, setDetail] = useState(null);
   const [revs, setRevs] = useState([]);
@@ -549,6 +614,7 @@ function BaselineDetail({ name, l }) {
             <input className="input" value={maint} onChange={(e) => setMaint(e.target.value)} />
             <div><button className="btn" disabled={busy} onClick={saveMaint}>{l.saveMaint}</button></div>
           </div>
+          <NotifyPanel name={name} notify={detail.notify} l={l} />
         </div>
       </div>
       <RevisionDiff name={name} l={l} fallback={revs} />
