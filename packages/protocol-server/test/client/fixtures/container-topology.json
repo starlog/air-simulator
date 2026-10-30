@@ -1,0 +1,1180 @@
+{
+ "_recorded": {
+  "at": "2026-10-30T05:59:38.417Z",
+  "by": "packages/protocol-server/test/client/record-container-topology.mjs",
+  "base": "http://localhost:4300",
+  "runId": "r-20261030-9kun",
+  "runName": "inventory-demo",
+  "services": [
+   "inventory-api",
+   "order-web"
+  ],
+  "peersRows": 3
+ },
+ "responses": {
+  "GET /api/sim/runs/r-20261030-9kun": {
+   "status": 200,
+   "body": {
+    "name": "inventory-demo",
+    "description": "",
+    "config": {
+     "apiVersion": "airsim/v1",
+     "name": "inventory-demo",
+     "protocols": [
+      {
+       "ref": "Inventory API",
+       "version": "1.1.0"
+      }
+     ],
+     "services": [
+      {
+       "id": "inventory-api",
+       "image": "demo/inventory-api:1.0.0",
+       "serves": [
+        {
+         "protocol": "Inventory API",
+         "port": 8080,
+         "systemPaths": [
+          "/health"
+         ]
+        }
+       ],
+       "healthcheck": {
+        "interval": 2000,
+        "timeout": 1000,
+        "retries": 3,
+        "http": {
+         "port": 8080,
+         "path": "/health"
+        }
+       },
+       "simulation": {
+        "changeSensitivity": "any",
+        "addedPolicy": "simulate",
+        "changedPolicy": "simulate",
+        "removedPolicy": "reject",
+        "unknownPolicy": "bypass",
+        "legacyPathPolicy": "bypass",
+        "pendingPolicy": "simulate",
+        "validateRequests": "log",
+        "enforceAuth": false,
+        "scopePolicy": "reject",
+        "stateful": false,
+        "rejectResponse": {
+         "rest": {
+          "status": 410
+         },
+         "jsonrpc": {
+          "code": -32601
+         },
+         "wsHandshake": {
+          "status": 404
+         }
+        },
+        "changedClientPolicy": "forward",
+        "changedPushPolicy": "synthesize",
+        "strictTransform": false,
+        "enumMap": {},
+        "wsRejectClose": null,
+        "overrides": [],
+        "stubs": [
+         {
+          "operation": "POST /reservations",
+          "respond": {
+           "status": 201,
+           "body": {
+            "status": "held"
+           }
+          }
+         }
+        ],
+        "triggers": []
+       },
+       "resources": {
+        "cpus": 2,
+        "memory": 2147483648,
+        "memoryReservation": 268435456
+       },
+       "pidsLimit": 1024,
+       "startupTimeout": 120000,
+       "failFast": true,
+       "restart": "no",
+       "stopGracePeriod": 10000,
+       "proxy": {
+        "decisionHeader": true,
+        "upstreamTimeout": 30000
+       },
+       "capture": {
+        "maxBodyBytes": 65536,
+        "redact": [],
+        "redactDefaults": true,
+        "bodySampleRate": 1,
+        "fullBody": false,
+        "fullBodyMaxBytes": 10485760,
+        "loadSampleRate": 0.01
+       },
+       "strictMetadata": false,
+       "pullPolicy": "never",
+       "virtual": false,
+       "env": {},
+       "files": [],
+       "dependsOn": [],
+       "expose": [],
+       "consumes": [],
+       "metadataOverride": false
+      },
+      {
+       "id": "order-web",
+       "image": "demo/order-web:1.0.0",
+       "env": {
+        "INVENTORY_URL": "http://inventory-api:8080"
+       },
+       "serves": [
+        {
+         "protocol": "http",
+         "port": 3000
+        }
+       ],
+       "dependsOn": [
+        {
+         "service": "inventory-api",
+         "condition": "healthy"
+        }
+       ],
+       "expose": [
+        {
+         "port": 3000
+        }
+       ],
+       "consumes": [
+        "inventory-api"
+       ],
+       "resources": {
+        "cpus": 2,
+        "memory": 2147483648,
+        "memoryReservation": 268435456
+       },
+       "pidsLimit": 1024,
+       "healthcheck": {
+        "interval": 2000,
+        "timeout": 1000,
+        "retries": 3
+       },
+       "startupTimeout": 120000,
+       "failFast": true,
+       "restart": "no",
+       "stopGracePeriod": 10000,
+       "proxy": {
+        "decisionHeader": true,
+        "upstreamTimeout": 30000
+       },
+       "simulation": {
+        "changeSensitivity": "any",
+        "addedPolicy": "simulate",
+        "changedPolicy": "simulate",
+        "removedPolicy": "reject",
+        "unknownPolicy": "bypass",
+        "legacyPathPolicy": "bypass",
+        "pendingPolicy": "simulate",
+        "validateRequests": "log",
+        "enforceAuth": false,
+        "scopePolicy": "reject",
+        "stateful": false,
+        "rejectResponse": {
+         "rest": {
+          "status": 410
+         },
+         "jsonrpc": {
+          "code": -32601
+         },
+         "wsHandshake": {
+          "status": 404
+         }
+        },
+        "changedClientPolicy": "forward",
+        "changedPushPolicy": "synthesize",
+        "strictTransform": false,
+        "enumMap": {},
+        "wsRejectClose": null,
+        "overrides": [],
+        "stubs": [],
+        "triggers": []
+       },
+       "capture": {
+        "maxBodyBytes": 65536,
+        "redact": [],
+        "redactDefaults": true,
+        "bodySampleRate": 1,
+        "fullBody": false,
+        "fullBodyMaxBytes": 10485760,
+        "loadSampleRate": 0.01
+       },
+       "strictMetadata": false,
+       "pullPolicy": "never",
+       "virtual": false,
+       "files": [],
+       "metadataOverride": false
+      }
+     ],
+     "run": {
+      "audit": {
+       "onViolation": "stop"
+      },
+      "cleanupOnFailure": true,
+      "keepContainers": false,
+      "allowUnsafe": false,
+      "ttl": 28800000,
+      "idleTimeout": 7200000,
+      "archive": true
+     },
+     "conformance": {
+      "timeout": 10000
+     },
+     "compat": [],
+     "overlay": {
+      "images": {},
+      "virtual": [],
+      "only": null,
+      "declare": [],
+      "warnings": []
+     }
+    },
+    "configHash": "6979e418fa4685c3c2772c0d4da6224e2affc3ebe1a7b2eb09733b19fe28082b",
+    "status": "running",
+    "cleanup": null,
+    "protocols": [
+     {
+      "protocolId": "e8d61489-b606-48db-98ac-62f633e64716",
+      "name": "Inventory API",
+      "type": "rest",
+      "targetVersion": "1.1.0",
+      "versionDocId": "0b1c6bdc-7ae9-4e23-ac17-b998f020a9ad",
+      "requested": "1.1.0"
+     }
+    ],
+    "eventCount": 490,
+    "swaps": [],
+    "expose": [
+     {
+      "serviceId": "order-web",
+      "port": 3000,
+      "hostPort": 20000,
+      "url": "http://127.0.0.1:20000"
+     }
+    ],
+    "owner": {
+     "kind": "user",
+     "id": "local",
+     "email": "local@localhost"
+    },
+    "lastActivityAt": "2026-10-30T05:59:33.272Z",
+    "createdAt": "2026-10-30T05:43:53.032Z",
+    "updatedAt": "2026-10-30T05:59:33.272Z",
+    "statusHistory": [
+     {
+      "status": "pending",
+      "at": "2026-10-30T05:43:53.032Z",
+      "reason": null
+     },
+     {
+      "status": "preparing",
+      "at": "2026-10-30T05:43:53.035Z",
+      "reason": null
+     },
+     {
+      "status": "starting",
+      "at": "2026-10-30T05:43:53.090Z",
+      "reason": null
+     },
+     {
+      "status": "running",
+      "at": "2026-10-30T05:43:59.076Z",
+      "reason": null
+     }
+    ],
+    "reservationBytes": 939524096,
+    "network": {
+     "subnet": "10.231.0.0/20",
+     "ctl": "10.231.0.0/26",
+     "sim": "10.231.0.64/26",
+     "services": {
+      "inventory-api": "10.231.0.128/26",
+      "order-web": "10.231.0.192/26"
+     }
+    },
+    "proxyImage": {
+     "ref": "aircode/air-proxy:0.1.0",
+     "id": "sha256:c1df14db826030a7c6dc124db400a9b722c0224005f9c03559a3a6b3a2ea0008"
+    },
+    "topology": {
+     "runId": "r-20261030-9kun",
+     "subnet": "10.231.0.0/20",
+     "ctlGateway": "10.231.0.1",
+     "simGateway": "10.231.0.65",
+     "networks": [
+      {
+       "kind": "ctl",
+       "name": "airsim_r-20261030-9kun_ctl",
+       "subnet": "10.231.0.0/26",
+       "gateway": "10.231.0.1"
+      },
+      {
+       "kind": "sim",
+       "name": "airsim_r-20261030-9kun_sim",
+       "subnet": "10.231.0.64/26",
+       "gateway": "10.231.0.65"
+      },
+      {
+       "kind": "svc",
+       "serviceId": "inventory-api",
+       "name": "airsim_r-20261030-9kun_svc_inventory-api",
+       "subnet": "10.231.0.128/26",
+       "gateway": "10.231.0.129",
+       "proxyIp": "10.231.0.130",
+       "targetIp": "10.231.0.131"
+      },
+      {
+       "kind": "svc",
+       "serviceId": "order-web",
+       "name": "airsim_r-20261030-9kun_svc_order-web",
+       "subnet": "10.231.0.192/26",
+       "gateway": "10.231.0.193",
+       "proxyIp": "10.231.0.194",
+       "targetIp": "10.231.0.195"
+      }
+     ],
+     "driver": {
+      "container": "airsim_r-20261030-9kun_driver",
+      "ctl": {
+       "name": "airsim_r-20261030-9kun_ctl",
+       "ip": "10.231.0.12"
+      },
+      "sim": {
+       "name": "airsim_r-20261030-9kun_sim",
+       "ip": "10.231.0.76"
+      }
+     },
+     "services": [
+      {
+       "serviceId": "inventory-api",
+       "virtual": false,
+       "containers": {
+        "target": "airsim_r-20261030-9kun_inventory-api",
+        "proxy": "airsim_r-20261030-9kun_inventory-api_proxy"
+       },
+       "networks": {
+        "ctl": {
+         "name": "airsim_r-20261030-9kun_ctl",
+         "ip": "10.231.0.10"
+        },
+        "sim": {
+         "name": "airsim_r-20261030-9kun_sim",
+         "ip": "10.231.0.74"
+        },
+        "svc": {
+         "name": "airsim_r-20261030-9kun_svc_inventory-api",
+         "proxyIp": "10.231.0.130",
+         "targetIp": "10.231.0.131"
+        }
+       },
+       "proxyAliasesOnSvc": [
+        "order-web"
+       ],
+       "targetAlias": "target",
+       "ingress": [
+        {
+         "port": 8080,
+         "mode": "protocol"
+        }
+       ],
+       "egress": [
+        {
+         "port": 3000,
+         "mode": "http",
+         "destinations": [
+          {
+           "serviceId": "order-web",
+           "simIp": "10.231.0.75",
+           "port": 3000
+          }
+         ]
+        }
+       ],
+       "peers": {
+        "10.231.0.75": "order-web",
+        "10.231.0.76": "driver"
+       },
+       "ctlGateway": "10.231.0.1"
+      },
+      {
+       "serviceId": "order-web",
+       "virtual": false,
+       "containers": {
+        "target": "airsim_r-20261030-9kun_order-web",
+        "proxy": "airsim_r-20261030-9kun_order-web_proxy"
+       },
+       "networks": {
+        "ctl": {
+         "name": "airsim_r-20261030-9kun_ctl",
+         "ip": "10.231.0.11"
+        },
+        "sim": {
+         "name": "airsim_r-20261030-9kun_sim",
+         "ip": "10.231.0.75"
+        },
+        "svc": {
+         "name": "airsim_r-20261030-9kun_svc_order-web",
+         "proxyIp": "10.231.0.194",
+         "targetIp": "10.231.0.195"
+        }
+       },
+       "proxyAliasesOnSvc": [
+        "inventory-api"
+       ],
+       "targetAlias": "target",
+       "ingress": [
+        {
+         "port": 3000,
+         "mode": "http"
+        }
+       ],
+       "egress": [
+        {
+         "port": 8080,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "inventory-api",
+           "simIp": "10.231.0.74",
+           "port": 8080
+          }
+         ]
+        }
+       ],
+       "peers": {
+        "10.231.0.74": "inventory-api",
+        "10.231.0.76": "driver"
+       },
+       "ctlGateway": "10.231.0.1"
+      }
+     ]
+    },
+    "warnings": [],
+    "startedAt": "2026-10-30T05:43:59.076Z",
+    "expiresAt": "2026-10-30T13:43:59.076Z",
+    "runId": "r-20261030-9kun",
+    "services": [
+     {
+      "_id": "r-20261030-9kun:driver",
+      "containers": {
+       "proxy": "airsim_r-20261030-9kun_driver"
+      },
+      "createdAt": "2026-10-30T05:43:53.088Z",
+      "docker": {
+       "simIp": "10.231.0.76",
+       "ctlIp": "10.231.0.12",
+       "proxyId": "800ed3b369287fe3e98ee10c3b353cd3b2183d6f111f89f1c8f7c719400a2fb1"
+      },
+      "planRevision": 1,
+      "role": "driver",
+      "runId": "r-20261030-9kun",
+      "serviceId": "driver",
+      "updatedAt": "2026-10-30T05:59:34.054Z",
+      "virtual": true,
+      "status": "healthy",
+      "statusAt": "2026-10-30T05:43:53.795Z",
+      "statusReason": null,
+      "proxy": {
+       "epoch": "433d67eb-2497-4854-b220-41c2255d9fd5",
+       "ips": {
+        "ctl": "10.231.0.12",
+        "sim": "10.231.0.76"
+       },
+       "listeners": [],
+       "ready": true,
+       "readyAt": "2026-10-30T05:43:53.793Z",
+       "status": "running",
+       "version": "0.1.0",
+       "dropped": 0,
+       "gauges": {
+        "wsConnections": 0
+       },
+       "health": null,
+       "lastHeartbeatAt": "2026-10-30T05:59:34.054Z",
+       "planRevision": 1,
+       "queue": 0,
+       "spool": {
+        "bytes": 0,
+        "segments": 0
+       }
+      },
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T05:43:53.088Z"
+      }
+     },
+     {
+      "_id": "r-20261030-9kun:inventory-api",
+      "containers": {
+       "target": "airsim_r-20261030-9kun_inventory-api",
+       "proxy": "airsim_r-20261030-9kun_inventory-api_proxy"
+      },
+      "createdAt": "2026-10-30T05:43:53.078Z",
+      "docker": {
+       "simIp": "10.231.0.74",
+       "ctlIp": "10.231.0.10",
+       "targetIp": "10.231.0.131",
+       "proxyId": "84fcb1ae0ec5af96fb4b986c5a20caa21447cd88bf8389940e46960578bb8ffb",
+       "targetId": "ef4c5cb1cd8ec91c564d0f25f5c089fc377bf0fdcf43d04c14857eb0eb36a8eb"
+      },
+      "image": {
+       "ref": "demo/inventory-api:1.0.0",
+       "id": "sha256:6b7a06f9093e76778d1ab6491458f17ec360fe35f925bbeef54b337737759e37",
+       "platform": "linux/arm64",
+       "labels": {
+        "io.aircode.sim.protocols": "[{\"name\":\"Inventory API\",\"version\":\"1.0.0\"}]",
+        "io.aircode.sim.server.name": "inventory-api",
+        "io.aircode.sim.server.version": "1.0.0"
+       },
+       "healthcheck": false
+      },
+      "metadata": {
+       "serverName": "inventory-api",
+       "releaseVersion": "1.0.0",
+       "protocols": [
+        {
+         "name": "Inventory API",
+         "version": "1.0.0"
+        }
+       ],
+       "metaEndpoint": null,
+       "sources": {
+        "serverName": "label",
+        "releaseVersion": "label",
+        "protocols": "label"
+       },
+       "unverified": false,
+       "platform": "linux/arm64",
+       "imageId": "sha256:6b7a06f9093e76778d1ab6491458f17ec360fe35f925bbeef54b337737759e37"
+      },
+      "planRevision": 1,
+      "restarts": 0,
+      "role": "service",
+      "runId": "r-20261030-9kun",
+      "serves": [
+       {
+        "protocol": "Inventory API",
+        "protocolId": "e8d61489-b606-48db-98ac-62f633e64716",
+        "name": "Inventory API",
+        "type": "rest",
+        "port": 8080,
+        "supportedVersion": "1.0.0",
+        "supportedResolvedBy": "metadata",
+        "supportedVersionDocId": "25e3f34d-8139-4eb7-9d09-5b8bf52c3e3f",
+        "targetVersion": "1.1.0",
+        "targetVersionDocId": "0b1c6bdc-7ae9-4e23-ac17-b998f020a9ad",
+        "targetSpecified": true,
+        "targetRequested": "1.1.0"
+       }
+      ],
+      "serviceId": "inventory-api",
+      "updatedAt": "2026-10-30T05:59:33.686Z",
+      "virtual": false,
+      "status": "healthy",
+      "statusAt": "2026-10-30T05:43:58.969Z",
+      "statusReason": null,
+      "proxy": {
+       "epoch": "84b1742e-674a-4525-a6bf-449f1aa950b2",
+       "ips": {
+        "ctl": "10.231.0.10",
+        "sim": "10.231.0.74",
+        "svc": "10.231.0.130"
+       },
+       "listeners": [
+        {
+         "direction": "ingress",
+         "port": 8080,
+         "mode": "protocol",
+         "ips": [
+          "10.231.0.74",
+          "10.231.0.10"
+         ]
+        },
+        {
+         "direction": "egress",
+         "port": 3000,
+         "mode": "http",
+         "ips": [
+          "10.231.0.130"
+         ]
+        }
+       ],
+       "ready": true,
+       "readyAt": "2026-10-30T05:43:53.438Z",
+       "status": "healthy",
+       "version": "0.1.0",
+       "dropped": 0,
+       "gauges": {
+        "wsConnections": 0
+       },
+       "health": {
+        "status": "healthy",
+        "detail": "HTTP 200"
+       },
+       "lastHeartbeatAt": "2026-10-30T05:59:33.680Z",
+       "planRevision": 1,
+       "queue": 0,
+       "spool": {
+        "bytes": 0,
+        "segments": 0
+       }
+      },
+      "restartCount": 0,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T05:43:53.080Z"
+      }
+     },
+     {
+      "_id": "r-20261030-9kun:order-web",
+      "containers": {
+       "target": "airsim_r-20261030-9kun_order-web",
+       "proxy": "airsim_r-20261030-9kun_order-web_proxy"
+      },
+      "createdAt": "2026-10-30T05:43:53.086Z",
+      "docker": {
+       "simIp": "10.231.0.75",
+       "ctlIp": "10.231.0.11",
+       "targetIp": "10.231.0.195",
+       "proxyId": "91f9b1f252e558641738bf56de258928fec6c2044bb77684ea3c5bf364380f19",
+       "targetId": "8f046c444ffac80418c2de4b8b6107b5207b04c57e52e344fb63731371a209ee"
+      },
+      "image": {
+       "ref": "demo/order-web:1.0.0",
+       "id": "sha256:ee3b78530f3053a7076de7e522f3e889a03d618efe1a9588d6e891f46a226afb",
+       "platform": "linux/arm64",
+       "labels": {
+        "io.aircode.sim.server.name": "order-web",
+        "io.aircode.sim.server.version": "1.0.0"
+       },
+       "healthcheck": false
+      },
+      "metadata": {
+       "serverName": "order-web",
+       "releaseVersion": "1.0.0",
+       "protocols": [],
+       "metaEndpoint": null,
+       "sources": {
+        "serverName": "label",
+        "releaseVersion": "label",
+        "protocols": null
+       },
+       "unverified": false,
+       "platform": "linux/arm64",
+       "imageId": "sha256:ee3b78530f3053a7076de7e522f3e889a03d618efe1a9588d6e891f46a226afb"
+      },
+      "planRevision": 1,
+      "restarts": 0,
+      "role": "service",
+      "runId": "r-20261030-9kun",
+      "serves": [
+       {
+        "protocol": "http",
+        "type": "http",
+        "port": 3000
+       }
+      ],
+      "serviceId": "order-web",
+      "updatedAt": "2026-10-30T05:59:33.896Z",
+      "virtual": false,
+      "status": "healthy",
+      "statusAt": "2026-10-30T05:43:59.075Z",
+      "statusReason": null,
+      "proxy": {
+       "epoch": "64ccf6bf-b4aa-48b3-9fe8-1d3f313b0e37",
+       "ips": {
+        "ctl": "10.231.0.11",
+        "sim": "10.231.0.75",
+        "svc": "10.231.0.194"
+       },
+       "listeners": [
+        {
+         "direction": "ingress",
+         "port": 3000,
+         "mode": "http",
+         "ips": [
+          "10.231.0.75",
+          "10.231.0.11"
+         ]
+        },
+        {
+         "direction": "egress",
+         "port": 8080,
+         "mode": "protocol",
+         "ips": [
+          "10.231.0.194"
+         ]
+        }
+       ],
+       "ready": true,
+       "readyAt": "2026-10-30T05:43:53.619Z",
+       "status": "starting",
+       "version": "0.1.0",
+       "dropped": 0,
+       "gauges": {
+        "wsConnections": 0
+       },
+       "health": {
+        "status": "starting",
+        "detail": null
+       },
+       "lastHeartbeatAt": "2026-10-30T05:59:33.891Z",
+       "planRevision": 1,
+       "queue": 0,
+       "spool": {
+        "bytes": 0,
+        "segments": 0
+       }
+      },
+      "restartCount": 0,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T05:43:53.087Z"
+      }
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-9kun/layout": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-9kun",
+    "revision": 6,
+    "generatedAt": "2026-10-30T05:59:38.391Z",
+    "kpis": [
+     {
+      "type": "rps"
+     },
+     {
+      "type": "errorRate"
+     },
+     {
+      "type": "p95"
+     },
+     {
+      "type": "decisionRatio"
+     },
+     {
+      "type": "ingestLag"
+     },
+     {
+      "type": "dropped"
+     },
+     {
+      "type": "auditViolations"
+     }
+    ],
+    "topology": {
+     "nodes": [
+      {
+       "serviceId": "inventory-api",
+       "group": "Inventory API",
+       "status": "healthy",
+       "protocols": [
+        "Inventory API"
+       ],
+       "virtual": false
+      },
+      {
+       "serviceId": "order-web",
+       "group": "infra",
+       "status": "healthy",
+       "protocols": [
+        "http"
+       ],
+       "virtual": false
+      }
+     ],
+     "expectedEdges": [
+      {
+       "from": "order-web",
+       "to": "inventory-api"
+      }
+     ]
+    },
+    "mode": "cards",
+    "groups": [
+     {
+      "id": "Inventory API",
+      "title": "Inventory API",
+      "order": 0,
+      "cards": [
+       {
+        "serviceId": "inventory-api",
+        "size": "s",
+        "virtual": false,
+        "header": {
+         "status": "healthy",
+         "image": "demo/inventory-api:1.0.0",
+         "versions": [
+          {
+           "protocol": "Inventory API",
+           "supported": "1.0.0",
+           "target": "1.1.0"
+          }
+         ],
+         "gap": {
+          "simulate": 1,
+          "reject": 0,
+          "total": 3
+         }
+        },
+        "tabs": [
+         {
+          "key": "e8d61489-b606-48db-98ac-62f633e64716",
+          "title": "Inventory API",
+          "widgets": [
+           {
+            "type": "statusCodes"
+           },
+           {
+            "type": "topOperations"
+           },
+           {
+            "type": "decisionDonut"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "infra",
+      "title": "infra",
+      "order": 1,
+      "cards": [
+       {
+        "serviceId": "order-web",
+        "size": "s",
+        "virtual": false,
+        "header": {
+         "status": "healthy",
+         "image": "demo/order-web:1.0.0",
+         "versions": [],
+         "gap": {
+          "simulate": 0,
+          "reject": 0,
+          "total": 0
+         }
+        },
+        "tabs": [
+         {
+          "key": "http",
+          "title": "HTTP",
+          "widgets": [
+           {
+            "type": "statusCodes"
+           },
+           {
+            "type": "topPaths"
+           }
+          ]
+         },
+         {
+          "key": "egress",
+          "title": "Egress",
+          "widgets": [
+           {
+            "type": "egressTargets"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-9kun/metrics?step=5s&groupBy=serviceId,operationKey,decision,statusClass": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-9kun",
+    "step": "5s",
+    "groupBy": [
+     "serviceId",
+     "operationKey",
+     "decision",
+     "statusClass"
+    ],
+    "series": [
+     {
+      "group": {
+       "serviceId": "order-web",
+       "operationKey": null,
+       "decision": "passthrough",
+       "statusClass": "2xx"
+      },
+      "count": 6,
+      "errors": 0,
+      "bytesIn": 0,
+      "bytesOut": 4011,
+      "latency": [
+       0,
+       0,
+       0,
+       1,
+       1,
+       3,
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "violations": {
+       "request": 0,
+       "response": 0
+      },
+      "t": "2026-10-30T05:59:30.000Z",
+      "p50": 30,
+      "p95": 84.99999999999997,
+      "p99": 96.99999999999997,
+      "errorRate": 0
+     },
+     {
+      "group": {
+       "serviceId": "inventory-api",
+       "operationKey": "GET /items",
+       "decision": "bypass",
+       "statusClass": "2xx"
+      },
+      "count": 3,
+      "errors": 0,
+      "bytesIn": 0,
+      "bytesOut": 426,
+      "latency": [
+       0,
+       0,
+       0,
+       2,
+       0,
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "violations": {
+       "request": 0,
+       "response": 0
+      },
+      "t": "2026-10-30T05:59:30.000Z",
+      "p50": 8.75,
+      "p95": 45.499999999999986,
+      "p99": 49.099999999999994,
+      "errorRate": 0
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-9kun/metrics?step=5s&groupBy=serviceId,peer,direction": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-9kun",
+    "step": "5s",
+    "groupBy": [
+     "serviceId",
+     "peer",
+     "direction"
+    ],
+    "series": [
+     {
+      "group": {
+       "serviceId": "order-web",
+       "peer": {
+        "from": "order-web",
+        "to": "inventory-api"
+       },
+       "direction": "egress"
+      },
+      "count": 3,
+      "errors": 0,
+      "bytesIn": 0,
+      "bytesOut": 426,
+      "latency": [
+       0,
+       0,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "violations": {
+       "request": 0,
+       "response": 0
+      },
+      "t": "2026-10-30T05:59:30.000Z",
+      "p50": 15,
+      "p95": 45.499999999999986,
+      "p99": 49.099999999999994,
+      "errorRate": 0
+     },
+     {
+      "group": {
+       "serviceId": "order-web",
+       "peer": {
+        "from": "host",
+        "to": "order-web"
+       },
+       "direction": "ingress"
+      },
+      "count": 3,
+      "errors": 0,
+      "bytesIn": 0,
+      "bytesOut": 3585,
+      "latency": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       2,
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "violations": {
+       "request": 0,
+       "response": 0
+      },
+      "t": "2026-10-30T05:59:30.000Z",
+      "p50": 42.5,
+      "p95": 92.49999999999999,
+      "p99": 98.49999999999999,
+      "errorRate": 0
+     },
+     {
+      "group": {
+       "serviceId": "inventory-api",
+       "peer": {
+        "from": "order-web",
+        "to": "inventory-api"
+       },
+       "direction": "ingress"
+      },
+      "count": 3,
+      "errors": 0,
+      "bytesIn": 0,
+      "bytesOut": 426,
+      "latency": [
+       0,
+       0,
+       0,
+       2,
+       0,
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "violations": {
+       "request": 0,
+       "response": 0
+      },
+      "t": "2026-10-30T05:59:30.000Z",
+      "p50": 8.75,
+      "p95": 45.499999999999986,
+      "p99": 49.099999999999994,
+      "errorRate": 0
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-9kun/coverage": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-9kun",
+    "items": [
+     {
+      "serviceId": "inventory-api",
+      "protocolId": "e8d61489-b606-48db-98ac-62f633e64716",
+      "operationKey": "GET /items",
+      "classification": "unchanged",
+      "decision": "bypass",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 5,
+      "errorRate": 0,
+      "p95": 46.25,
+      "violations": 0
+     },
+     {
+      "serviceId": "inventory-api",
+      "protocolId": "e8d61489-b606-48db-98ac-62f633e64716",
+      "operationKey": "GET /items/{itemId}",
+      "classification": "unchanged",
+      "decision": "bypass",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "inventory-api",
+      "protocolId": "e8d61489-b606-48db-98ac-62f633e64716",
+      "operationKey": "POST /reservations",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "added"
+       ]
+      },
+      "calls": 1,
+      "errorRate": 0,
+      "p95": 48.5,
+      "violations": 0
+     }
+    ]
+   }
+  }
+ }
+}

@@ -4,6 +4,7 @@ import { addMessages, t, useLang } from '../i18n.js';
 import { apiPut, getJSON, postJSON, openStream } from '../api.js';
 import { ErrorBanner, EmptyState, Pill } from '../components/ui.jsx';
 import { Topology } from '../components/Topology.jsx';
+import { ContainerTopology } from '../components/ContainerTopology.jsx';
 import { Widget } from '../components/widgets.jsx';
 import './dashboard.css';
 
@@ -55,6 +56,9 @@ export const messages = {
     'dash.extend': '연장',
     'dash.expired': '만료 임박',
     'dash.topology': '토폴로지',
+    'dash.topoView': '토폴로지 보기',
+    'dash.topoView.services': '서비스',
+    'dash.topoView.containers': '컨테이너',
     'dash.loading': '레이아웃을 불러오는 중…',
     'dash.col.service': '서비스',
     'dash.col.status': '상태',
@@ -143,6 +147,9 @@ export const messages = {
     'dash.extend': 'Extend',
     'dash.expired': 'about to expire',
     'dash.topology': 'Topology',
+    'dash.topoView': 'Topology view',
+    'dash.topoView.services': 'Services',
+    'dash.topoView.containers': 'Containers',
     'dash.loading': 'Loading the layout…',
     'dash.col.service': 'Service',
     'dash.col.status': 'Status',
@@ -192,6 +199,24 @@ export const messages = {
 addMessages(messages);
 
 const WINDOW_MS = 5 * 60 * 1000;
+// Topology view of the dashboard ('services' | 'containers'), remembered per browser.
+const TOPO_VIEW_KEY = 'airsim.dashboard.topologyView';
+const TOPO_VIEWS = ['services', 'containers'];
+function readTopoView() {
+  try {
+    const v = globalThis.localStorage?.getItem(TOPO_VIEW_KEY);
+    return TOPO_VIEWS.includes(v) ? v : 'services';
+  } catch {
+    return 'services';
+  }
+}
+function writeTopoView(v) {
+  try {
+    globalThis.localStorage?.setItem(TOPO_VIEW_KEY, v);
+  } catch {
+    // storage unavailable (private mode, quota): the choice lasts for this page only
+  }
+}
 const FINISHED = new Set(['stopped', 'failed']);
 const RATE_WINDOW_S = 30;
 const DEFAULT_KPIS = ['rps', 'errorRate', 'p95', 'decisionRatio', 'ingestLag', 'dropped', 'auditViolations'];
@@ -925,6 +950,11 @@ export default function RunDashboardPage({ runId, me }) {
   const [extending, setExtending] = useState(false);
   // null = not toggled yet: open by default, collapsed in compact mode (many services, mostly a long column).
   const [topoOpen, setTopoOpen] = useState(null);
+  const [topoView, setTopoViewState] = useState(readTopoView);
+  const setTopoView = useCallback((v) => {
+    setTopoViewState(v);
+    writeTopoView(v);
+  }, []);
   // M3: live swap progress per service (POST swap / SSE 'swap'), Designer target updates received over SSE
   // (alert target-update; the run document is authoritative once reloaded), approve and layout editing state.
   const [swapLive, setSwapLive] = useState({});
@@ -1373,7 +1403,27 @@ export default function RunDashboardPage({ runId, me }) {
       {layout && (
         <details className="dash-topology" open={topoShown} onToggle={(e) => { if (e.currentTarget.open !== topoShown) setTopoOpen(e.currentTarget.open); }}>
           <summary>{t('dash.topology')}</summary>
-          {topoShown && <Topology runId={runId} layout={topoLayout} peers={peers} />}
+          {topoShown && (
+            <>
+              <div className="ctopo-switch" role="group" aria-label={t('dash.topoView')} data-testid="topo-view-switch">
+                {TOPO_VIEWS.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className={`btn btn-sm${topoView === v ? ' btn-primary' : ''}`}
+                    aria-pressed={topoView === v}
+                    data-view={v}
+                    onClick={() => setTopoView(v)}
+                  >
+                    {t(`dash.topoView.${v}`)}
+                  </button>
+                ))}
+              </div>
+              {topoView === 'containers'
+                ? <ContainerTopology runId={runId} run={run} layout={topoLayout} peers={peers} statusOverrides={overrides} />
+                : <Topology runId={runId} layout={topoLayout} peers={peers} />}
+            </>
+          )}
         </details>
       )}
 
