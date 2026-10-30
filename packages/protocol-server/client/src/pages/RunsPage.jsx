@@ -116,7 +116,7 @@ function fmtTime(v) {
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
 }
 
-const GRID = 'minmax(140px, 2fr) 90px minmax(120px, 1.2fr) 110px 150px 150px 70px 120px 70px 80px 110px 230px';
+const GRID = 'minmax(140px, 2fr) 90px minmax(120px, 1.2fr) 110px 150px 150px 70px 210px 70px 80px 110px 230px';
 const GRID_STYLE = { gridTemplateColumns: GRID, minWidth: 1500 };
 const FILTER_KEY = 'airsim.runs.owner';
 
@@ -143,12 +143,21 @@ function fmtRelative(v, now = Date.now()) {
 
 function runId(r) { return r.id ?? r.runId ?? r._id; }
 
+/** Target protocol versions of a run, one entry per protocol (a cell shows one per line). */
 function targetsOf(r) {
   const v = r.targetVersions ?? r.targets ?? r.targetProtocolVersions ?? r.protocolVersion ?? r.targetVersion;
-  if (!v) return '—';
-  if (Array.isArray(v)) return v.join(', ') || '—';
-  if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k}@${x}`).join(', ');
-  return String(v);
+  if (!v) return ['—'];
+  if (Array.isArray(v)) return v.length ? v.map(String) : ['—'];
+  if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k}@${x}`);
+  return [String(v)];
+}
+
+/** Rows are absolutely positioned by the virtualizer: the height must account for every protocol line. */
+const ROW_MIN_H = 44;
+const ROW_PAD_H = 14;
+const TARGET_LINE_H = 19;
+function rowHeight(r) {
+  return Math.max(ROW_MIN_H, ROW_PAD_H + targetsOf(r).length * TARGET_LINE_H);
 }
 
 function servicesCount(r) {
@@ -186,7 +195,9 @@ function RunRow({ run, style, onStop, onDelete, busy, canControl }) {
       <div>{fmtTime(run.startedAt)}</div>
       <div>{fmtTime(run.stoppedAt)}</div>
       <div>{servicesCount(run)}</div>
-      <div className="mono">{targetsOf(run)}</div>
+      <div className="mono cell-targets">
+        {targetsOf(run).map((x) => <div key={x} title={x}>{x}</div>)}
+      </div>
       <div>{run.eventsCount ?? run.eventCount ?? run.events ?? run.stats?.events ?? '—'}</div>
       <div>{errorRate(run)}</div>
       <div>{cleanupOf(run)}</div>
@@ -275,9 +286,11 @@ function RunList() {
   const virt = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 44,
+    estimateSize: (i) => (rows[i] ? rowHeight(rows[i]) : ROW_MIN_H),
     overscan: 8,
   });
+  // Heights depend on the rows: recompute the offsets when the list changes.
+  useEffect(() => { virt.measure(); }, [runs, virt]);
 
   return (
     <div>

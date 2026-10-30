@@ -8,6 +8,8 @@
 .runs-page .runs-row:hover { background: var(--surface); }
 .runs-page .runs-scroll { overflow: auto; max-height: 420px; border: 1px solid var(--border); border-radius: var(--radius); }
 .runs-page .runs-inner { position: relative; min-width: 1200px; }
+.runs-page .cell-targets { min-width: 0; line-height: 19px; }
+.runs-page .cell-targets > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-page .cell-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .runs-page .new-run { margin-top: 24px; }
 .runs-page .editor { display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
