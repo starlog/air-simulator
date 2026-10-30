@@ -250,8 +250,9 @@ test('serves[].scope include/exclude selectors', () => {
 test('tcp serves capture: payload + maxBytesPerDirection defaults, bounds and warning', () => {
   let r = parseConfig(cfg({}, { serves: [{ protocol: 'tcp', port: 27017, capture: { payload: true } }] }));
   ok(r);
-  assert.deepEqual(r.config.services[0].serves[0].capture, { payload: true, maxBytesPerDirection: 65536 });
-  assert.deepEqual(BUILTIN_DEFAULTS.tcpCapture, { payload: false, maxBytesPerDirection: 65536 });
+  // M4 (docs/m4-contracts.md §C) adds decoder: null to the tcp capture defaults.
+  assert.deepEqual(r.config.services[0].serves[0].capture, { payload: true, maxBytesPerDirection: 65536, decoder: null });
+  assert.deepEqual(BUILTIN_DEFAULTS.tcpCapture, { payload: false, maxBytesPerDirection: 65536, decoder: null });
   assert.equal(r.warnings.length, 1);
   assert.equal(r.warnings[0].code, 'tcp-payload-unmasked');
   assert.equal(r.warnings[0].path, 'services[0].serves[0].capture.payload');
@@ -259,7 +260,7 @@ test('tcp serves capture: payload + maxBytesPerDirection defaults, bounds and wa
 
   r = parseConfig(cfg({}, { serves: [{ protocol: 'tcp', port: 6379, capture: { payload: false, maxBytesPerDirection: 10485760 } }] }));
   ok(r);
-  assert.deepEqual(r.config.services[0].serves[0].capture, { payload: false, maxBytesPerDirection: 10485760 });
+  assert.deepEqual(r.config.services[0].serves[0].capture, { payload: false, maxBytesPerDirection: 10485760, decoder: null });
   assert.deepEqual(r.warnings, []);
 
   // Serves without capture are left untouched.
@@ -270,7 +271,7 @@ test('tcp serves capture: payload + maxBytesPerDirection defaults, bounds and wa
   const p = 'services[0].serves[0].capture';
   fails(parseConfig(cfg({}, { serves: [{ protocol: 'tcp', port: 1, capture: { payload: true, maxBytesPerDirection: 10485761 } }] })), `${p}.maxBytesPerDirection`);
   fails(parseConfig(cfg({}, { serves: [{ protocol: 'tcp', port: 1, capture: { payload: 'yes' } }] })), `${p}.payload`);
-  fails(parseConfig(cfg({}, { serves: [{ protocol: 'tcp', port: 1, capture: { decoder: 'redis' } }] })), `${p}.decoder`);
+  fails(parseConfig(cfg({}, { serves: [{ protocol: 'tcp', port: 1, capture: { decoder: 'mysql' } }] })), `${p}.decoder`); // M4 accepts mongodb|redis|postgres
   const e = fails(parseConfig(cfg({}, { serves: [{ protocol: 'http', port: 80, capture: { payload: true } }] })), p);
   assert.match(e.message, /tcp/);
 });

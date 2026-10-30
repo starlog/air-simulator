@@ -1,4 +1,5 @@
 // Simulation config schema (airsim/v1) — validation and normalization.
+import { isIP } from 'node:net';
 import { z } from 'zod';
 
 const API_VERSION = 'airsim/v1';
@@ -12,12 +13,64 @@ const MAX_MEMORY = 8 * 1024 ** 3;
 const MAX_CPUS = 4;
 const MAX_FULL_BODY_BYTES = 104857600;
 const MAX_TCP_PAYLOAD_BYTES = 10485760;
+const MAX_REPLICAS = 8;
+/** tcp serves[].capture.decoder values (M4 §C). */
+export const TCP_DECODERS = Object.freeze(['mongodb', 'redis', 'postgres']);
+/** serves[].tls modes (M4 §C). */
+export const SERVE_TLS_MODES = Object.freeze(['terminate', 'passthrough']);
+/** Ports used by an egress.allow rule without an explicit port. */
+const EGRESS_DEFAULT_PORTS = Object.freeze([80, 443]);
+/** The one .internal name egress.allow accepts (the server still requires SIM_EGRESS_ALLOW_PRIVATE=true). */
+const DOCKER_HOST_NAME = 'host.docker.internal';
+const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const RESERVED_LABEL_PREFIX = 'io.aircode.';
 /** CLI-only local file references; the CLI inlines them before sending the config to the server. */
 const LOCAL_REFS = {
   compatFile: 'compatFile is a CLI-only local file reference; the CLI inlines it into "compat" before sending',
   envFile: 'envFile is a CLI-only local file reference; the CLI inlines it into "env" before sending',
 };
+
+/**
+ * Parses one services[].egress.allow entry ("host" or "host:port", host may be "*.<name>").
+ * @param {unknown} rule
+ * @returns {{ host: string, ports: number[] } | { error: string }} ports is [80, 443] when no port is given.
+ */
+export function parseEgressRule(rule) {
+  if (typeof rule !== 'string') return { error: 'egress.allow entries must be strings ("host" or "host:port")' };
+  const raw = rule;
+  if (raw === '') return { error: 'egress.allow entry must not be empty' };
+  if (raw.startsWith('[') || isIP(raw) === 6) return { error: `IP literals are not allowed in egress.allow ("${rule}"); use a DNS name` };
+  let host = raw;
+  let ports = [...EGRESS_DEFAULT_PORTS];
+  const colon = raw.lastIndexOf(':');
+  if (colon !== -1) {
+    host = raw.slice(0, colon);
+    const p = raw.slice(colon + 1);
+    if (host.includes(':')) return { error: `IP literals are not allowed in egress.allow ("${rule}"); use a DNS name` };
+    if (!/^\d{1,5}$/.test(p) || Number(p) < 1 || Number(p) > 65535) {
+      return { error: `invalid port "${p}" in egress.allow entry "${rule}" (expected 1..65535)` };
+    }
+    ports = [Number(p)];
+  }
+  if (host === '*') return { error: 'egress.allow "*" (any host) is not allowed; list the external hosts' };
+  if (isIP(host)) return { error: `IP literals are not allowed in egress.allow ("${host}"); use a DNS name` };
+  if (host === 'localhost') return { error: 'egress.allow must not contain "localhost"' };
+  const wildcard = host.startsWith('*.');
+  const name = wildcard ? host.slice(2) : host;
+  const labels = name.split('.');
+  if (name.length > 253 || !labels.every((l) => DNS_LABEL_RE.test(l))) {
+    return { error: `invalid host "${host}" in egress.allow (DNS name with lowercase labels [a-z0-9-], or "*.<name>")` };
+  }
+  if (labels.length < 2) {
+    return { error: wildcard
+      ? `wildcard "${host}" must cover a name with at least two labels (e.g. "*.example.com")`
+      : `host "${host}" must have at least two labels (e.g. "api.example.com")` };
+  }
+  if (host !== DOCKER_HOST_NAME && /\.(local|internal)$/.test(name)) {
+    return { error: `private names ending in .local or .internal are not allowed in egress.allow ("${host}")` };
+  }
+  return { host, ports };
+}
 
 /** Parses "500ms" / "2s" / "5m" / "8h" (or a number of ms) to milliseconds; null when invalid. */
 function parseDurationMs(v) {
@@ -205,6 +258,8 @@ const capture = strictObj({
   bodySampleRate: z.number().min(0).max(1).optional(),
   fullBody: z.boolean().optional(),
   fullBodyMaxBytes: bytesUpTo(MAX_FULL_BODY_BYTES, 'fullBodyMaxBytes').optional(),
+  // Share of load-mode events kept (M4 §C / §X4).
+  loadSampleRate: z.number().min(0).max(1).optional(),
 });
 
 const proxy = strictObj({
@@ -255,7 +310,12 @@ const serveEntry = strictObj({
   capture: strictObj({
     payload: z.boolean().optional(),
     maxBytesPerDirection: bytesUpTo(MAX_TCP_PAYLOAD_BYTES, 'maxBytesPerDirection').optional(),
+    decoder: z.enum(TCP_DECODERS, { message: `decoder must be one of ${TCP_DECODERS.join(', ')}` }).nullable().optional(),
   }).optional(),
+  // Non-tcp serves only (checked below): proxy -> Target uses h2c.
+  http2: z.boolean().optional(),
+  // Requires run.tls.enabled: true (checked in crossValidate).
+  tls: z.enum(SERVE_TLS_MODES, { message: `tls must be one of ${SERVE_TLS_MODES.join(', ')}` }).optional(),
 }).superRefine((s, ctx) => {
   if (s.extraFeatures !== undefined && s.pendingFeatures !== undefined) {
     ctx.addIssue({ code: 'custom', path: ['pendingFeatures'], message: 'extraFeatures and pendingFeatures cannot be used in the same serves entry' });
@@ -266,6 +326,14 @@ const serveEntry = strictObj({
   if (s.capture !== undefined && s.protocol !== 'tcp') {
     ctx.addIssue({ code: 'custom', path: ['capture'], message: 'serves[].capture is only allowed on tcp serves' });
   }
+  if (s.http2 !== undefined && s.protocol === 'tcp') {
+    ctx.addIssue({ code: 'custom', path: ['http2'], message: 'serves[].http2 is not allowed on tcp serves' });
+  }
+});
+
+const egressRule = z.string().superRefine((rule, ctx) => {
+  const r = parseEgressRule(rule);
+  if (r.error) ctx.addIssue({ code: 'custom', message: r.error });
 });
 
 const fileEntry = strictObj({
@@ -286,6 +354,11 @@ const serviceSchema = strictObj({
     .refine((id) => !RESERVED_IDS.includes(id), { message: `id is reserved (${RESERVED_IDS.join(', ')})` }),
   image: z.string().min(1).optional(),
   virtual: z.boolean().optional(),
+  // Absent = 1; replicas > 1 with virtual: true is rejected in crossValidate.
+  replicas: z.number().int().min(1).max(MAX_REPLICAS).optional(),
+  egress: strictObj({
+    allow: z.array(egressRule).optional(),
+  }).optional(),
   env: strMap.optional(),
   secretEnv: strMap.optional(),
   tmpfs: z.record(z.string(), z.string()).superRefine((t, ctx) => {
@@ -379,6 +452,8 @@ const topSchema = strictObj({
       .optional(),
     idleTimeout: duration.optional(),
     archive: z.boolean().optional(),
+    // Absent = disabled: issue a Run CA and inject it into every Target.
+    tls: strictObj({ enabled: z.boolean().optional() }).optional(),
   }).optional(),
   defaults: strictObj(tunables).optional(),
   services: z.array(serviceSchema).optional(),
@@ -434,6 +509,7 @@ export const BUILTIN_DEFAULTS = deepFreeze({
     bodySampleRate: 1,
     fullBody: false,
     fullBodyMaxBytes: 10485760,
+    loadSampleRate: 0.01,
   },
   strictMetadata: false,
   pullPolicy: 'never',
@@ -450,7 +526,7 @@ export const BUILTIN_DEFAULTS = deepFreeze({
   // Not merged into services: filled into simulation.faults / operationSettings[].faults when they are set.
   faults: { status: 503, rpcError: { code: -32000, message: 'injected fault' } },
   // Not merged into services: filled into tcp serves[].capture when it is set.
-  tcpCapture: { payload: false, maxBytesPerDirection: 65536 },
+  tcpCapture: { payload: false, maxBytesPerDirection: 65536, decoder: null },
 });
 
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -488,6 +564,7 @@ const obj = (v) => (isPlain(v) ? v : {});
 function crossValidate(input, add) {
   const root = obj(input);
   const allowUnsafe = obj(root.run).allowUnsafe === true;
+  const tlsEnabled = obj(obj(root.run).tls).enabled === true;
   const services = arr(root.services);
   const ids = new Map();
   services.forEach((s, i) => {
@@ -513,6 +590,9 @@ function crossValidate(input, add) {
     if (s.virtual !== true && (s.image === undefined || s.image === null || s.image === '')) {
       add(`${base}.image`, 'image is required unless virtual: true');
     }
+    if (s.virtual === true && typeof s.replicas === 'number' && s.replicas > 1) {
+      add(`${base}.replicas`, 'replicas > 1 is not allowed on a virtual service (it has no Target)');
+    }
     if (!allowUnsafe) {
       if (Array.isArray(s.volumes) && s.volumes.length) add(`${base}.volumes`, 'volumes require run.allowUnsafe: true');
       if (s.privileged !== undefined && s.privileged !== false) add(`${base}.privileged`, 'privileged requires run.allowUnsafe: true');
@@ -530,6 +610,9 @@ function crossValidate(input, add) {
     arr(s.serves).forEach((sv, k) => {
       const e = obj(sv);
       if (Number.isInteger(e.port)) servedPorts.add(e.port);
+      if (e.tls !== undefined && !tlsEnabled) {
+        add(`${base}.serves[${k}].tls`, 'serves[].tls requires run.tls.enabled: true');
+      }
       if (e.protocol === 'tcp' && Number.isInteger(e.port)) {
         if (tcpOwners.has(e.port) && tcpOwners.get(e.port) !== i) {
           add(`${base}.serves[${k}].port`, `tcp port ${e.port} is served by more than one service`);
@@ -607,7 +690,22 @@ function collectWarnings(input) {
           message: 'raw TCP payload capture is enabled; JSON-path masking (capture.redact) cannot apply to raw bytes',
         });
       }
+      if (obj(sv).tls === 'passthrough') {
+        warnings.push({
+          code: 'tls-passthrough-uninspected',
+          path: `services[${i}].serves[${k}].tls`,
+          message: 'tls: passthrough relays encrypted bytes; no HTTP decisions, validation or body capture apply on this serve',
+        });
+      }
     });
+    const hosts = arr(obj(obj(raw).egress).allow).filter((h) => typeof h === 'string');
+    if (hosts.length) {
+      warnings.push({
+        code: 'external-egress',
+        path: `services[${i}].egress.allow`,
+        message: `the service may reach external hosts: ${hosts.join(', ')}`,
+      });
+    }
   });
   return warnings;
 }
@@ -655,7 +753,8 @@ function applyDefaults(data) {
  * @returns {{ ok: boolean, config: object | null, errors: Array<{ path: string, message: string }>,
  *   warnings: Array<{ code: string, path: string, message: string }> }}
  *   ok is true when there are no errors; config is the normalized config (null when invalid);
- *   warnings never make the config invalid (e.g. code 'tcp-payload-unmasked').
+ *   warnings never make the config invalid (codes 'tcp-payload-unmasked', 'external-egress',
+ *   'tls-passthrough-uninspected').
  */
 export function parseConfig(input) {
   const errors = [];
