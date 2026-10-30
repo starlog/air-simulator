@@ -355,7 +355,8 @@ function setup({ config: serverConfig = {} } = {}) {
   return { ctx, store, docker, ingest, frames, audits, controller };
 }
 
-const DEFAULT_ALLOW = ['api.example.com', '*.cdn.example.net:8443', 'api.example.com:8080'];
+// The CDN port must not be a serve port of another service (store serves 8443): the config validation rejects overlaps.
+const DEFAULT_ALLOW = ['api.example.com', '*.cdn.example.net:9443', 'api.example.com:8080'];
 
 /** web (http 3000, optional egress.allow) calls store (Online Store API 8443). */
 function egressConfig({ allow = DEFAULT_ALLOW } = {}) {
@@ -406,7 +407,7 @@ test('externalEgressOf merges rules per host (default ports 80/443), keeps wildc
   assert.deepEqual(externalEgressOf({ id: 'web', egress: { allow: DEFAULT_ALLOW } }), {
     allow: [
       { host: 'api.example.com', ports: [80, 443, 8080] },
-      { host: '*.cdn.example.net', ports: [8443] },
+      { host: '*.cdn.example.net', ports: [9443] },
     ],
     allowPrivate: false,
   });
@@ -471,7 +472,7 @@ test('start: plan system fields, DNS names incl. wildcard, DNS stub without SIM_
   assert.deepEqual(web.system.externalEgress, {
     allow: [
       { host: 'api.example.com', ports: [80, 443, 8080] },
-      { host: '*.cdn.example.net', ports: [8443] },
+      { host: '*.cdn.example.net', ports: [9443] },
     ],
     allowPrivate: false,
   });
