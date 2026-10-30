@@ -185,6 +185,68 @@ function redactJsonPrefix(text, paths) {
 }
 
 const BODY_OMITTED = '[body omitted: redaction could not be applied]';
+const PREVIEW_OMITTED = '[preview omitted: redaction could not be applied]';
+
+/** Parses one `capture.redact` JSONPath expression (`$.a.b`, `$..k`, `$.a[*]`, `$.a[0]`, `$['k']`); null when invalid. */
+export const parseRedactPath = parsePath;
+
+/** Redacts the JSON text prefix of a truncated document preview; a placeholder when that is impossible. */
+function redactPreview(text, tokenLists) {
+  try {
+    return redactJsonPrefix(text, tokenLists);
+  } catch {
+    return PREVIEW_OMITTED;
+  }
+}
+
+/** Deep copy of a JSON value with every redacted path replaced by "****". */
+function redactValue(value, tokenLists) {
+  if (value === null || typeof value !== 'object') return value;
+  const copy = structuredClone(value);
+  for (const tokens of tokenLists) applyTokens(copy, tokens, 0);
+  return copy;
+}
+
+/**
+ * Redacts the `document` of a decoded tcp message (M4 §V) with parsed `capture.redact` paths. Never mutates `doc`.
+ * - mongodb (`decoder === 'mongodb'`): the document is `{ request, reply }`; the paths apply to `request` and to
+ *   `reply` separately. A truncated document `{ $truncated: true, bytes, preview }` gets its JSON preview masked.
+ * - other decoders: the paths apply to the document itself; a truncated wrapper `{ truncated: true, preview }`
+ *   (redis) gets its JSON preview masked. Strings (postgres query text, redis status replies) stay unchanged.
+ * A preview that cannot be masked is replaced by a placeholder, so redaction always holds.
+ * @param {*} doc Decoded document (JSON value).
+ * @param {Array<object[]>} tokenLists Parsed paths (parseRedactPath results).
+ * @param {string|null} [decoder] Decoder name.
+ * @returns {*} The redacted document.
+ */
+export function redactDecodedDocument(doc, tokenLists, decoder = null) {
+  const lists = Array.isArray(tokenLists) ? tokenLists.filter(Array.isArray) : [];
+  if (!lists.length || doc === null || typeof doc !== 'object') return doc;
+  if (decoder === 'mongodb' && !Array.isArray(doc)) {
+    if (doc.$truncated === true && typeof doc.preview === 'string') {
+      const prefixed = [];
+      for (const tokens of lists) {
+        for (const part of ['request', 'reply']) prefixed.push([{ t: 'key', k: part }, ...tokens]);
+      }
+      return { ...doc, preview: redactPreview(doc.preview, prefixed) };
+    }
+    const out = { ...doc };
+    if (Object.prototype.hasOwnProperty.call(out, 'request')) out.request = redactValue(out.request, lists);
+    if (Object.prototype.hasOwnProperty.call(out, 'reply')) out.reply = redactValue(out.reply, lists);
+    return out;
+  }
+  if (
+    !Array.isArray(doc)
+    && doc.truncated === true
+    && typeof doc.preview === 'string'
+    && Object.keys(doc).length === 2
+  ) {
+    return { ...doc, preview: redactPreview(doc.preview, lists) };
+  }
+  return redactValue(doc, lists);
+}
+
+const TCP_SUMMARY_MAX = 200;
 
 const REASON_CAUSES = 3;
 const REASON_MAX_CHARS = 300;
@@ -619,6 +681,7 @@ export function createCapture(plan, options = {}) {
       tcp: { bytesIn: 0, bytesOut: 0, durationMs: 0, closeReason: null },
       timing: { totalMs: 0, upstreamMs: 0, simulatedDelayMs: 0 },
     };
+    const decoderName = typeof info.decoder === 'string' && info.decoder ? info.decoder : null;
     // §X11: raw payload capture per direction (first `max` bytes + chunk timestamps), spilled to files.
     const pay = info.payload && info.payload.enabled
       ? {
@@ -631,6 +694,10 @@ export function createCapture(plan, options = {}) {
       : null;
     return {
       event: base,
+      /** Decoder name of the listener (M4 §X2), or null. */
+      decoder: decoderName,
+      /** Number of tcp-message events built for this connection (capture.tcpMessage). */
+      messages: 0,
       /** True when payload capture is on for this connection. */
       payloadEnabled: !!pay,
       /** Records bytes of one direction ('in' = client to server, 'out' = server to client). */
@@ -680,6 +747,19 @@ export function createCapture(plan, options = {}) {
       setError(code, message) {
         base.error = { code, message };
       },
+      /**
+       * Records the decoder outcome on the connection event (M4 §V):
+       * `tcp.decoder = { name, status: 'ok'|'fallback'|'capped', messages, error? }`.
+       */
+      setDecoder(d = {}) {
+        const out = {
+          name: d.name ?? decoderName,
+          status: d.status === 'fallback' || d.status === 'capped' ? d.status : 'ok',
+          messages: Number.isInteger(d.messages) ? d.messages : this.messages,
+        };
+        if (d.error) out.error = String(d.error);
+        base.tcp.decoder = out;
+      },
       /** Final event (phase 'closed', same _id so the store can upsert). */
       close(closeReason = 'end', totals = {}) {
         const end = Date.now();
@@ -692,6 +772,65 @@ export function createCapture(plan, options = {}) {
         base.timing.totalMs = base.tcp.durationMs;
         return base;
       },
+    };
+  }
+
+  /**
+   * Builds one `tcp-message` event (M4 §V) for a decoded message of a tcp connection: common fields of the
+   * connection (direction, peer, traceId), `tcpMessage { connectionEventId, seq, direction, command, summary,
+   * document?, rows?, error? }`; the document is redacted with the `capture.redact` paths.
+   * @param {object} rec Connection record returned by tcpOpen.
+   * @param {object} msg Decoder message `{ dir, command, summary, document?, rows?, error? }`.
+   * @param {{ ts?: Date|number|string, endTs?: Date|number|string }} [timing] Request start / completion time.
+   * @returns {object} The event (phase 'complete').
+   */
+  function tcpMessage(rec, msg = {}, timing = {}) {
+    const conn = rec.event;
+    rec.messages = (rec.messages || 0) + 1;
+    const now = Date.now();
+    const endMs = timing.endTs !== undefined && timing.endTs !== null ? new Date(timing.endTs).getTime() : now;
+    let startMs = timing.ts !== undefined && timing.ts !== null ? new Date(timing.ts).getTime() : endMs;
+    if (!Number.isFinite(startMs) || startMs > endMs) startMs = endMs;
+    let summary = String(msg.summary ?? '');
+    if (summary.length > TCP_SUMMARY_MAX) summary = `${summary.slice(0, TCP_SUMMARY_MAX - 1)}…`;
+    const tm = {
+      connectionEventId: conn._id,
+      seq: rec.messages,
+      direction: msg.dir === 'out' ? 'out' : 'in',
+      command: String(msg.command ?? 'unknown'),
+      summary,
+    };
+    if (msg.document !== undefined) tm.document = redactDecodedDocument(msg.document, redactPaths, rec.decoder ?? null);
+    if (msg.rows !== undefined && msg.rows !== null) tm.rows = msg.rows;
+    if (msg.error !== undefined && msg.error !== null) tm.error = msg.error;
+    return {
+      _id: uuidv7(),
+      phase: 'complete',
+      runId,
+      serviceId,
+      ts: new Date(startMs),
+      endTs: new Date(endMs),
+      kind: 'tcp-message',
+      system: false,
+      direction: conn.direction,
+      peer: { ...conn.peer },
+      traceId: conn.traceId,
+      spanId: uuidv7(),
+      parentSpanId: conn.spanId,
+      protocolId: conn.protocolId ?? null,
+      protocolType: conn.protocolType ?? 'tcp',
+      operationKey: null,
+      routeKey: null,
+      classification: conn.classification || 'unchanged',
+      decision: 'passthrough',
+      decidedBy: conn.decidedBy || 'policy',
+      declared: !!conn.declared,
+      decisionReason: null,
+      planRevision: conn.planRevision ?? null,
+      request: { method: null, path: null, query: '', headers: {}, body: null, bodySize: 0, truncated: false, encoding: 'utf-8' },
+      response: { status: null, headers: {}, body: null, bodySize: 0, truncated: false, encoding: 'utf-8' },
+      tcpMessage: tm,
+      timing: { totalMs: Math.max(0, endMs - startMs), upstreamMs: 0, simulatedDelayMs: 0 },
     };
   }
 
@@ -938,5 +1077,5 @@ export function createCapture(plan, options = {}) {
     };
   }
 
-  return { startHttp, tcpOpen, startEvent, openConnection, peerOf, traceId, maskHeaders };
+  return { startHttp, tcpOpen, tcpMessage, startEvent, openConnection, peerOf, traceId, maskHeaders };
 }

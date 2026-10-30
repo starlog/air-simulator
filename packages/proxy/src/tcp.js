@@ -1,5 +1,6 @@
 // TCP relay for tcp passthrough services.
 import net from 'node:net';
+import { createDecoder } from './decoders/index.js';
 
 const DEFAULT_IDLE_MS = 5 * 60 * 1000;
 
@@ -21,6 +22,9 @@ function listen(server, port, host) {
  * Ingress listeners with mode 'tcp' are bound on the sim and ctl IPs and relay to target:<port>;
  * egress tcp ports are bound on the svc IP and relay to the single destination's simIp:port.
  * Bytes are counted on the fly without buffering.
+ * When the listener's `capture.decoder` is set (M4 §X2), every chunk of both directions also goes to the decoder
+ * and each completed message is enqueued as a `tcp-message` event (capture.tcpMessage); the close event gets
+ * `tcp.decoder`. Raw payload capture (`capture.payload`) is independent of the decoder.
  * @param {object} deps { cfg, ips, plan, capture, ingest, metrics, targetHost, tcpIdleMs, bindHosts }.
  * @returns {Promise<{ listeners: object[], close: () => Promise<void> }>}
  */
@@ -37,6 +41,7 @@ export async function startTcpRelay(deps) {
   function relay(client, { direction, host, port, from, to, capture: capCfg }) {
     sockets.add(client);
     const capture = resolve(deps.capture);
+    const decoderName = capCfg && typeof capCfg.decoder === 'string' && capCfg.decoder ? capCfg.decoder : null;
     const rec = capture
       ? capture.tcpOpen({
         direction,
@@ -44,12 +49,33 @@ export async function startTcpRelay(deps) {
         payload: capCfg && capCfg.payload === true
           ? { enabled: true, max: capCfg.maxBytesPerDirection }
           : undefined,
+        ...(decoderName ? { decoder: decoderName } : {}),
       })
       : null;
     if (rec) {
       const opened = rec.opened();
       deps.ingest?.enqueue?.(opened);
     }
+    // M4 §X2: decoded messages become tcp-message events (needs the capture to build them).
+    const decoder = rec && decoderName && typeof capture.tcpMessage === 'function' ? createDecoder(decoderName) : null;
+    let requestTs = null; // first client chunk not yet answered by an emitted message
+    const emitMessages = (msgs) => {
+      if (!msgs || !msgs.length) return;
+      const now = new Date();
+      for (const m of msgs) {
+        try {
+          deps.ingest?.enqueue?.(capture.tcpMessage(rec, m, { ts: requestTs ?? now, endTs: now }));
+        } catch {
+          // a bad message never breaks the relay
+        }
+      }
+      requestTs = null;
+    };
+    const decode = (dir, b) => {
+      if (!decoder || decoder.status !== 'ok') return;
+      if (dir === 'in' && requestTs === null) requestTs = new Date();
+      emitMessages(decoder.push(dir, b));
+    };
     let bytesIn = 0;
     let bytesOut = 0;
     let reason = null;
@@ -68,6 +94,10 @@ export async function startTcpRelay(deps) {
       sockets.delete(upstream);
       if (rec) {
         if (reason === 'upstream-refused') rec.setError('upstream-refused', `cannot connect to ${host}:${port}`);
+        if (decoder) {
+          if (decoder.status === 'ok') emitMessages(decoder.end());
+          rec.setDecoder({ name: decoderName, status: decoder.status, messages: decoder.messages, error: decoder.error });
+        }
         const ev = rec.close(reason, { bytesIn, bytesOut });
         const emit = () => {
           deps.ingest?.enqueue?.(ev);
@@ -80,8 +110,8 @@ export async function startTcpRelay(deps) {
       }
     };
 
-    client.on('data', (b) => { bytesIn += b.length; rec?.payloadAdd?.('in', b); });
-    upstream.on('data', (b) => { bytesOut += b.length; rec?.payloadAdd?.('out', b); });
+    client.on('data', (b) => { bytesIn += b.length; rec?.payloadAdd?.('in', b); decode('in', b); });
+    upstream.on('data', (b) => { bytesOut += b.length; rec?.payloadAdd?.('out', b); decode('out', b); });
     upstream.once('connect', () => { upstreamOk = true; });
 
     client.pipe(upstream);
