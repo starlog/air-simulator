@@ -1,28 +1,32 @@
 // Container topology view of a run (run dashboard, "컨테이너" toggle of the topology section).
 //
-// Draws the real Docker layout of a run as an SVG with computed coordinates, in three horizontal lanes:
-//   1. external / control (ctl network): the host (exposed URLs) and the Protocol Server (ingest/control);
-//   2. sim network: one card per service proxy plus the driver, callers left -> callees right;
-//   3. svc networks: under every proxy its own isolated network holding the Target container(s)
-//      (replicas stacked as #0, #1, ...), or a dashed "virtual service" box.
-// Edges come from the peers metrics (ingress rows, counted at the callee proxy): host -> proxy,
-// driver -> proxy and, for a service-to-service call A -> B, the chain A Target -> A proxy (egress),
-// A proxy -> B proxy (sim) and B proxy -> B Target(s) (ingress). Expected edges (config consumes, layout
-// expectedEdges, expose) that were not observed are dashed. Control (ctl) connections are optional.
+// Draws the real Docker layout of a run as an SVG with computed coordinates, layered left to right with dagre: the host
+// at the far left, then callers before callees, services of the same depth stacked. Every service is one box holding its
+// proxy card and below it its isolated svc network with the Target container(s) (replicas stacked as #0, #1, ...), or a
+// dashed "virtual service" box. The driver is a card in the leftmost service rank, the Protocol Server sits in the top
+// right corner outside the flow.
+//
+// Positions come ONLY from the declared structure (services, consumes / expected edges, expose: see structureOf): same
+// structure, same coordinates. Observed traffic never moves a card: an observed edge that is not declared is routed on
+// top of the fixed layout (computeRoutes), and no box or dagre label is sized from a live count.
+//
+// Edges come from the peers metrics (ingress rows, counted at the callee proxy): host -> proxy, driver -> proxy and, for a
+// service-to-service call A -> B, the chain A Target -> A proxy (egress), A proxy -> B proxy (sim) and B proxy -> B
+// Target(s) (ingress). Expected edges (config consumes, layout expectedEdges, expose) that were not observed are dashed.
+// Control (ctl) connections are optional.
 //
 // A line's colour is the protocol kind of its callee (protocolStyle.js; metrics have no protocol dimension): the
 // Target -> proxy segment is split into one parallel line per callee kind. Errors show on the pill, not on the line.
-// Arcs on the sim lane are orthogonal with rounded corners: each gets its own level (arcs with overlapping horizontal
-// ranges never share one) and its own anchor points on the card edge, and each pill is placed by a collision check
-// against the other pills and lines (see computeGeometry).
+// Hovering or keyboard-focusing a box or card highlights its links and the boxes they connect, and dims the rest.
 //
-// Every element (proxy, Target, driver, host, Protocol Server, lane labels, svc network boxes, edges) is a
-// button: clicking it (or Enter / Space) opens a centered dialog with the details of that element. The view
+// Every element (proxy, Target, driver, host, Protocol Server, svc network boxes, edges) and the network caption are
+// buttons: clicking one (or Enter / Space) opens a centered dialog with the details of that element. The view
 // never navigates: the dialog's "서비스 화면 열기" / "트래픽 로그 보기" buttons push the real service page /
 // traffic log page onto a small view stack INSIDE the dialog ("← 뒤로" pops it), the URL hash stays untouched.
 // Only an in-page link of an embedded page (e.g. "Plan 격차", a trace link) navigates; the dialog closes first.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { graphlib, layout as dagreLayout } from '@dagrejs/dagre';
 import { getJSON } from '../api.js';
 import { getLanguage } from '../i18n.js';
 import ServicePage from '../pages/ServicePage.jsx';
@@ -39,9 +43,8 @@ const L = {
       'Target 컨테이너는 자기 svc 네트워크에만 연결되어 있어 모든 호출이 프록시를 거칩니다. 프록시끼리는 sim 네트워크로 통신하고, Protocol Server와는 ctl 네트워크로 연결됩니다.',
     clickHint: '요소를 클릭하면 상세 정보가 열립니다.',
     showCtl: '제어 연결 보기',
-    laneCtl: '외부 / 제어',
-    laneSim: 'sim 네트워크 (서비스 간 통신)',
-    laneSvc: 'svc 네트워크 (서비스별 격리망)',
+    netCaption: '이 Run의 네트워크',
+    netSvc: (n) => `svc 네트워크 ${n}개`,
     host: '호스트 (개발자 PC)',
     noExpose: '노출된 URL 없음',
     ps: 'Protocol Server',
@@ -58,8 +61,8 @@ const L = {
     legendObserved: '관측된 호출 (숫자 = 호출 수)',
     legendExpected: '예상되었으나 관측되지 않음',
     legendCtl: 'ctl 연결 (이벤트·하트비트·플랜)',
-    legendSim: 'sim 네트워크',
-    legendSvc: 'svc 네트워크',
+    legendSim: 'sim 네트워크: 프록시 사이의 연결선',
+    legendSvc: 'svc 네트워크: 상자 안에서 Target을 격리하는 망',
     legendPod: '서비스 (프록시 + Target)',
     podLabel: '{id} · 프록시 + Target',
     podLabelVirtual: '{id} · 프록시 (가상)',
@@ -204,9 +207,8 @@ const L = {
       'Each Target container is attached only to its own svc network, so every call goes through its proxy. Proxies talk to each other over the sim network and to the Protocol Server over the ctl network.',
     clickHint: 'Click an element to see its details.',
     showCtl: 'Show control connections',
-    laneCtl: 'External / control',
-    laneSim: 'sim network (service-to-service)',
-    laneSvc: 'svc networks (isolated per service)',
+    netCaption: 'Networks of this run',
+    netSvc: (n) => `${n} svc network${n === 1 ? '' : 's'}`,
     host: 'Host (developer PC)',
     noExpose: 'No exposed URLs',
     ps: 'Protocol Server',
@@ -223,8 +225,8 @@ const L = {
     legendObserved: 'Observed calls (number = calls)',
     legendExpected: 'Expected but not observed',
     legendCtl: 'ctl connection (events, heartbeat, plan)',
-    legendSim: 'sim network',
-    legendSvc: 'svc network',
+    legendSim: 'sim network: the lines between proxies',
+    legendSvc: 'svc network: isolates the Target inside a box',
     legendPod: 'Service (proxy + Target)',
     podLabel: '{id} · proxy + Target',
     podLabelVirtual: '{id} · proxy (virtual)',
@@ -363,50 +365,67 @@ const L = {
   },
 };
 
-// Geometry (px). One column per service (plus the driver), the proxy card on the sim lane above its svc box.
+// Geometry (px). dagre places one node per service box, the host box and the driver card; everything inside a box is
+// laid out here, so the node size is the real size of the box.
 const MARGIN = 12;
-const COL_W = 216;
 const CARD_W = 184;
-const HOST_W = 300;
-const PS_W = 240;
-const PS_H = 50;
-const LANE_HEAD = 24;
-const ARC_H = 58;
-const PROXY_H = 92;
-const SIM_BOTTOM = 34;
-const SVC_HEAD = 40;
-const TARGET_H = 74;
-const TARGET_GAP = 8;
+const HOST_W = 180;
+const PS_W = 170;
+const PS_H = 46;
+const PROXY_H = 52;
+const SVC_HEAD = 24;
+const TARGET_H = 60;
+const TARGET_GAP = 6;
 const TARGET_INSET = 8;
 const TARGET_W = CARD_W - 30;
-const VIRTUAL_H = 60;
+const VIRTUAL_H = 52;
+const VIRTUAL_GAP = 12;
 // Box around one service's proxy and Target(s): the pair runs as one unit.
 const POD_PAD = 10;
 const POD_LABEL_H = 20;
+const POD_W = CARD_W + POD_PAD * 2;
 const POD_TINTS = 8;
-/** Pastel tint of a service box: by sorted id, so a service keeps its colour however the columns are ordered. */
+/** Pastel tint of a service box: by sorted id, so a service keeps its colour wherever the box is placed. */
 export function podTintOf(services, id) {
   const ids = services.map((x) => x.id).sort();
   return Math.max(0, ids.indexOf(id)) % POD_TINTS;
 }
 const MONO_CHAR = 6.8;
 const LOG_TAIL = 30;
-// Arc routing on the sim lane. LANE_STEP > PILL_H: pills on different levels can never touch.
-const LANE_BASE = 22;
-const LANE_STEP = 22;
-const ANCHOR_GAP = 26;
-const ANCHOR_INSET = 14;
+// dagre: the space between two ranks is RANK_SEP + LABEL_W. Every declared edge reserves the same label size, whatever
+// its count is: a changing count can never move anything.
+const NODE_SEP = 24;
+const EDGE_SEP = 14;
+const RANK_SEP = 36;
+const LABEL_W = 76;
+const LABEL_H = 21;
+// Half width of the straight piece an edge runs through a gap of dagre's edge points (its pill sits on it).
+const RUN_HALF = 30;
+// Lines ending on a card side: spacing of their anchors (more than an arrowhead when there is room).
+const ANCHOR_GAP = 13;
+const ANCHOR_INSET = 7;
+const ARROW = 10;
 const CORNER = 8;
+// Pills: candidates along the line, and a cost per kind of conflict. A pill on a pill or a card only as a last resort.
 const PILL_GAP = 2;
-const PILL_SHIFT = 8;
-// Host edges: one row per edge below the host box (room for a pill) and, around the sim lane title, a return row.
-const BUS_STEP = 20;
-const BEND_STEP = 10;
-const BEND_GAP = 12;
-// Chain segments between a proxy card and its svc box. The first row of pills leaves the arrowheads on the card visible.
+const PILL_STEP = 8;
+const PILL_NUDGE = 7;
+const COST_HARD = 1000;
+const COST_POD = 50;
+const COST_NUDGE = 2;
+// Lines without dagre points (observed, not declared) cross a column between its boxes, above or below them.
+const LANE_CLEAR = 9;
+const LANE_STEP = 6;
+const BOTTOM_ROOM = 18;
+// A same-rank observed call runs in the gap next to the column.
+const LOOP_OUT = 30;
+const LOOP_STEP = 8;
+// Chain segments between a proxy card and its svc box. The first row of pills leaves the arrowheads on the card visible;
+// the rows above the fan are reserved from the declared structure (see reservedRows).
 const CHAIN_FIRST = 25;
 const CHAIN_ROW = 19;
-const FAN_H = 24;
+const FAN_H = 20;
+const MIN_CHAIN_ROWS = 2;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const isStr = (v) => typeof v === 'string' && v.length > 0;
@@ -445,8 +464,6 @@ function fit(s, max) {
 }
 const charsFor = (px, charW = MONO_CHAR) => Math.max(4, Math.floor(px / charW));
 const shortId = (id) => str(id).slice(0, 12);
-/** Approximate rendered width (px) of a 12px label (wide glyphs for Hangul / CJK). */
-const labelWidth = (text) => [...str(text)].reduce((w, ch) => w + (ch.codePointAt(0) >= 0x1100 ? 12 : 6.8), 0);
 
 /** Container / network name without the run prefix (`airsim_<runId>_`). */
 function stripRun(name, runId) {
@@ -532,7 +549,7 @@ const newAgg = () => ({ count: 0, errors: 0, p50w: 0, latN: 0, p95: null });
 const p50Of = (agg) => (agg && agg.latN ? agg.p50w / agg.latN : null);
 
 /**
- * Builds the drawing model of a run: services in column order, driver, networks and edges.
+ * Builds the drawing model of a run: services, driver, networks and edges (`declared`: part of the structure the layout uses).
  * @param {object} run GET /runs/:id
  * @param {object[]|{series: object[]}} peers GET /runs/:id/metrics?groupBy=serviceId,peer,direction (series)
  * @param {object} [layout] GET /runs/:id/layout (expectedEdges)
@@ -549,7 +566,7 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
   const simNet = nets.find((n) => n?.kind === 'sim') || null;
   const svcNets = new Map(nets.filter((n) => n?.kind === 'svc').map((n) => [str(n.serviceId), n]));
 
-  const services = topo.services.filter((t) => isStr(t?.serviceId)).map((t, index) => {
+  const services = topo.services.filter((t) => isStr(t?.serviceId)).map((t) => {
     const id = t.serviceId;
     const doc = docs.get(id) || {};
     const virtual = !!(t.virtual ?? doc.virtual);
@@ -557,7 +574,6 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
     const net = svcNets.get(id) || (t.networks?.svc ? { name: t.networks.svc.name } : null);
     return {
       id,
-      index,
       virtual,
       status: str(overrides[id] || doc.status),
       doc,
@@ -602,14 +618,15 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
   const edges = new Map();
   const egress = new Map();
   const egressByKind = new Map();
-  const add = (kind, from, to, observed) => {
+  const add = (kind, from, to, observed, declared = false) => {
     const key = `${kind}\u0000${from}\u0000${to}`;
     let e = edges.get(key);
     if (!e) {
-      e = { key, kind, from, to, observed: false, ...newAgg() };
+      e = { key, kind, from, to, observed: false, declared: false, ...newAgg() };
       edges.set(key, e);
     }
     if (observed) e.observed = true;
+    if (declared) e.declared = true;
     return e;
   };
   for (const row of rows) {
@@ -645,52 +662,20 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
     if (!ids.has(id)) continue;
     for (const to of arr(c?.consumes)) {
       const callee = typeof to === 'string' ? to : str(to?.service ?? to?.serviceId);
-      if (ids.has(callee) && callee !== id) add('sim', id, callee, false);
+      if (ids.has(callee) && callee !== id) add('sim', id, callee, false, true);
     }
   }
   for (const e of arr(layout?.topology?.expectedEdges)) {
-    if (ids.has(e?.from) && ids.has(e?.to) && e.from !== e.to) add('sim', e.from, e.to, false);
+    if (ids.has(e?.from) && ids.has(e?.to) && e.from !== e.to) add('sim', e.from, e.to, false, true);
   }
   const expose = arr(run?.expose).filter((e) => isStr(e?.serviceId));
-  for (const e of expose) if (ids.has(e.serviceId)) add('host', 'host', e.serviceId, false);
+  for (const e of expose) if (ids.has(e.serviceId)) add('host', 'host', e.serviceId, false, true);
   for (const e of edges.values()) {
     e.errors = Math.round(e.errors);
     e.proto = kindOfService(run, e.to, layout);
   }
 
-  // Column order: callers left -> callees right (longest path over observed + expected edges, cycles broken).
   const list = [...edges.values()];
-  const facing = new Set(list.filter((e) => e.kind !== 'sim').map((e) => e.to));
-  const exposed = new Set(expose.map((e) => e.serviceId));
-  const succ = new Map(services.map((s) => [s.id, new Set()]));
-  for (const e of list) if (e.kind === 'sim') succ.get(e.from).add(e.to);
-  const indeg = new Map(services.map((s) => [s.id, 0]));
-  for (const set of succ.values()) for (const to of set) indeg.set(to, indeg.get(to) + 1);
-  const rank = new Map(services.map((s) => [s.id, 0]));
-  const remaining = new Set(services.map((s) => s.id));
-  const prefer = (a, b) =>
-    Number(exposed.has(b.id)) - Number(exposed.has(a.id)) || Number(facing.has(b.id)) - Number(facing.has(a.id)) || a.index - b.index;
-  while (remaining.size) {
-    let ready = services.filter((s) => remaining.has(s.id) && indeg.get(s.id) === 0);
-    if (!ready.length) {
-      const left = services.filter((s) => remaining.has(s.id));
-      left.sort((a, b) => indeg.get(a.id) - indeg.get(b.id) || prefer(a, b));
-      ready = [left[0]];
-    }
-    for (const s of ready) {
-      remaining.delete(s.id);
-      for (const to of succ.get(s.id)) {
-        if (!remaining.has(to)) continue;
-        indeg.set(to, indeg.get(to) - 1);
-        rank.set(to, Math.max(rank.get(to), rank.get(s.id) + 1));
-      }
-    }
-  }
-  // Services without any edge go last, so arcs between connected services do not jump over them.
-  const linked = new Set(list.flatMap((e) => [e.from, e.to]));
-  const maxRank = Math.max(0, ...rank.values());
-  for (const s of services) if (!linked.has(s.id)) rank.set(s.id, maxRank + 1);
-  const ordered = [...services].sort((a, b) => rank.get(a.id) - rank.get(b.id) || prefer(a, b));
 
   // Aggregated chain segments: egress per caller (Target -> its proxy) and ingress per callee (proxy -> Target).
   const segIn = new Map();
@@ -729,13 +714,14 @@ export function buildContainerModel(run, peers, layout, overrides = {}) {
     for (const [k, agg] of kinds) setLatency(agg, kinds.size === 1 ? egress.get(sid) : egressByKind.get(sid)?.get(k));
   }
 
-  return { runId, ctlNet, simNet, svcNets, services: ordered, driver, edges: list, expose, segIn, segOut, segOutKinds, kindOf: (id) => kindOfService(run, id, layout) };
+  return { runId, ctlNet, simNet, svcNets, services, driver, edges: list, expose, segIn, segOut, segOutKinds, kindOf: (id) => kindOfService(run, id, layout) };
 }
 
 const round1 = (v) => Math.round(v * 10) / 10;
 const rateOf = (e) => (e.count ? e.errors / e.count : 0);
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Drops zero-length and collinear steps of an orthogonal polyline. */
+/** Drops zero-length steps and the middle of straight horizontal / vertical runs of a polyline. */
 function cleanLine(points) {
   const out = [];
   for (const p of points) {
@@ -748,7 +734,7 @@ function cleanLine(points) {
   return out;
 }
 
-/** SVG path of an orthogonal polyline with rounded corners. */
+/** SVG path of a polyline with rounded corners. */
 function roundedPath(points) {
   let d = `M${points[0].x},${points[0].y}`;
   for (let i = 1; i < points.length; i++) {
@@ -759,8 +745,8 @@ function roundedPath(points) {
       break;
     }
     const prev = points[i - 1];
-    const lenA = Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y);
-    const lenB = Math.abs(next.x - p.x) + Math.abs(next.y - p.y);
+    const lenA = Math.hypot(p.x - prev.x, p.y - prev.y);
+    const lenB = Math.hypot(next.x - p.x, next.y - p.y);
     const r = Math.min(CORNER, lenA / 2, lenB / 2);
     const toward = (from, to, len) => ({ x: round1(from.x + ((to.x - from.x) / len) * r), y: round1(from.y + ((to.y - from.y) / len) * r) });
     const a = toward(p, prev, lenA);
@@ -770,51 +756,405 @@ function roundedPath(points) {
   return d;
 }
 
-const touchesBox = (box, a, b) =>
-  Math.max(a.x, b.x) > box.left && Math.min(a.x, b.x) < box.right && Math.max(a.y, b.y) > box.top && Math.min(a.y, b.y) < box.bottom;
+const hits = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const boxOf = (r) => ({ left: r.x, right: r.x + r.w, top: r.y, bottom: r.y + r.h });
 
-/**
- * Places a pill on the row `y` of its line: the position nearest to `x0` within [xMin, xMax] that overlaps no placed
- * pill and is crossed by no other line, else the one with the fewest conflicts. Adds the pill to `placed`.
- */
-function placePill({ x0, xMin, xMax, y, w, own }, placed, lines) {
-  const conflicts = (x) => {
-    const box = { left: x - w / 2 - PILL_GAP, right: x + w / 2 + PILL_GAP, top: y - PILL_H / 2 - 1, bottom: y + PILL_H / 2 + 1 };
-    let n = 0;
-    for (const o of placed) if (box.left < o.right && box.right > o.left && box.top < o.bottom && box.bottom > o.top) n += 100;
-    for (const l of lines) {
-      if (l.key === own) continue;
-      for (let i = 1; i < l.points.length; i++) if (touchesBox(box, l.points[i - 1], l.points[i])) n += 1;
+/** True when the segment a-b passes through the box (slab clipping). */
+function segmentHitsBox(box, a, b) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  for (const [p, q] of [[-dx, a.x - box.left], [dx, box.right - a.x], [-dy, a.y - box.top], [dy, box.bottom - a.y]]) {
+    if (p === 0) {
+      if (q <= 0) return false;
+      continue;
     }
-    return n;
-  };
-  const lo = Math.min(xMin + w / 2, x0);
-  const hi = Math.max(xMax - w / 2, x0);
-  const candidates = [x0];
-  for (let d = PILL_SHIFT; x0 - d >= lo || x0 + d <= hi; d += PILL_SHIFT) {
-    if (x0 - d >= lo) candidates.push(x0 - d);
-    if (x0 + d <= hi) candidates.push(x0 + d);
+    const t = q / p;
+    if (p < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 >= t1) return false;
   }
-  let best = x0;
-  let bestN = Infinity;
-  for (const x of candidates) {
-    const n = conflicts(x);
-    if (n < bestN) {
-      best = x;
-      bestN = n;
+  return true;
+}
+
+/** Points every `step` px along a polyline: [{ x, y, at }], `at` = distance from its start. */
+function pointsAlong(points, step) {
+  const out = [];
+  let at = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    for (let d = at === 0 ? 0 : step - (at % step); d < len; d += step) {
+      out.push({ x: a.x + ((b.x - a.x) * d) / len, y: a.y + ((b.y - a.y) * d) / len, at: at + d });
     }
-    if (!n) break;
+    at += len;
   }
-  placed.push({ left: best - w / 2, right: best + w / 2, top: y - PILL_H / 2, bottom: y + PILL_H / 2 });
-  return { x: round1(best), y: round1(y) };
+  return { list: out, total: at };
 }
 
 /**
- * Horizontal layout of the chain segments of a service (x relative to the card): one line per callee kind for the
- * egress, whose pills go row by row wherever they fit next to each other, and the ingress pill at the right edge.
- * The lines leave the Target to the right of the svc network's text and fan out above the svc box.
+ * Places a pill on its line: the candidate nearest to `prefer` (else the middle of the line) with the fewest conflicts.
+ * A candidate may sit a few px off the line (the line still runs through the pill) when that is what keeps it clear.
+ * Adds the pill to `placed`.
  */
-function chainOf(model, s) {
+function placePill({ points, prefer, w, own }, placed, solids, pods, lines) {
+  const { list, total } = pointsAlong(points, PILL_STEP);
+  const inner = list.filter((p) => p.at >= ARROW + 4 && p.at <= total - ARROW - 8);
+  const candidates = inner.length ? inner : list;
+  const center = prefer
+    ? candidates.reduce((best, p) => (Math.hypot(p.x - prefer.x, p.y - prefer.y) < Math.hypot(best.x - prefer.x, best.y - prefer.y) ? p : best), candidates[0])
+    : candidates.reduce((best, p) => (Math.abs(p.at - total / 2) < Math.abs(best.at - total / 2) ? p : best), candidates[0]);
+  const ordered = [...candidates].sort((a, b) => Math.abs(a.at - center.at) - Math.abs(b.at - center.at));
+  const conflicts = (x, y) => {
+    const box = { left: x - w / 2 - PILL_GAP, right: x + w / 2 + PILL_GAP, top: y - PILL_H / 2 - 1, bottom: y + PILL_H / 2 + 1 };
+    let n = 0;
+    for (const o of placed) if (hits(box, o)) n += COST_HARD;
+    for (const o of solids) if (hits(box, o)) n += COST_HARD;
+    for (const o of pods) if (hits(box, o)) n += COST_POD;
+    for (const l of lines) {
+      if (l.key === own) continue;
+      for (let i = 1; i < l.points.length; i++) if (segmentHitsBox(box, l.points[i - 1], l.points[i])) n += 1;
+    }
+    return n;
+  };
+  let best = null;
+  let bestN = Infinity;
+  for (const nudge of [0, -PILL_NUDGE, PILL_NUDGE]) {
+    const extra = nudge ? COST_NUDGE : 0;
+    for (const p of ordered) {
+      const n = conflicts(p.x, p.y + nudge) + extra;
+      if (n < bestN) {
+        best = { x: p.x, y: p.y + nudge };
+        bestN = n;
+      }
+      if (!n) break;
+    }
+    if (bestN === 0) break;
+  }
+  const at = best || center;
+  placed.push({ left: at.x - w / 2, right: at.x + w / 2, top: at.y - PILL_H / 2, bottom: at.y + PILL_H / 2 });
+  return { x: round1(at.x), y: round1(at.y) };
+}
+
+/** Pill rows reserved above the fan of a service: one per declared callee kind plus the ingress pill. */
+function reservedRows(model, s) {
+  const kinds = new Set(model.edges.filter((e) => e.declared && e.kind === 'sim' && e.from === s.id).map((e) => e.proto));
+  return Math.max(MIN_CHAIN_ROWS, kinds.size + 1);
+}
+
+/**
+ * The declared structure of a run: services (box size), `consumes` / expected edges, exposed ports. The ONLY input of the
+ * layout: observed traffic is not part of it, so it can never move a card. Sorted, so input order does not matter either.
+ */
+function structureOf(model) {
+  return {
+    services: model.services
+      .map((s) => ({ id: s.id, virtual: s.virtual, targets: s.targets.length, rows: reservedRows(model, s) }))
+      .sort((a, b) => byText(a.id, b.id)),
+    edges: model.edges
+      .filter((e) => e.declared)
+      .map((e) => ({ key: e.key, kind: e.kind, from: e.from, to: e.to }))
+      .sort((a, b) => byText(a.key, b.key)),
+    hostLines: model.expose.length,
+    driver: !!model.driver,
+  };
+}
+
+/** Heights of a service box: where its svc box starts and how tall it is (replicas stack), the height of the whole box. */
+function podParts(s) {
+  const cardBottom = POD_PAD + PROXY_H;
+  const boxY = cardBottom + (s.virtual ? VIRTUAL_GAP : CHAIN_FIRST + (s.rows - 1) * CHAIN_ROW + 10 + FAN_H);
+  const boxH = s.virtual ? VIRTUAL_H : SVC_HEAD + s.targets * (TARGET_H + TARGET_GAP);
+  return { boxY, boxH, h: boxY + boxH + POD_LABEL_H };
+}
+
+/**
+ * Services a caller-less start is needed for: those nobody declares a call to, then, for a cycle nothing leads into, its
+ * first id. The host (far left rank) gets a hidden edge to each of them, so they sit in the leftmost service rank.
+ */
+function entriesOf(st) {
+  const next = new Map(st.services.map((s) => [s.id, []]));
+  const called = new Set();
+  const reached = new Set();
+  const visit = (id) => {
+    if (reached.has(id)) return;
+    reached.add(id);
+    for (const to of next.get(id) || []) visit(to);
+  };
+  const exposed = [];
+  for (const e of st.edges) {
+    if (e.kind === 'host') exposed.push(e.to);
+    else {
+      next.get(e.from)?.push(e.to);
+      called.add(e.to);
+    }
+  }
+  const entries = st.services.filter((s) => !called.has(s.id)).map((s) => s.id);
+  [...entries, ...exposed].forEach(visit);
+  for (const s of st.services) {
+    if (reached.has(s.id)) continue;
+    entries.push(s.id);
+    visit(s.id);
+  }
+  return entries.filter((id) => !exposed.includes(id));
+}
+
+/**
+ * Layered layout (dagre, left to right) of the declared structure: same input, same coordinates. Returns the box of every
+ * node, the columns (one per rank) and the edge points of the declared edges, in drawing direction (dagre turns the edges
+ * it reversed to break a cycle back).
+ */
+function computeLayout(st) {
+  const g = new graphlib.Graph();
+  g.setGraph({ rankdir: 'LR', nodesep: NODE_SEP, edgesep: EDGE_SEP, ranksep: RANK_SEP, marginx: MARGIN, marginy: MARGIN });
+  g.setDefaultEdgeLabel(() => ({}));
+  const HOST = '\u0001host';
+  const DRIVER = '\u0001driver';
+  const idOf = (id) => (id === 'host' ? HOST : id === 'driver' ? DRIVER : `svc:${id}`);
+  const hostH = 26 + 32 * Math.max(1, st.hostLines);
+  g.setNode(HOST, { width: HOST_W, height: hostH });
+  if (st.driver) g.setNode(DRIVER, { width: CARD_W, height: PROXY_H });
+  const parts = new Map();
+  for (const s of st.services) {
+    const p = podParts(s);
+    parts.set(s.id, p);
+    g.setNode(idOf(s.id), { width: POD_W, height: p.h });
+  }
+  for (const e of st.edges) g.setEdge(idOf(e.from), idOf(e.to), { width: LABEL_W, height: LABEL_H, labelpos: 'c', minlen: 1, weight: e.kind === 'host' ? 2 : 1 });
+  if (st.driver) g.setEdge(HOST, DRIVER, { minlen: 1, weight: 2 });
+  for (const id of entriesOf(st)) g.setEdge(HOST, idOf(id), { minlen: 1, weight: 2 });
+  dagreLayout(g);
+
+  // The Protocol Server takes the top right corner: the graph starts below it.
+  const top = PS_H + MARGIN - 2;
+  const place = (name, w, h) => {
+    const n = g.node(name);
+    return { x: Math.round(n.x - w / 2), y: Math.round(n.y - h / 2) + top, w, h };
+  };
+  const host = place(HOST, HOST_W, hostH);
+  const driverBox = st.driver ? place(DRIVER, CARD_W, PROXY_H) : null;
+  const services = new Map();
+  const blocks = [host];
+  for (const s of st.services) {
+    const pod = place(idOf(s.id), POD_W, parts.get(s.id).h);
+    const x = pod.x + POD_PAD;
+    const { boxY, boxH } = parts.get(s.id);
+    const box = { x, y: pod.y + boxY, w: CARD_W, h: boxH };
+    services.set(s.id, {
+      pod,
+      card: { x, y: pod.y + POD_PAD, w: CARD_W, h: PROXY_H },
+      box,
+      targets: Array.from({ length: s.virtual ? 0 : s.targets }, (_, i) => ({ x: x + TARGET_INSET, y: box.y + SVC_HEAD + i * (TARGET_H + TARGET_GAP), w: TARGET_W, h: TARGET_H })),
+    });
+    blocks.push(pod);
+  }
+  if (driverBox) blocks.push(driverBox);
+
+  // Columns (ranks) by the center of their boxes.
+  const cols = [];
+  for (const b of blocks) {
+    const cx = b.x + b.w / 2;
+    let col = cols.find((c) => Math.abs(c.cx - cx) < 1);
+    if (!col) {
+      col = { cx, left: b.x, right: b.x + b.w, boxes: [] };
+      cols.push(col);
+    }
+    col.left = Math.min(col.left, b.x);
+    col.right = Math.max(col.right, b.x + b.w);
+    col.boxes.push(b);
+  }
+  cols.sort((a, b) => a.cx - b.cx);
+  const colOf = (b) => cols.findIndex((c) => c.boxes.includes(b));
+  host.col = colOf(host);
+  if (driverBox) driverBox.col = colOf(driverBox);
+  for (const v of services.values()) v.card.col = colOf(v.pod);
+
+  const points = new Map();
+  for (const e of st.edges) {
+    const label = g.edge(idOf(e.from), idOf(e.to));
+    points.set(e.key, {
+      inner: (label?.points || []).slice(1, -1).map((p) => ({ x: p.x, y: p.y + top })),
+      label: Number.isFinite(label?.x) ? { x: label.x, y: label.y + top } : null,
+    });
+  }
+
+  const graphTop = Math.min(...blocks.map((b) => b.y));
+  const graphBottom = Math.max(...blocks.map((b) => b.y + b.h));
+  const size = g.graph();
+  const width = Math.ceil(Math.max(size.width || 0, MARGIN * 2 + HOST_W + PS_W + 40));
+  const ps = { x: width - MARGIN - PS_W, y: MARGIN, w: PS_W, h: PS_H };
+  const order = [...services.keys()].sort((a, b) => services.get(a).pod.x - services.get(b).pod.x || services.get(a).pod.y - services.get(b).pod.y);
+  return { width, height: Math.ceil(graphBottom + MARGIN + BOTTOM_ROOM), graphTop, graphBottom, host, driver: driverBox, ps, services, cols, points, order };
+}
+
+/** The free height nearest to `want` in a column: between, above or below its boxes, not on a lane already taken. */
+function freeLane(lay, col, want, used) {
+  const blocks = [...col.boxes].sort((a, b) => a.y - b.y);
+  const free = [];
+  let lo = lay.graphTop - LANE_CLEAR - LANE_STEP;
+  for (const b of blocks) {
+    if (b.y - LANE_CLEAR >= lo) free.push([lo, b.y - LANE_CLEAR]);
+    lo = Math.max(lo, b.y + b.h + LANE_CLEAR);
+  }
+  free.push([lo, lay.graphBottom + LANE_CLEAR + LANE_STEP]);
+  let best = null;
+  for (const [a, b] of free) {
+    const at = Math.min(b, Math.max(a, want));
+    for (let k = 0; k <= 8; k++) {
+      for (const y of k ? [at - k * LANE_STEP, at + k * LANE_STEP] : [at]) {
+        if (y < a || y > b || used.some((u) => Math.abs(u - y) < LANE_STEP - 1)) continue;
+        if (best === null || Math.abs(y - want) < Math.abs(best - want)) best = y;
+      }
+    }
+  }
+  const lane = best === null ? Math.min(free.at(-1)[1], Math.max(free.at(-1)[0], want)) : best;
+  used.push(lane);
+  return round1(lane);
+}
+
+/**
+ * Lines and pills on the fixed layout. A declared edge follows dagre's points; any other observed edge is routed on top,
+ * between the boxes (the layout never changes for it). Normally the line leaves the caller's right side and enters the
+ * callee's left side; a back edge (to a lower rank) runs the other way round (left side -> right side), so it crosses no
+ * card and its arrowhead still points at the callee.
+ */
+function computeRoutes(model, lay, chains) {
+  const nodeOf = (id) => (id === 'host' ? lay.host : id === 'driver' ? lay.driver : lay.services.get(id)?.card);
+  const list = model.edges.filter((e) => e.kind === 'sim' || e.kind === 'host' || e.kind === 'driver').map((edge) => {
+    const a = nodeOf(edge.from);
+    const b = nodeOf(edge.to);
+    const fixed = edge.declared ? lay.points.get(edge.key) : null;
+    const dir = Math.sign(b.col - a.col);
+    const loopSide = lay.cols[a.col + 1] ? 'right' : 'left';
+    const out = dir > 0 ? 'right' : dir < 0 ? 'left' : loopSide;
+    const inn = dir > 0 ? 'left' : dir < 0 ? 'right' : loopSide;
+    const mid = (n) => n.y + n.h / 2;
+    return { edge, a, b, dir, fixed, out, inn, nextY: fixed?.inner[0]?.y ?? mid(b), prevY: fixed?.inner.at(-1)?.y ?? mid(a) };
+  });
+
+  // Anchors: every line end has its own place on the card side, ordered like the lines arrive, so they fan out uncrossed.
+  const sides = new Map();
+  const sideOf = (id, side) => {
+    const key = `${id}\u0000${side}`;
+    if (!sides.has(key)) sides.set(key, []);
+    return sides.get(key);
+  };
+  for (const r of list) {
+    sideOf(r.edge.from, r.out).push({ r, end: 'from', y: r.nextY });
+    sideOf(r.edge.to, r.inn).push({ r, end: 'to', y: r.prevY });
+  }
+  for (const [key, ends] of sides) {
+    const node = nodeOf(key.split('\u0000')[0]);
+    ends.sort((p, q) => p.y - q.y || byText(p.r.edge.key, q.r.edge.key));
+    const gap = ends.length > 1 ? Math.min(ANCHOR_GAP, (node.h - 2 * ANCHOR_INSET) / (ends.length - 1)) : 0;
+    ends.forEach((p, i) => {
+      p.r[p.end === 'from' ? 'ya' : 'yb'] = round1(node.y + node.h / 2 + (i - (ends.length - 1) / 2) * gap);
+    });
+  }
+
+  // Dagre aligns the centers of the boxes, but lines end on the proxy card at the top of a box. So the height of a line in
+  // a gap (its pill row) stays between the heights of its neighbours, no dip down and back up, and the rows of a gap keep
+  // apart. Its points in a column stay: they are the free lanes dagre made between the boxes.
+  const colAt = (x) => lay.cols.find((c) => x >= c.left - 1 && x <= c.right + 1) || null;
+  const gaps = new Map();
+  for (const r of list) {
+    if (!r.fixed || r.dir === 0) continue;
+    r.lanes = r.fixed.inner.map((p) => ({ x: p.x, y: p.y, col: colAt(p.x) }));
+    r.lanes.forEach((lane, i) => {
+      if (lane.col) return;
+      const before = i ? r.lanes[i - 1].y : r.ya;
+      const after = i + 1 < r.lanes.length ? r.lanes[i + 1].y : r.yb;
+      lane.y = Math.min(Math.max(before, after), Math.max(Math.min(before, after), lane.y));
+      if (!gaps.has(lane.x)) gaps.set(lane.x, []);
+      gaps.get(lane.x).push(lane);
+    });
+  }
+  for (const rows of gaps.values()) {
+    rows.sort((p, q) => p.y - q.y);
+    rows.forEach((lane, i) => {
+      if (i) lane.y = Math.max(lane.y, rows[i - 1].y + LABEL_H);
+    });
+  }
+
+  const usedLanes = new Map();
+  const lanesOf = (c) => {
+    if (!usedLanes.has(c)) usedLanes.set(c, []);
+    return usedLanes.get(c);
+  };
+  const loops = new Map();
+  const lines = [];
+  for (const r of list) {
+    const { a, b, dir, fixed, out, inn } = r;
+    const colA = lay.cols[a.col];
+    const colB = lay.cols[b.col];
+    const xa = out === 'right' ? a.x + a.w : a.x;
+    const xb = inn === 'right' ? b.x + b.w : b.x;
+    const stubA = out === 'right' ? colA.right : colA.left;
+    const stubB = inn === 'right' ? colB.right : colB.left;
+    const pts = [{ x: xa, y: r.ya }];
+    if (dir === 0) {
+      // Same rank: a loop in the gap next to the column, its own distance per line.
+      const n = loops.get(a.col) || 0;
+      loops.set(a.col, n + 1);
+      const sign = out === 'right' ? 1 : -1;
+      const x = round1(stubA + sign * (LOOP_OUT + n * LOOP_STEP));
+      pts.push({ x, y: r.ya }, { x, y: r.yb });
+    } else if (fixed) {
+      pts.push({ x: stubA, y: r.ya });
+      for (const lane of r.lanes) {
+        const y = round1(lane.y);
+        // In a column: across it, on the free lane. In a gap: a short straight run for the pill.
+        const [from, to] = lane.col ? [lane.col.left - 2, lane.col.right + 2] : [lane.x - RUN_HALF, lane.x + RUN_HALF];
+        const [p1, p2] = dir > 0 ? [from, to] : [to, from];
+        pts.push({ x: round1(p1), y }, { x: round1(p2), y });
+      }
+      pts.push({ x: stubB, y: r.yb });
+      const at = fixed.label && r.lanes.reduce((best, l) => (Math.hypot(l.x - fixed.label.x, l.y - fixed.label.y) < Math.hypot(best.x - fixed.label.x, best.y - fixed.label.y) ? l : best), r.lanes[0]);
+      r.prefer = at ? { x: at.x, y: at.y } : null;
+    } else {
+      pts.push({ x: stubA, y: r.ya });
+      const span = xb - xa;
+      for (let c = a.col + dir; c !== b.col; c += dir) {
+        const col = lay.cols[c];
+        const want = r.ya + ((r.yb - r.ya) * (col.cx - xa)) / span;
+        const y = freeLane(lay, col, want, lanesOf(c));
+        const [p1, p2] = dir > 0 ? [col.left - 2, col.right + 2] : [col.right + 2, col.left - 2];
+        pts.push({ x: p1, y }, { x: p2, y });
+      }
+      pts.push({ x: stubB, y: r.yb });
+    }
+    pts.push({ x: xb + (inn === 'right' ? 1 : -1), y: r.yb });
+    r.points = cleanLine(pts);
+    lines.push({ key: r.edge.key, points: r.points });
+  }
+
+  // Pills: declared edges first (on their reserved place when it is free), then the others around them.
+  const solids = [lay.ps, lay.host, ...(lay.driver ? [lay.driver] : []), ...[...lay.services.values()].flatMap((v) => [v.card, v.box])].map(boxOf);
+  const pods = [...lay.services.values()].map((v) => boxOf(v.pod));
+  const placed = [...chains.values()].flatMap((ch) => [...ch.egress, ch.ingress]).filter((g) => g?.label).map((g) => {
+    const w = pillWidth(g.kind, g.agg.count, rateOf(g.agg));
+    return { left: g.label.x - w / 2, right: g.label.x + w / 2, top: g.label.y - PILL_H / 2, bottom: g.label.y + PILL_H / 2 };
+  });
+  const routes = new Map();
+  const ranked = [...list].sort((p, q) => Number(!!q.fixed) - Number(!!p.fixed) || byText(p.edge.key, q.edge.key));
+  for (const r of ranked) {
+    const w = r.edge.observed ? pillWidth(r.edge.proto, r.edge.count, rateOf(r.edge)) : 0;
+    const label = w ? placePill({ points: r.points, prefer: r.prefer, w, own: r.edge.key }, placed, solids, pods, lines) : null;
+    routes.set(r.edge.key, { d: roundedPath(r.points), label, routed: !r.fixed });
+  }
+  return routes;
+}
+
+/**
+ * Horizontal layout of the chain segments of a service (x relative to the card): one line per callee kind for the egress,
+ * whose pills go row by row wherever they fit next to each other, and the ingress pill at the right edge. The lines leave
+ * the Target to the right of the svc network's name and fan out above the svc box. The rows are reserved by the layout: a
+ * pill that does not fit any more (more kinds observed than declared, all of them wide) is left out, its line keeps the
+ * tooltip and the dialog.
+ */
+function chainOf(model, s, capacity) {
   if (s.virtual || !s.targets.length) return null;
   const kinds = model.segOutKinds.get(s.id) || new Map();
   const list = KIND_IDS.filter((k) => kinds.get(k)?.count > 0).map((k) => ({ kind: k, agg: kinds.get(k) }));
@@ -823,6 +1163,7 @@ function chainOf(model, s) {
   const fit = (left, right) => {
     let row = rows.findIndex((taken) => taken.every(([a, b]) => right + PILL_GAP < a || left - PILL_GAP > b));
     if (row < 0) {
+      if (rows.length >= capacity) return -1;
       row = rows.length;
       rows.push([]);
     }
@@ -845,182 +1186,37 @@ function chainOf(model, s) {
     const px = Math.min(gx, CARD_W - w / 2 - 1);
     ingress = { kind, agg: seg, gx, px, row: fit(px - w / 2, px + w / 2) };
   }
-  return { egress, ingress, rows: rows.length };
+  return { egress, ingress };
 }
 
-/** Computes the coordinates of every box and line of the model. `simTitleEnd`: right end of the sim lane's title. */
-function computeGeometry(model, simTitleEnd) {
-  const cols = model.services.length + (model.driver ? 1 : 0);
-  const width = Math.max(MARGIN * 2 + cols * COL_W, MARGIN * 2 + HOST_W + PS_W + 80);
-  const colX = (i) => MARGIN + i * COL_W + (COL_W - CARD_W) / 2;
-  const colOf = new Map(model.driver ? [['driver', 0]] : []);
-  model.services.forEach((s, i) => colOf.set(s.id, i + (model.driver ? 1 : 0)));
-
-  // Arcs, shortest first: a short arc sits low, an arc spanning it always above it (every level below is taken).
-  const arcs = model.edges
-    .filter((e) => e.kind === 'sim' || e.kind === 'driver')
-    .map((edge) => ({ edge, span: Math.abs(colOf.get(edge.to) - colOf.get(edge.from)) }))
-    .sort((a, b) => a.span - b.span || (a.edge.key < b.edge.key ? -1 : 1));
-  const hostEdges = model.edges.filter((e) => e.kind === 'host');
-
-  // Anchors on the top edge of each card: arcs from the left, the host edge, arcs to the right. A longer arc runs
-  // higher and anchors nearer the middle, so the arcs of one card nest instead of crossing each other.
-  const anchors = new Map();
-  for (const [id, col] of colOf) {
-    const ends = [];
-    for (const { edge } of arcs) {
-      if (edge.from === id) ends.push({ key: `${edge.key}>from`, other: colOf.get(edge.to) });
-      if (edge.to === id) ends.push({ key: `${edge.key}>to`, other: colOf.get(edge.from) });
-    }
-    const host = hostEdges.find((e) => e.to === id);
-    const seq = [
-      ...ends.filter((a) => a.other < col).map((a) => a.key),
-      ...(host ? [`${host.key}>to`] : []),
-      ...ends.filter((a) => a.other > col).map((a) => a.key).reverse(),
-    ];
-    const gap = seq.length > 1 ? Math.min(ANCHOR_GAP, (CARD_W - 2 * ANCHOR_INSET) / (seq.length - 1)) : 0;
-    seq.forEach((key, i) => anchors.set(key, round1(colX(col) + CARD_W / 2 + (i - (seq.length - 1) / 2) * gap)));
-  }
-
-  // Levels: an arc takes the lowest level free over its range, widened to its pill so pills of a level cannot touch.
-  const levels = [];
-  for (const a of arcs) {
-    a.x1 = anchors.get(`${a.edge.key}>from`);
-    a.x2 = anchors.get(`${a.edge.key}>to`);
-    const w = a.edge.observed ? pillWidth(a.edge.proto, a.edge.count, rateOf(a.edge)) : 0;
-    const mid = (a.x1 + a.x2) / 2;
-    const lo = Math.min(a.x1, a.x2, mid - w / 2) - PILL_GAP * 2;
-    const hi = Math.max(a.x1, a.x2, mid + w / 2) + PILL_GAP * 2;
-    let level = levels.findIndex((taken) => taken.every(([p, q]) => hi < p || lo > q));
-    if (level < 0) {
-      level = levels.length;
-      levels.push([]);
-    }
-    levels[level].push([lo, hi]);
-    a.level = level;
-    a.w = w;
-  }
-
-  // External / control lane: host and Protocol Server, then one row per host edge.
-  const hostLines = Math.max(1, model.expose.length);
-  const hostH = 30 + 16 * hostLines;
-  const host = { x: MARGIN + 8, y: 32, w: HOST_W, h: hostH };
-  const ps = { x: width - MARGIN - 8 - PS_W, y: 32, w: PS_W, h: PS_H };
-  const boxesBottom = 32 + Math.max(hostH, PS_H);
-  const busTop = boxesBottom + 12;
-  const lane1 = { top: 0, height: hostEdges.length ? busTop + (hostEdges.length - 1) * BUS_STEP + 12 : boxesBottom + 18 };
-
-  // Sim lane: a host edge whose card lies under the lane title goes around it, over a row above the arcs.
-  const byAnchor = [...hostEdges].sort((a, b) => anchors.get(`${a.key}>to`) - anchors.get(`${b.key}>to`));
-  const bent = byAnchor.filter((e) => anchors.get(`${e.key}>to`) <= simTitleEnd);
-  const arcsTop = lane1.height + LANE_HEAD + (bent.length ? 6 + bent.length * BEND_STEP : 0);
-  const arcsH = levels.length ? Math.max(ARC_H, LANE_BASE + (levels.length - 1) * LANE_STEP + 18) : ARC_H;
-  const cardTop = arcsTop + arcsH;
-  const cardBottom = cardTop + PROXY_H;
-
-  // Lane below the cards: tall enough for the rows of pills of the busiest chain.
-  const chains = new Map(model.services.map((s) => [s.id, chainOf(model, s)]));
-  const chainRows = Math.max(1, ...[...chains.values()].map((c) => c?.rows || 0));
-  const simBottom = Math.max(SIM_BOTTOM, CHAIN_FIRST + (chainRows - 1) * CHAIN_ROW + 10 + FAN_H + 2 - 30);
-  const lane2 = { top: lane1.height, height: cardBottom + simBottom - lane1.height };
-  const lane3top = lane2.top + lane2.height;
-  const boxTop = lane3top + 30;
-
-  let col = 0;
-  const driver = model.driver ? { x: colX(col++), y: cardTop, w: CARD_W, h: PROXY_H } : null;
-  const cols3 = new Map();
-  let maxBox = VIRTUAL_H;
+/** Absolute coordinates of the chain segments of every service. */
+function computeChains(model, lay, rowsOf) {
+  const out = new Map();
   for (const s of model.services) {
-    const x = colX(col++);
-    const n = s.targets.length;
-    const boxH = s.virtual ? VIRTUAL_H : SVC_HEAD + n * (TARGET_H + TARGET_GAP) + 4;
-    maxBox = Math.max(maxBox, boxH);
-    cols3.set(s.id, {
-      x,
-      cx: x + CARD_W / 2,
-      card: { x, y: cardTop, w: CARD_W, h: PROXY_H },
-      box: { x, y: boxTop, w: CARD_W, h: boxH },
-      targets: s.targets.map((_, i) => ({ x: x + TARGET_INSET, y: boxTop + SVC_HEAD + i * (TARGET_H + TARGET_GAP), w: TARGET_W, h: TARGET_H })),
-    });
-  }
-  // All service boxes end on the same line, under the tallest svc network box, with the label row inside.
-  const podTop = cardTop - POD_PAD;
-  const podBottom = boxTop + maxBox + POD_PAD + POD_LABEL_H;
-  for (const c of cols3.values()) c.pod = { x: c.x - POD_PAD, y: podTop, w: CARD_W + POD_PAD * 2, h: podBottom - podTop };
-  const lane3 = { top: lane3top, height: podBottom - lane3top + 12 };
-
-  // Lines. Arcs: straight up from the start anchor, over at their level, straight down onto the end anchor.
-  const routes = new Map();
-  const lines = [];
-  for (const a of arcs) {
-    a.y = cardTop - LANE_BASE - a.level * LANE_STEP;
-    a.points = cleanLine([{ x: a.x1, y: cardTop }, { x: a.x1, y: a.y }, { x: a.x2, y: a.y }, { x: a.x2, y: cardTop - 1 }]);
-    lines.push({ key: a.edge.key, points: a.points });
-  }
-  const hostRoutes = byAnchor.map((e, k) => {
-    const sx = round1(host.x + 24 + ((host.w - 48) * (k + 1)) / (byAnchor.length + 1));
-    const tx = anchors.get(`${e.key}>to`);
-    // The leftmost card takes the lowest row: the host edges nest instead of crossing.
-    const busY = busTop + (byAnchor.length - 1 - k) * BUS_STEP;
-    const b = bent.indexOf(e);
-    const turnX = b < 0 ? tx : round1(simTitleEnd + BEND_GAP + b * BEND_GAP);
-    const points = cleanLine([
-      { x: sx, y: host.y + host.h },
-      { x: sx, y: busY },
-      { x: turnX, y: busY },
-      ...(b < 0 ? [] : [{ x: turnX, y: lane2.top + LANE_HEAD + 6 + b * BEND_STEP }, { x: tx, y: lane2.top + LANE_HEAD + 6 + b * BEND_STEP }]),
-      { x: tx, y: cardTop - 1 },
-    ]);
-    lines.push({ key: e.key, points });
-    return { edge: e, points, busY, xA: Math.min(sx, turnX), xB: Math.max(sx, turnX) };
-  });
-
-  // Pills, shortest arc first.
-  const placed = [];
-  for (const a of arcs) {
-    const lo = Math.min(a.x1, a.x2) + CORNER;
-    const hi = Math.max(a.x1, a.x2) - CORNER;
-    const label = a.w ? placePill({ x0: (a.x1 + a.x2) / 2, xMin: lo, xMax: hi, y: a.y, w: a.w, own: a.edge.key }, placed, lines) : null;
-    routes.set(a.edge.key, { d: roundedPath(a.points), label, level: a.level, apexY: a.y, x1: a.x1, x2: a.x2 });
-  }
-  for (const h of hostRoutes) {
-    const w = h.edge.observed ? pillWidth(h.edge.proto, h.edge.count, rateOf(h.edge)) : 0;
-    const label = w ? placePill({ x0: (h.xA + h.xB) / 2, xMin: h.xA + CORNER, xMax: h.xB - CORNER, y: h.busY, w, own: h.edge.key }, placed, lines) : null;
-    routes.set(h.edge.key, { d: roundedPath(h.points), label });
-  }
-
-  // Chain segments: the absolute coordinates of the lines and pills laid out by chainOf.
-  const chainY = (row) => cardBottom + CHAIN_FIRST + row * CHAIN_ROW;
-  const chainLines = new Map();
-  for (const s of model.services) {
-    const ch = chains.get(s.id);
+    const ch = chainOf(model, s, rowsOf.get(s.id));
     if (!ch) continue;
-    const c = cols3.get(s.id);
-    const fanFrom = boxTop - 2;
+    const c = lay.services.get(s.id);
+    const cardBottom = c.card.y + c.card.h;
+    const label = (px, row) => (row < 0 ? null : { x: round1(c.card.x + px), y: cardBottom + CHAIN_FIRST + row * CHAIN_ROW });
+    const fanFrom = c.box.y - 2;
     const fanTo = fanFrom - FAN_H;
-    chainLines.set(s.id, {
+    out.set(s.id, {
       egress: ch.egress.map((g) => {
-        const xb = c.x + g.xb;
-        const xt = c.x + g.xt;
+        const xb = c.card.x + g.xb;
+        const xt = c.card.x + g.xt;
         return {
           kind: g.kind,
           agg: g.agg,
           d: `M${xb},${c.targets[0].y} L${xb},${fanFrom} C${xb},${fanFrom - FAN_H / 2} ${xt},${fanTo + FAN_H / 2} ${xt},${fanTo} L${xt},${cardBottom + 1}`,
-          label: { x: round1(c.x + g.px), y: chainY(g.row) },
+          label: label(g.px, g.row),
         };
       }),
       ingress: ch.ingress
-        ? {
-            kind: ch.ingress.kind,
-            agg: ch.ingress.agg,
-            gx: c.x + ch.ingress.gx,
-            label: { x: round1(c.x + ch.ingress.px), y: chainY(ch.ingress.row) },
-          }
+        ? { kind: ch.ingress.kind, agg: ch.ingress.agg, gx: c.card.x + ch.ingress.gx, cardBottom, label: label(ch.ingress.px, ch.ingress.row) }
         : null,
     });
   }
-
-  return { width, height: lane3.top + lane3.height, lane1, lane2, lane3, host, ps, driver, cols: cols3, cardTop, cardBottom, routes, chains: chainLines };
+  return out;
 }
 
 /**
@@ -1046,8 +1242,7 @@ const fmt = (n) => (Math.round(n * 100) / 100).toString();
 export const fmtMs = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : `${Math.round(Number(v) * 10) / 10} ms`);
 
 /** One edge: path in the colour of its protocol, optional pill, tooltip; a button that opens the edge dialog. */
-function Edge({ edge, proto, d, label, marker, kind, extra = {}, tip, act, pillId, focusKind }) {
-  const focusCls = focusKind ? (focusKind === proto ? ' proto-hl' : ' proto-dim') : '';
+function Edge({ edge, proto, d, label, marker, kind, extra = {}, tip, act, pillId, focusCls }) {
   return (
     <g
       className={`ctopo-edge ctopo-click proto-${proto}${edge.observed ? ' observed' : ' ctopo-edge-expected expected'}${focusCls}`}
@@ -1067,19 +1262,6 @@ function Edge({ edge, proto, d, label, marker, kind, extra = {}, tip, act, pillI
       {edge.observed && label ? (
         <ProtoPill id={pillId} className="ctopo-count" kind={proto} count={edge.count} errorRate={rateOf(edge)} x={label.x} y={label.y} />
       ) : null}
-    </g>
-  );
-}
-
-/** Clickable lane title (opens the network dialog). */
-function LaneLabel({ x, y, text, act, lane }) {
-  const w = labelWidth(text) + 12;
-  return (
-    <g className="ctopo-lane-label ctopo-click" data-testid={`ctopo-lane-label-${lane}`} data-lane={lane} {...act}>
-      <rect className="ctopo-lane-hit" x={x - 6} y={y - 14} width={w} height={20} rx={4} />
-      <text x={x} y={y} className="ctopo-lane-title">
-        {text}
-      </text>
     </g>
   );
 }
@@ -1349,12 +1531,6 @@ function versionsOf(layout, sid) {
   }
   return [];
 }
-
-/** Title of a lane: its text, the network name and subnet. */
-const laneLabel = (title, net) => `${title}${net?.name ? ` · ${net.name}` : ''}${net?.subnet ? ` · ${net.subnet}` : ''}`;
-
-/** Rendered attributes of an arc: its level, height and anchors. */
-const arcAttrs = (route) => ({ 'data-level': String(route.level), 'data-apex-y': String(route.apexY), 'data-x1': String(route.x1), 'data-x2': String(route.x2) });
 
 const pct = (errors, count) => `${fmt(count ? (errors / count) * 100 : 0)}%`;
 
@@ -1890,6 +2066,11 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
   const T = L[lang] || L.ko;
   const [showCtl, setShowCtl] = useState(false);
   const [focusKind, setFocusKind] = useState(null);
+  // Service box / card under the pointer and with the keyboard focus: its links are highlighted.
+  const [hoverNode, setHoverNode] = useState(null);
+  const [keyNode, setKeyNode] = useState(null);
+  const pressing = useRef(false);
+  const restoring = useRef(false);
   const [sel, setSel] = useState(null);
   // View stack of the open dialog: [] = the element details, else [{ type: 'service'|'logs', sid }, ...].
   const [stack, setStack] = useState([]);
@@ -1898,8 +2079,15 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const marker = `ctopo-arrow-${uid}`;
   const model = useMemo(() => buildContainerModel(run, peers, layout, statusOverrides || {}), [run, peers, layout, statusOverrides]);
-  const simTitle = model ? laneLabel(T.laneSim, model.simNet) : '';
-  const geo = useMemo(() => (model ? computeGeometry(model, MARGIN + labelWidth(simTitle) + 8) : null), [model, simTitle]);
+  // The layout only follows the declared structure: new peers data gives the same key, so the same coordinates.
+  const structure = useMemo(() => (model ? structureOf(model) : null), [model]);
+  const structureKey = structure ? JSON.stringify(structure) : '';
+  const lay = useMemo(() => (structure ? computeLayout(structure) : null), [structureKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const geo = useMemo(() => {
+    if (!model || !lay) return null;
+    const chains = computeChains(model, lay, new Map(structure.services.map((s) => [s.id, s.rows])));
+    return { ...lay, routes: computeRoutes(model, lay, chains), chains };
+  }, [model, lay]); // eslint-disable-line react-hooks/exhaustive-deps
   const legend = useMemo(() => protocolLegend(run, layout, lang), [run, layout, lang]);
 
   const open = useCallback((desc, el) => {
@@ -1912,7 +2100,12 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
     setStack([]);
     const el = opener.current;
     opener.current = null;
-    if (el && el.isConnected && typeof el.focus === 'function') el.focus();
+    if (el && el.isConnected && typeof el.focus === 'function') {
+      // Giving the focus back is not a keyboard move onto the element: no highlight for it.
+      restoring.current = true;
+      el.focus();
+      restoring.current = false;
+    }
   }, []);
 
   if (!model || !geo) {
@@ -1937,24 +2130,53 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
       }
     },
   });
-  const { cols, cardTop, cardBottom } = geo;
   const textOf = (ids, kind) => protocolText(ids.flatMap((id) => protocolsOfService(run, id, layout)), kind, lang);
   const tipOf = (e, a, b, proto) =>
     e.observed
       ? `${a} → ${b} · ${proto} · ${T.calls} ${e.count}, ${T.errors} ${e.errors} (${fmt(e.count ? (e.errors / e.count) * 100 : 0)}%)`
       : `${a} → ${b} · ${proto} · ${T.expected}`;
 
+  // Focus highlighting. The hover state only changes between boxes (no mouse-out handler: moving inside a box, or from a
+  // box onto one of its own lines, changes nothing, so nothing flickers). The legend's protocol highlight takes precedence.
+  const focusNode = focusKind ? null : hoverNode ?? keyNode;
+  const linked = focusNode ? new Set([focusNode]) : null;
+  if (linked) {
+    for (const e of model.edges) {
+      if (e.from === focusNode) linked.add(e.to);
+      if (e.to === focusNode) linked.add(e.from);
+    }
+  }
+  const nodeCls = (id) => (linked ? (linked.has(id) ? ' ctopo-focus-on' : ' ctopo-focus-dim') : '');
+  const lineCls = (a, b) => (focusNode ? (a === focusNode || b === focusNode ? ' ctopo-focus-hl' : ' ctopo-focus-dim') : '');
+  const focusOf = (el) => el?.closest?.('[data-focus]')?.getAttribute('data-focus') ?? null;
+  const onMouseOver = (ev) => {
+    const id = focusOf(ev.target);
+    if (id !== null) {
+      setHoverNode(id);
+      return;
+    }
+    const line = ev.target?.closest?.('[data-from]');
+    setHoverNode((cur) => (line && (line.getAttribute('data-from') === cur || line.getAttribute('data-to') === cur) ? cur : null));
+  };
+  const onFocusIn = (ev) => {
+    if (!pressing.current && !restoring.current) setKeyNode(focusOf(ev.target));
+  };
+
   /** Pills of all edges, drawn again at the end of the SVG: above every line (SVG paints in document order). */
   const topPills = [];
-  const drawEdge = ({ edge, proto, d, label, kind, extra, tip, desc, reactKey }) => {
+  const drawEdge = ({ edge, proto, d, label, kind, extra, tip, desc, reactKey, focus }) => {
     const action = act(desc, tip);
     const pillId = edge.observed && label ? `${marker}-pill-${topPills.length}` : undefined;
+    const focusCls = focusKind ? (focusKind === proto ? ' proto-hl' : ' proto-dim') : lineCls(edge.from, edge.to);
     if (pillId) {
       topPills.push(
         <use
           key={pillId}
           href={`#${pillId}`}
-          className={`ctopo-pill-top${focusKind && focusKind !== proto ? ' proto-dim' : ''}`}
+          className={`ctopo-pill-top${focusCls.includes('dim') ? ` ${focusCls.trim()}` : ''}`}
+          data-from={edge.from}
+          data-to={edge.to}
+          data-focus={focus}
           aria-hidden="true"
           onClick={action.onClick}
         >
@@ -1963,7 +2185,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
       );
     }
     return (
-      <Edge key={reactKey} edge={edge} proto={proto} d={d} label={label} marker={marker} kind={kind} extra={extra} tip={tip} act={action} pillId={pillId} focusKind={focusKind} />
+      <Edge key={reactKey} edge={edge} proto={proto} d={d} label={label} marker={marker} kind={kind} extra={{ ...extra, 'data-focus': focus }} tip={tip} act={action} pillId={pillId} focusCls={focusCls} />
     );
   };
 
@@ -1973,6 +2195,24 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
     if (!exposeOf.has(e.serviceId)) exposeOf.set(e.serviceId, []);
     exposeOf.get(e.serviceId).push(e);
   }
+  // Document (and tab) order follows the layout, so it does not change with the traffic either.
+  const inOrder = geo.order.map((id) => model.services.find((s) => s.id === id));
+  const svcCount = model.services.filter((s) => s.svcNet).length;
+  const netButton = (kind, text, name) => (
+    <button
+      type="button"
+      className="ctopo-net-btn"
+      data-testid={`ctopo-net-${kind}`}
+      data-net={kind}
+      aria-haspopup="dialog"
+      aria-label={name}
+      title={name}
+      onClick={(ev) => open({ type: 'net', kind }, ev.currentTarget)}
+    >
+      {text}
+    </button>
+  );
+  const netText = (kind, net) => `${kind}${net?.subnet ? ` ${net.subnet}` : ''}`;
 
   const content = sel ? dialogContent(sel, { T, model, run, layout, rid, lang }) : null;
   const push = (v) => setStack((s) => [...s, v]);
@@ -2006,39 +2246,62 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
         <span className="lg-chip lg-chip-svc">{T.legendSvc}</span>
         <span className="lg-chip lg-chip-pod">{T.legendPod}</span>
       </div>
+      <div className="ctopo-nets" data-testid="ctopo-net-caption">
+        <span className="ctopo-nets-title">{T.netCaption}</span>
+        {model.ctlNet ? netButton('ctl', netText('ctl', model.ctlNet), T.netTitle(model.ctlNet.name)) : null}
+        {model.simNet ? netButton('sim', netText('sim', model.simNet), T.netTitle(model.simNet.name)) : null}
+        {svcCount ? netButton('svc', T.netSvc(svcCount), T.svcNetsTitle) : null}
+      </div>
       <div className="ctopo-scroll" data-testid="ctopo-scroll" style={{ overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%' }}>
-        {/* No viewBox: user units are pixels (text never shrinks); the lanes stretch to the box width. */}
-        <svg className="ctopo-svg" height={geo.height} style={{ width: '100%', minWidth: geo.width }} data-width={geo.width} role="group">
+        {/* No viewBox: user units are pixels (text never shrinks); wider than its box, the diagram scrolls inside it. */}
+        <svg
+          className="ctopo-svg"
+          width={geo.width}
+          height={geo.height}
+          style={{ width: geo.width, minWidth: geo.width, maxWidth: 'none' }}
+          data-width={geo.width}
+          role="group"
+          onMouseOver={onMouseOver}
+          onMouseLeave={() => {
+            setHoverNode(null);
+            pressing.current = false;
+          }}
+          onMouseDown={() => {
+            pressing.current = true;
+          }}
+          onMouseUp={() => {
+            pressing.current = false;
+          }}
+          onFocus={onFocusIn}
+          onBlur={() => setKeyNode(null)}
+        >
           <defs>
             {KIND_IDS.map((k) => (
-              <marker key={k} id={`${marker}-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <marker key={k} id={`${marker}-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth={ARROW} markerHeight={ARROW} orient="auto-start-reverse">
                 <path d="M0,0 L10,5 L0,10 z" className={`proto-arrow proto-${k}`} />
               </marker>
             ))}
           </defs>
 
-          {/* Lanes (the titles open the network dialog) */}
-          <g className="ctopo-lane ctopo-lane-ctl" data-lane="ctl">
-            <rect x={0} y={geo.lane1.top} width="100%" height={geo.lane1.height} />
-            <LaneLabel lane="ctl" x={MARGIN} y={geo.lane1.top + 18} text={laneLabel(T.laneCtl, model.ctlNet)} act={act({ type: 'net', kind: 'ctl' }, laneLabel(T.laneCtl, model.ctlNet))} />
-          </g>
-          <g className="ctopo-lane ctopo-lane-sim" data-lane="sim">
-            <rect x={0} y={geo.lane2.top} width="100%" height={geo.lane2.height} />
-            <LaneLabel lane="sim" x={MARGIN} y={geo.lane2.top + 18} text={simTitle} act={act({ type: 'net', kind: 'sim' }, simTitle)} />
-          </g>
-          <g className="ctopo-lane ctopo-lane-svc" data-lane="svc">
-            <rect x={0} y={geo.lane3.top} width="100%" height={geo.lane3.height} />
-            <LaneLabel lane="svc" x={MARGIN} y={geo.lane3.top + 18} text={T.laneSvc} act={act({ type: 'net', kind: 'svc' }, T.laneSvc)} />
-          </g>
-
-          {/* One box per service: its proxy and Target(s) belong together (drawn under cards and lines). */}
-          {model.services.map((s) => {
-            const pod = cols.get(s.id).pod;
+          {/* One box per service: its proxy and Target(s) belong together (drawn under cards and lines; empty space in it
+              only reports the hover, a click there does nothing). */}
+          {inOrder.map((s) => {
+            const { pod } = geo.services.get(s.id);
+            const rest = (s.virtual ? T.podLabelVirtual : T.podLabel).replace('{id}', '');
             return (
-              <g key={`pod-${s.id}`} className={`ctopo-pod ctopo-pod-${podTintOf(model.services, s.id)}`} data-testid="ctopo-pod" data-service={s.id} aria-hidden="true">
+              <g
+                key={`pod-${s.id}`}
+                className={`ctopo-pod ctopo-pod-${podTintOf(model.services, s.id)}${nodeCls(s.id)}`}
+                data-testid="ctopo-pod"
+                data-service={s.id}
+                data-focus={s.id}
+                data-x={pod.x}
+                data-y={pod.y}
+                aria-hidden="true"
+              >
                 <rect x={pod.x} y={pod.y} width={pod.w} height={pod.h} rx={10} />
                 <text x={pod.x + pod.w / 2} y={pod.y + pod.h - 7} textAnchor="middle">
-                  {(s.virtual ? T.podLabelVirtual : T.podLabel).replace('{id}', s.id)}
+                  {`${fit(s.id, Math.max(8, Math.floor((pod.w - 12 - rest.length * 7.4) / 6.2)))}${rest}`}
                 </text>
               </g>
             );
@@ -2046,17 +2309,18 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
 
           {/* Control connections (ctl network): every proxy and the driver to the Protocol Server. */}
           {showCtl
-            ? [...(model.driver ? [{ id: 'driver', x: geo.driver.x + CARD_W - 20, ip: model.driver.ctlIp }] : []),
-              ...model.services.map((s) => ({ id: s.id, x: cols.get(s.id).x + CARD_W - 20, ip: s.proxy.ctlIp }))].map((c) => {
+            ? [...(model.driver ? [{ id: 'driver', box: geo.driver, ip: model.driver.ctlIp }] : []),
+              ...inOrder.map((s) => ({ id: s.id, box: geo.services.get(s.id).card, ip: s.proxy.ctlIp }))].map((c) => {
                 const px = geo.ps.x + geo.ps.w / 2;
                 const py = geo.ps.y + geo.ps.h;
+                const x = c.box.x + c.box.w - 20;
                 return (
                   <path
                     key={`ctl-${c.id}`}
-                    className="ctopo-ctl"
+                    className={`ctopo-ctl${lineCls(c.id, c.id)}`}
                     data-kind="ctl"
                     data-service={c.id}
-                    d={`M${c.x},${cardTop} C${c.x},${cardTop - 40} ${px},${py + 40} ${px},${py}`}
+                    d={`M${x},${c.box.y} C${x},${c.box.y - 40} ${px},${py + 40} ${px},${py}`}
                     fill="none"
                     strokeDasharray="3 4"
                   >
@@ -2067,17 +2331,22 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
             : null}
 
           {/* Host and Protocol Server */}
-          <g className="ctopo-box ctopo-host ctopo-click" data-testid="ctopo-host" transform={`translate(${geo.host.x},${geo.host.y})`} {...act({ type: 'host' }, T.host)}>
+          <g className={`ctopo-box ctopo-host ctopo-click${nodeCls('host')}`} data-testid="ctopo-host" data-focus="host" transform={`translate(${geo.host.x},${geo.host.y})`} {...act({ type: 'host' }, T.host)}>
             <rect width={geo.host.w} height={geo.host.h} rx={6} />
             <text x={10} y={18} className="ctopo-title">
               {T.host}
             </text>
             {model.expose.length ? (
               model.expose.map((e, i) => (
-                <text key={`${e.serviceId}:${e.port}:${i}`} x={10} y={36 + 16 * i} className="ctopo-mono" data-expose={e.serviceId}>
-                  {fit(`${e.serviceId} → ${str(e.url)}`, charsFor(geo.host.w - 20))}
+                <g key={`${e.serviceId}:${e.port}:${i}`} data-expose={e.serviceId}>
                   <title>{`${e.serviceId}:${str(e.port)} → ${str(e.url)}`}</title>
-                </text>
+                  <text x={10} y={34 + 32 * i} className="ctopo-muted">
+                    {fit(e.serviceId, charsFor(geo.host.w - 20))}
+                  </text>
+                  <text x={10} y={48 + 32 * i} className="ctopo-mono">
+                    {fit(str(e.url), charsFor(geo.host.w - 20))}
+                  </text>
+                </g>
               ))
             ) : (
               <text x={10} y={36} className="ctopo-muted">
@@ -2085,33 +2354,34 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
               </text>
             )}
           </g>
-          <g className="ctopo-box ctopo-ps ctopo-click" data-testid="ctopo-ps" transform={`translate(${geo.ps.x},${geo.ps.y})`} {...act({ type: 'ps' }, T.ps)}>
+          <g className={`ctopo-box ctopo-ps ctopo-click${nodeCls('ps')}`} data-testid="ctopo-ps" transform={`translate(${geo.ps.x},${geo.ps.y})`} {...act({ type: 'ps' }, T.ps)}>
             <rect width={geo.ps.w} height={geo.ps.h} rx={6} />
-            <text x={10} y={20} className="ctopo-title">
+            <text x={10} y={19} className="ctopo-title">
               {T.ps}
             </text>
-            <text x={10} y={38} className="ctopo-muted">
+            <text x={10} y={36} className="ctopo-muted">
               {T.psSub}
             </text>
           </g>
 
           {/* svc networks */}
-          {model.services.map((s) => {
-            const c = cols.get(s.id);
+          {inOrder.map((s) => {
+            const c = geo.services.get(s.id);
             if (s.virtual) {
               return (
                 <g
                   key={`svc-${s.id}`}
-                  className="ctopo-virtual ctopo-click"
+                  className={`ctopo-virtual ctopo-click${nodeCls(s.id)}`}
                   data-service={s.id}
+                  data-focus={s.id}
                   transform={`translate(${c.box.x},${c.box.y})`}
                   {...act({ type: 'proxy', sid: s.id }, T.proxyTitle(s.id))}
                 >
                   <rect width={c.box.w} height={c.box.h} rx={6} strokeDasharray="5 4" />
-                  <text x={10} y={24} className="ctopo-muted">
+                  <text x={10} y={21} className="ctopo-muted">
                     {T.virtualA}
                   </text>
-                  <text x={10} y={42} className="ctopo-muted">
+                  <text x={10} y={38} className="ctopo-muted">
                     {T.virtualB}
                   </text>
                 </g>
@@ -2120,19 +2390,17 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
             return (
               <g
                 key={`svc-${s.id}`}
-                className="ctopo-svcnet ctopo-click"
+                className={`ctopo-svcnet ctopo-click${nodeCls(s.id)}`}
                 data-service={s.id}
+                data-focus={s.id}
                 data-network={s.svcNet?.name || ''}
                 transform={`translate(${c.box.x},${c.box.y})`}
                 {...act({ type: 'net', kind: 'svc', sid: s.id }, s.svcNet?.name || T.noSvcNet)}
               >
                 <title>{`${s.svcNet?.name || T.noSvcNet}${s.svcNet?.subnet ? ` · ${s.svcNet.subnet}` : ''}${s.proxy.svcIp ? ` · proxy ${s.proxy.svcIp}` : ''}`}</title>
                 <rect width={c.box.w} height={c.box.h} rx={8} />
-                <text x={8} y={15} className="ctopo-mono ctopo-svcnet-name">
+                <text x={8} y={16} className="ctopo-mono ctopo-svcnet-name">
                   {fit(stripRun(s.svcNet?.name, model.runId) || T.noSvcNet, charsFor(CARD_W - 56))}
-                </text>
-                <text x={8} y={30} className="ctopo-mono ctopo-muted">
-                  {fit(s.svcNet?.subnet || '', charsFor(CARD_W - 56))}
                 </text>
               </g>
             );
@@ -2141,49 +2409,46 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
           {/* Driver card */}
           {model.driver ? (
             <g
-              className={`ctopo-card ctopo-driver ctopo-click ctopo-st-${statusClass(model.driver.status)}`}
+              className={`ctopo-card ctopo-driver ctopo-click ctopo-st-${statusClass(model.driver.status)}${nodeCls('driver')}`}
               data-testid="ctopo-driver"
               data-container={model.driver.name}
+              data-focus="driver"
               transform={`translate(${geo.driver.x},${geo.driver.y})`}
               {...act({ type: 'driver' }, T.driverTitle)}
             >
-              <title>{`${model.driver.name}\n${T.id} ${shortId(model.driver.id)}`}</title>
+              <title>{`${model.driver.name}\n${T.id} ${shortId(model.driver.id)}\nsim ${model.driver.simIp} · ctl ${model.driver.ctlIp}`}</title>
               <rect width={CARD_W} height={PROXY_H} rx={6} />
-              <circle className="ctopo-dot" cx={12} cy={14} r={4.5} />
-              <text x={22} y={18} className="ctopo-title">
+              <circle className="ctopo-dot" cx={12} cy={16} r={4.5} />
+              <text x={22} y={20} className="ctopo-title">
                 {T.driver}
               </text>
-              <text x={10} y={35} className="ctopo-mono">{`sim ${model.driver.simIp}`}</text>
-              <text x={10} y={50} className="ctopo-mono ctopo-muted">{`ctl ${model.driver.ctlIp}`}</text>
-              <text x={10} y={70} className="ctopo-muted">
-                {fit(T.driverSub, 24)}
+              <text x={10} y={40} className="ctopo-muted">
+                {fit(T.driverSub, 28)}
               </text>
             </g>
           ) : null}
 
           {/* Proxy cards */}
-          {model.services.map((s) => {
-            const c = cols.get(s.id);
+          {inOrder.map((s) => {
+            const c = geo.services.get(s.id);
             const lis = listenerText(s.proxy.listeners, Infinity);
             return (
               <g
                 key={`proxy-${s.id}`}
-                className={`ctopo-card ctopo-proxy ctopo-click ctopo-st-${statusClass(s.proxy.status)}${s.virtual ? ' virtual' : ''}`}
+                className={`ctopo-card ctopo-proxy ctopo-click ctopo-st-${statusClass(s.proxy.status)}${s.virtual ? ' virtual' : ''}${nodeCls(s.id)}`}
                 data-service={s.id}
+                data-focus={s.id}
                 data-container={s.proxy.name}
                 transform={`translate(${c.card.x},${c.card.y})`}
                 {...act({ type: 'proxy', sid: s.id }, T.proxyTitle(s.id))}
               >
                 <title>{`${s.proxy.name}\n${T.id} ${shortId(s.proxy.id)}\nsim ${s.proxy.simIp} · ctl ${s.proxy.ctlIp}${s.proxy.svcIp ? ` · svc ${s.proxy.svcIp}` : ''}\n${lis}`}</title>
                 <rect width={CARD_W} height={PROXY_H} rx={6} />
-                <circle className="ctopo-dot" cx={12} cy={14} r={4.5} />
-                <text x={22} y={18} className="ctopo-title">
+                <circle className="ctopo-dot" cx={12} cy={16} r={4.5} />
+                <text x={22} y={20} className="ctopo-title">
                   {fit(`${s.id} ${T.proxy}`, 22)}
                 </text>
-                <text x={10} y={35} className="ctopo-mono">{`sim ${s.proxy.simIp}`}</text>
-                <text x={10} y={50} className="ctopo-mono ctopo-muted">{`ctl ${s.proxy.ctlIp}`}</text>
-                {s.proxy.svcIp ? <text x={10} y={65} className="ctopo-mono ctopo-muted">{`svc ${s.proxy.svcIp}`}</text> : null}
-                <text x={10} y={82} className="ctopo-mono ctopo-listeners">
+                <text x={10} y={40} className="ctopo-mono ctopo-listeners">
                   {listenerText(s.proxy.listeners, charsFor(CARD_W - 20))}
                 </text>
               </g>
@@ -2191,8 +2456,8 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
           })}
 
           {/* Target cards */}
-          {model.services.flatMap((s) => {
-            const c = cols.get(s.id);
+          {inOrder.flatMap((s) => {
+            const c = geo.services.get(s.id);
             return s.targets.map((tg, i) => {
               const box = c.targets[i];
               const st = statusClass(tg.state);
@@ -2201,8 +2466,9 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
               return (
                 <g
                   key={`target-${s.id}-${i}`}
-                  className={`ctopo-card ctopo-target ctopo-click ctopo-st-${st}`}
+                  className={`ctopo-card ctopo-target ctopo-click ctopo-st-${st}${nodeCls(s.id)}`}
                   data-service={s.id}
+                  data-focus={s.id}
                   data-replica={String(tg.replica)}
                   data-container={tg.name}
                   transform={`translate(${box.x},${box.y})`}
@@ -2216,14 +2482,13 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
                   <text x={8} y={31} className="ctopo-mono ctopo-muted">
                     {fit(tg.image, charsFor(box.w - 16))}
                   </text>
-                  <text x={8} y={46} className="ctopo-mono">{`IP ${tg.ip}`}</text>
-                  <g className={`ctopo-pill ctopo-pill-${st}`} transform="translate(8,53)">
+                  <g className={`ctopo-pill ctopo-pill-${st}`} transform="translate(8,38)">
                     <rect width={pillW} height={16} rx={8} />
                     <text x={pillW / 2} y={12} textAnchor="middle">
                       {tg.state}
                     </text>
                   </g>
-                  <text x={pillW + 14} y={65} className="ctopo-muted">{`${T.restarts} ${tg.restarts}`}</text>
+                  <text x={pillW + 14} y={50} className="ctopo-muted">{`${T.restarts} ${tg.restarts}`}</text>
                 </g>
               );
             });
@@ -2240,7 +2505,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
               d: route.d,
               label: route.label,
               kind: 'sim',
-              extra: arcAttrs(route),
+              extra: { 'data-routed': String(route.routed) },
               tip,
               desc: { type: 'edge', kind: 'sim', key: e.key },
             });
@@ -2258,7 +2523,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
                   d: route.d,
                   label: route.label,
                   kind: 'driver',
-                  extra: arcAttrs(route),
+                  extra: { 'data-routed': String(route.routed) },
                   tip,
                   desc: { type: 'edge', kind: 'driver', key: e.key },
                 });
@@ -2277,17 +2542,18 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
               d: route.d,
               label: route.label,
               kind: 'host',
+              extra: { 'data-routed': String(route.routed) },
               tip,
               desc: { type: 'edge', kind: 'host', key: e.key },
             });
           })}
 
-          {/* Chain segments inside the svc networks: A Target -> A proxy (egress, one line per callee protocol kind),
+          {/* Chain segments inside the service boxes: A Target -> A proxy (egress, one line per callee protocol kind),
               B proxy -> B Target(s) (ingress). */}
-          {model.services.flatMap((s) => {
+          {inOrder.flatMap((s) => {
             const ch = geo.chains.get(s.id);
             if (!ch) return [];
-            const c = cols.get(s.id);
+            const c = geo.services.get(s.id);
             const out = [];
             for (const g of ch.egress) {
               const e = { from: s.id, to: s.id, count: g.agg.count, errors: g.agg.errors, observed: true };
@@ -2301,13 +2567,14 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
                   label: g.label,
                   kind: 'egress',
                   extra: { 'data-service': s.id },
+                  focus: s.id,
                   tip,
                   desc: { type: 'edge', kind: 'egress', sid: s.id, proto: g.kind },
                 }),
               );
             }
             if (ch.ingress) {
-              const { gx, kind, agg, label } = ch.ingress;
+              const { gx, kind, agg, label, cardBottom } = ch.ingress;
               s.targets.forEach((tg, i) => {
                 const tb = c.targets[i];
                 const e = { from: s.id, to: s.id, count: agg.count, errors: agg.errors, observed: true };
@@ -2321,6 +2588,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
                     label: i === 0 ? label : null,
                     kind: 'ingress',
                     extra: { 'data-service': s.id, 'data-replica': String(tg.replica) },
+                    focus: s.id,
                     tip,
                     desc: { type: 'edge', kind: 'ingress', sid: s.id, replica: tg.replica },
                   }),

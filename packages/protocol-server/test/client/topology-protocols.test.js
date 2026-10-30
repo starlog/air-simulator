@@ -82,51 +82,83 @@ function pointsOf(d) {
   }
   return points;
 }
-const crosses = (box, a, b) =>
-  Math.max(a.x, b.x) > box.left && Math.min(a.x, b.x) < box.right && Math.max(a.y, b.y) > box.top && Math.min(a.y, b.y) < box.bottom;
 const linePath = (edge) => edge.querySelector('path').getAttribute('d');
 
-/** Asserts the sim lane rules on a rendered container view. */
-function assertSimLaneReadable(r) {
-  const arcs = [...edges(r, 'sim'), ...edges(r, 'driver')];
-  const parts = arcs.map((e) => ({
+/** Box of a rendered card (translate + rect size). */
+function cardBox(el) {
+  const [, x, y] = /translate\(([-\d.]+),([-\d.]+)\)/.exec(el.getAttribute('transform'));
+  const rect = el.querySelector('rect');
+  return { left: Number(x), top: Number(y), right: Number(x) + Number(rect.getAttribute('width')), bottom: Number(y) + Number(rect.getAttribute('height')) };
+}
+/** True when segment a-b passes through the inside of the box (sampled every 2 px; its border does not count). */
+function segmentInBox(box, a, b) {
+  const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+  for (let i = 0; i <= n; i++) {
+    const x = a.x + ((b.x - a.x) * i) / n;
+    const y = a.y + ((b.y - a.y) * i) / n;
+    if (x > box.left && x < box.right && y > box.top && y < box.bottom) return true;
+  }
+  return false;
+}
+
+/**
+ * Asserts the rules of the links between the boxes on a rendered container view: every line runs between the sides of
+ * its two cards with its own anchors and crosses no card; each pill sits on its own line, overlaps no pill and no card
+ * and is painted above every line.
+ */
+function assertLinksReadable(r, { pillsClearOfLines = false } = {}) {
+  const parts = [...edges(r, 'sim'), ...edges(r, 'driver'), ...edges(r, 'host')].map((e) => ({
     edge: e,
-    apex: Number(e.getAttribute('data-apex-y')),
-    x1: Number(e.getAttribute('data-x1')),
-    x2: Number(e.getAttribute('data-x2')),
+    name: `${e.getAttribute('data-from')}>${e.getAttribute('data-to')}`,
+    points: pointsOf(linePath(e)),
     pill: e.querySelector('.ctopo-count'),
   }));
+  const cardOf = (id) => cardBox(id === 'host' ? r.query('[data-testid="ctopo-host"]') : id === 'driver' ? r.query('[data-testid="ctopo-driver"]') : r.query(`.ctopo-proxy[data-service="${id}"]`));
+  const cards = [...r.queryAll('.ctopo-proxy'), ...r.queryAll('.ctopo-target'), ...r.queryAll('.ctopo-driver'), r.query('[data-testid="ctopo-host"]'), r.query('[data-testid="ctopo-ps"]')].map((el) => ({ el, box: cardBox(el) }));
+  const ends = [];
   for (const p of parts) {
-    assert.ok(Number.isFinite(p.apex) && Number.isFinite(p.x1) && Number.isFinite(p.x2), 'rendered arc attributes');
-    assert.ok(pointsOf(linePath(p.edge)).some((pt) => pt.y === p.apex), 'the path reaches its apex');
-  }
-  // Arcs with overlapping horizontal ranges never share a height.
-  parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
-    const ranges = Math.max(Math.min(a.x1, a.x2), Math.min(b.x1, b.x2)) < Math.min(Math.max(a.x1, a.x2), Math.max(b.x1, b.x2));
-    if (ranges) assert.notEqual(a.apex, b.apex, `same height: ${a.edge.getAttribute('data-from')}>${a.edge.getAttribute('data-to')} / ${b.edge.getAttribute('data-from')}>${b.edge.getAttribute('data-to')}`);
-  }));
-  // Every arc end has its own anchor point (arrowheads do not stack), with room for an arrowhead.
-  const ends = parts.flatMap((p) => [p.x1, p.x2]);
-  ends.forEach((a, i) => ends.slice(i + 1).forEach((b) => assert.ok(Math.abs(a - b) >= 8, `anchors ${a} and ${b}`)));
-  const hostEnds = edges(r, 'host').map((e) => pointsOf(linePath(e)).at(-1).x);
-  for (const h of hostEnds) for (const a of ends) assert.ok(Math.abs(h - a) >= 8, `host anchor ${h} and ${a}`);
-
-  // Each pill sits at the apex of its own arc, overlaps no other pill and is crossed by no other line.
-  const withPill = parts.filter((p) => p.pill);
-  const boxes = withPill.map((p) => ({ ...pillBox(p.pill), edge: p.edge }));
-  withPill.forEach((p, i) => {
-    assert.equal(boxes[i].y, p.apex, 'pill at the apex');
-    assert.ok(boxes[i].x >= Math.min(p.x1, p.x2) - boxes[i].w && boxes[i].x <= Math.max(p.x1, p.x2) + boxes[i].w, 'pill on its arc');
-  });
-  assertNoPillOverlap(r.queryAll('.ctopo-count').map(pillBox), 'all');
-  const lines = [...arcs, ...edges(r, 'host')];
-  for (const b of boxes) {
-    for (const line of lines) {
-      if (line === b.edge) continue;
-      const pts = pointsOf(linePath(line));
-      for (let i = 1; i < pts.length; i++) assert.ok(!crosses(b, pts[i - 1], pts[i]), `line ${line.getAttribute('data-from')}>${line.getAttribute('data-to')} crosses the pill of ${b.edge.getAttribute('data-from')}>${b.edge.getAttribute('data-to')}`);
+    const from = p.edge.getAttribute('data-from');
+    const to = p.edge.getAttribute('data-to');
+    const a = p.points[0];
+    const z = p.points.at(-1);
+    const boxA = cardOf(from);
+    const boxB = cardOf(to);
+    // Both ends on a side of their card; the arrowhead (the marker at the end of the path) points at the callee's card.
+    assert.ok(a.x === boxA.left || a.x === boxA.right, `${p.name}: start ${a.x} on a side of [${boxA.left}, ${boxA.right}]`);
+    assert.ok(a.y >= boxA.top && a.y <= boxA.bottom, `${p.name}: start within the card height`);
+    assert.ok(Math.abs(z.x - boxB.left) <= 1 || Math.abs(z.x - boxB.right) <= 1, `${p.name}: end ${z.x} on a side of [${boxB.left}, ${boxB.right}]`);
+    assert.ok(z.y >= boxB.top && z.y <= boxB.bottom, `${p.name}: end within the card height`);
+    const prev = p.points.at(-2);
+    assert.equal(prev.x < z.x, Math.abs(z.x - boxB.left) <= 1, `${p.name}: arrives from outside the card`);
+    assert.ok(p.edge.querySelector('path').getAttribute('marker-end').startsWith('url(#'));
+    assert.ok(p.edge.querySelector('.ctopo-edge-hit'), `${p.name}: wide hit area`);
+    ends.push({ name: p.name, id: from, x: a.x, y: a.y }, { name: p.name, id: to, x: z.x, y: z.y });
+    // No line through a card (the ends of the line touch their own cards only).
+    for (const c of cards) {
+      for (let i = 1; i < p.points.length; i++) {
+        assert.ok(!segmentInBox(c.box, p.points[i - 1], p.points[i]), `${p.name} through ${c.el.getAttribute('class')} ${c.el.getAttribute('data-service')}`);
+      }
     }
   }
+  // Every line end has its own anchor on its card side (arrowheads do not stack).
+  ends.forEach((a, i) => ends.slice(i + 1).forEach((b) => {
+    if (a.id === b.id && Math.abs(a.x - b.x) <= 1) assert.ok(Math.abs(a.y - b.y) >= 5, `anchors of ${a.name} and ${b.name} on ${a.id}: ${a.y} / ${b.y}`);
+  }));
+
+  // Each pill: on its own line, over no other pill and no card.
+  const pills = parts.filter((p) => p.pill).map((p) => ({ ...p, box: pillBox(p.pill) }));
+  for (const p of pills) {
+    let on = false;
+    for (let i = 1; i < p.points.length; i++) on = on || segmentInBox(p.box, p.points[i - 1], p.points[i]);
+    assert.ok(on, `${p.name}: pill on its line ${JSON.stringify(p.box)}`);
+    for (const c of cards) assert.ok(!overlap(p.box, c.box), `${p.name}: pill on ${c.el.getAttribute('class')} ${c.el.getAttribute('data-service')}`);
+    if (!pillsClearOfLines) continue;
+    for (const line of parts) {
+      if (line === p || line.name === p.name) continue;
+      for (let i = 1; i < line.points.length; i++) assert.ok(!segmentInBox(p.box, line.points[i - 1], line.points[i]), `line ${line.name} crosses the pill of ${p.name}`);
+    }
+  }
+  assertNoPillOverlap(r.queryAll('.ctopo-count').map(pillBox), 'all');
   // Pills are painted above every line: the pill layer comes after the last edge and draws each pill again.
   const all = r.queryAll('.ctopo-svg *');
   const lastEdge = Math.max(...r.queryAll('.ctopo-edge').map((e) => all.indexOf(e)));
@@ -135,13 +167,6 @@ function assertSimLaneReadable(r) {
   for (const u of top) {
     assert.ok(all.indexOf(u) > lastEdge, 'pill layer after the lines');
     assert.ok(r.query(u.getAttribute('href')).classList.contains('ctopo-count'), 'draws a pill');
-  }
-  // The host edge stays off the sim lane title, whose top is below the host edge's first row.
-  const title = r.query('[data-testid="ctopo-lane-label-sim"] .ctopo-lane-hit');
-  const box = { left: Number(title.getAttribute('x')), right: Number(title.getAttribute('x')) + Number(title.getAttribute('width')), top: Number(title.getAttribute('y')), bottom: Number(title.getAttribute('y')) + Number(title.getAttribute('height')) };
-  for (const h of edges(r, 'host')) {
-    const pts = pointsOf(linePath(h));
-    for (let i = 1; i < pts.length; i++) assert.ok(!crosses(box, pts[i - 1], pts[i]), 'host edge across the sim lane title');
   }
 }
 
@@ -478,7 +503,7 @@ test('expected but unobserved links are dashed in their protocol colour, without
       assert.ok(el.querySelector('title').textContent.includes('예상(미관측)'));
     }
     assert.equal(find(edges(c, 'host'), { to: 'ops-console' }).getAttribute('data-proto'), 'http');
-    assertSimLaneReadable(c);
+    assertLinksReadable(c, { pillsClearOfLines: true });
     assertNoErrors(c);
   } finally {
     await c.unmount();
@@ -491,7 +516,7 @@ test('expected but unobserved links are dashed in their protocol colour, without
     assert.equal(dashed.getAttribute('data-observed'), 'false');
     assert.ok(dashed.classList.contains('proto-jsonrpc'));
     assert.equal(find(edges(c2, 'sim'), { from: 'ops-console', to: 'order-api' }).getAttribute('data-observed'), 'true');
-    assertSimLaneReadable(c2);
+    assertLinksReadable(c2, { pillsClearOfLines: true });
   } finally {
     await c2.unmount();
   }
@@ -536,7 +561,7 @@ test('errors show on the pill, the line keeps its protocol colour', async () => 
     const egress = find(edges(c, 'egress'), { service: 'order-api', proto: 'jsonrpc' });
     assert.ok(egress.querySelector('.ctopo-count').classList.contains('proto-pill-err'));
     assert.ok(!find(edges(c, 'sim'), { from: 'ops-console', to: 'order-api' }).querySelector('.ctopo-count').classList.contains('proto-pill-err'));
-    assertSimLaneReadable(c);
+    assertLinksReadable(c, { pillsClearOfLines: true });
     assertNoErrors(c);
   } finally {
     await c.unmount();
@@ -683,30 +708,36 @@ test('edge dialog: the protocol row, one dialog per split line with its own numb
 });
 
 // ---------------------------------------------------------------------------------------------------------
-// Container view: the sim lane
+// Container view: the links between the boxes
 
-test('sim lane: the recorded run has one height per overlapping arc, its pills clear of lines and each other', async () => {
+test('links: the recorded run runs right side -> left side with fanned-out anchors, its pills clear of lines and each other', async () => {
   const s = recorded();
   const r = await containerView(s);
   try {
-    assertSimLaneReadable(r);
-    // The arcs of ops-console fan out: three arcs, three heights, longer arcs above the shorter ones.
+    assertLinksReadable(r, { pillsClearOfLines: true });
+    // The lines of ops-console fan out: three lines, three anchors on the right side of its card.
+    const card = cardBox(r.query('.ctopo-proxy[data-service="ops-console"]'));
     const out = edges(r, 'sim').filter((e) => e.getAttribute('data-from') === 'ops-console');
     assert.equal(out.length, 3);
-    assert.equal(new Set(out.map((e) => e.getAttribute('data-apex-y'))).size, 3);
-    const byReach = [...out].sort((a, b) => Math.abs(a.getAttribute('data-x2') - a.getAttribute('data-x1')) - Math.abs(b.getAttribute('data-x2') - b.getAttribute('data-x1')));
-    for (let i = 1; i < byReach.length; i++) assert.ok(Number(byReach[i].getAttribute('data-apex-y')) < Number(byReach[i - 1].getAttribute('data-apex-y')), 'a longer arc runs higher');
-    // Everything fits in the lane, below its title.
-    const lane = r.query('.ctopo-lane-sim > rect');
-    const top = Number(lane.getAttribute('y'));
-    for (const e of out) assert.ok(Number(e.getAttribute('data-apex-y')) - PILL_H / 2 >= top + 24, 'below the title');
+    const starts = out.map((e) => pointsOf(linePath(e))[0]);
+    for (const p of starts) assert.equal(p.x, card.right);
+    assert.equal(new Set(starts.map((p) => p.y)).size, 3);
+    // The topmost callee gets the topmost anchor: the fan does not cross itself.
+    const byY = [...out].sort((a, b) => pointsOf(linePath(a))[0].y - pointsOf(linePath(b))[0].y);
+    const calleeY = byY.map((e) => cardBox(r.query(`.ctopo-proxy[data-service="${e.getAttribute('data-to')}"]`)).top);
+    assert.deepEqual(calleeY, [...calleeY].sort((a, b) => a - b));
+    // Every callee is entered on its left side.
+    for (const e of out) {
+      const callee = cardBox(r.query(`.ctopo-proxy[data-service="${e.getAttribute('data-to')}"]`));
+      assert.ok(Math.abs(pointsOf(linePath(e)).at(-1).x - callee.left) <= 1);
+    }
     assertNoErrors(r);
   } finally {
     await r.unmount();
   }
 });
 
-test('sim lane: stays readable with 4 to 8 services, cross links and a back link', async () => {
+test('links: stay readable with 4 to 8 services, cross links and a back link, all observed but not declared', async () => {
   const star = [[0, 1, 11], [0, 2, 22], [0, 3, 33], [1, 2, 44], [1, 3, 55], [2, 3, 66]];
   const cases = [
     { n: 4, pairs: star },
@@ -723,7 +754,7 @@ test('sim lane: stays readable with 4 to 8 services, cross links and a back link
     const r = await containerView(s);
     try {
       assert.equal(r.queryAll('.ctopo-proxy').length, c.n, `case ${i}`);
-      assertSimLaneReadable(r);
+      assertLinksReadable(r);
       assertNoErrors(r);
     } finally {
       await r.unmount();
@@ -731,7 +762,7 @@ test('sim lane: stays readable with 4 to 8 services, cross links and a back link
   }
 });
 
-test('sim lane: several exposed services get their own host rows, around the sim lane title', async () => {
+test('links: several exposed services each get their own line from the host', async () => {
   const s = recorded();
   const tpl = s.run.expose[0];
   s.run.expose = ['ops-console', 'order-api', 'payment-rpc', 'tracker-gw'].map((serviceId, i) => ({ ...tpl, serviceId, hostPort: tpl.hostPort + i, url: `http://127.0.0.1:${tpl.hostPort + i}` }));
@@ -743,15 +774,15 @@ test('sim lane: several exposed services get their own host rows, around the sim
   try {
     assert.equal(edges(r, 'host').length, 4);
     assert.deepEqual(edges(r, 'host').map((e) => e.getAttribute('data-proto')).sort(), ['http', 'jsonrpc', 'rest', 'websocket']);
-    assertSimLaneReadable(r);
+    assertLinksReadable(r);
     assertNoErrors(r);
   } finally {
     await r.unmount();
   }
-  // English title (other width) too.
+  // English too.
   const en = await containerView(s, {}, { lang: 'en' });
   try {
-    assertSimLaneReadable(en);
+    assertLinksReadable(en);
     assertNoErrors(en);
   } finally {
     await en.unmount();

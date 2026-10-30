@@ -54,6 +54,8 @@ const targetsOf = (r, id) => r.queryAll(`.ctopo-target[data-service="${id}"]`);
 const edge = (r, kind, attrs = {}) =>
   r.queryAll(`.ctopo-edge[data-kind="${kind}"]`).find((e) => Object.entries(attrs).every(([k, v]) => e.getAttribute(`data-${k}`) === v)) || null;
 const countOf = (r, el) => r.textOf(el.querySelector('.ctopo-count text'));
+/** What a card shows, without its tooltip. */
+const faceOf = (r, el) => [...el.querySelectorAll('text')].map((t) => r.textOf(t)).join(' ');
 const click = (r, el) => r.act(async () => {
   el.dispatchEvent(new r.window.MouseEvent('click', { bubbles: true }));
 });
@@ -119,19 +121,17 @@ test('dashboard: 서비스 | 컨테이너 switch shows the views and remembers t
   assertNoErrors(r);
 });
 
-test('container view: lanes with network names/subnets, host and Protocol Server, proxies, driver and Targets', async () => {
+test('container view: network caption, host and Protocol Server, simplified proxy, driver and Target cards', async () => {
   const s = recorded();
   const { run } = s;
   const r = await view({ runId: RUN_ID, run, layout: s.layout, peers: s.peers.body.series });
   try {
-    const lane = (k) => r.query(`.ctopo-lane[data-lane="${k}"]`);
+    // The horizontal network lanes are gone; the caption lists the networks.
+    assert.equal(r.query('.ctopo-lane'), null);
     const ctl = run.topology.networks.find((n) => n.kind === 'ctl');
     const sim = run.topology.networks.find((n) => n.kind === 'sim');
-    assert.ok(r.textOf(lane('ctl')).includes('외부 / 제어'));
-    assert.ok(r.textOf(lane('ctl')).includes(ctl.name) && r.textOf(lane('ctl')).includes(ctl.subnet));
-    assert.ok(r.textOf(lane('sim')).includes('sim 네트워크 (서비스 간 통신)'));
-    assert.ok(r.textOf(lane('sim')).includes(sim.name) && r.textOf(lane('sim')).includes(sim.subnet));
-    assert.ok(r.textOf(lane('svc')).includes('svc 네트워크 (서비스별 격리망)'));
+    assert.equal(r.textOf(r.query('[data-testid="ctopo-net-ctl"]')), `ctl ${ctl.subnet}`);
+    assert.equal(r.textOf(r.query('[data-testid="ctopo-net-sim"]')), `sim ${sim.subnet}`);
     assert.ok(r.text().includes('Target 컨테이너는 자기 svc 네트워크에만 연결되어 있어 모든 호출이 프록시를 거칩니다.'));
 
     const host = r.query('[data-testid="ctopo-host"]');
@@ -145,40 +145,42 @@ test('container view: lanes with network names/subnets, host and Protocol Server
     for (const t of run.topology.services) {
       const card = proxyEl(r, t.serviceId);
       assert.ok(card, `proxy ${t.serviceId}`);
-      const text = r.textOf(card);
+      const text = faceOf(r, card);
       assert.ok(text.includes(`${t.serviceId} proxy`));
-      assert.ok(text.includes(`sim ${t.networks.sim.ip}`));
-      assert.ok(text.includes(`ctl ${t.networks.ctl.ip}`));
+      // The IPs left the card, the tooltip and the dialog (see container-layout.test.js) keep them.
+      assert.ok(!text.includes(t.networks.sim.ip) && !text.includes(t.networks.ctl.ip) && !text.includes(t.networks.svc.proxyIp), text);
       const doc = run.services.find((x) => x.serviceId === t.serviceId);
       assert.equal(card.getAttribute('data-container'), t.containers.proxy);
       assert.ok(card.querySelector('title').textContent.includes(t.containers.proxy));
       assert.ok(card.querySelector('title').textContent.includes(doc.docker.proxyId.slice(0, 12)));
       assert.ok(!card.querySelector('title').textContent.includes(doc.docker.proxyId.slice(0, 13)), 'short id (12 chars)');
-      for (const l of doc.proxy.listeners) assert.ok(text.includes(`:${l.port}`), `listener :${l.port}`);
+      for (const l of doc.proxy.listeners) assert.ok(r.textOf(card).includes(`:${l.port}`), `listener :${l.port}`);
     }
-    assert.ok(r.textOf(proxyEl(r, 'inventory-api')).includes('in :8080'));
+    assert.ok(faceOf(r, proxyEl(r, 'inventory-api')).includes('in :8080'));
     const driver = r.query('[data-testid="ctopo-driver"]');
     assert.ok(driver);
-    assert.ok(r.textOf(driver).includes(`sim ${run.topology.driver.sim.ip}`));
+    assert.ok(faceOf(r, driver).includes('Driver'));
+    assert.ok(!faceOf(r, driver).includes(run.topology.driver.sim.ip), 'no IP on the driver card');
 
-    // Columns: caller left of callee (driver first).
+    // Ranks: caller left of callee, the driver in the leftmost service rank.
     const xOf = (el) => Number(/translate\(([-\d.]+)/.exec(el.getAttribute('transform'))[1]);
-    assert.ok(xOf(driver) < xOf(proxyEl(r, 'order-web')));
+    assert.equal(xOf(driver), xOf(proxyEl(r, 'order-web')));
     assert.ok(xOf(proxyEl(r, 'order-web')) < xOf(proxyEl(r, 'inventory-api')));
+    assert.ok(xOf(host) < xOf(driver));
 
-    // svc network per service, its Target with IP / image / state / restarts.
+    // svc network per service (only its short name), its Target with image / state / restarts.
     for (const t of run.topology.services) {
       const net = run.topology.networks.find((n) => n.kind === 'svc' && n.serviceId === t.serviceId);
       const box = r.query(`.ctopo-svcnet[data-service="${t.serviceId}"]`);
       assert.ok(box, `svc box ${t.serviceId}`);
       assert.equal(box.getAttribute('data-network'), net.name);
-      assert.ok(r.textOf(box).includes(net.subnet));
+      assert.equal(faceOf(r, box), net.name.replace(`airsim_${RUN_ID}_`, ''));
       const targets = targetsOf(r, t.serviceId);
       assert.equal(targets.length, 1);
       const doc = run.services.find((x) => x.serviceId === t.serviceId);
-      const text = r.textOf(targets[0]);
-      assert.ok(text.includes(`IP ${t.networks.svc.targetIp}`));
-      assert.ok(text.includes(doc.image.ref));
+      const text = faceOf(r, targets[0]);
+      assert.ok(!text.includes(t.networks.svc.targetIp), 'no IP on the Target card');
+      assert.ok(r.textOf(targets[0]).includes(doc.image.ref));
       assert.ok(text.includes(doc.status));
       assert.ok(text.includes(`재시작 ${doc.restarts}`));
       assert.equal(targets[0].getAttribute('data-container'), t.containers.target);
@@ -310,7 +312,8 @@ test('container view: replicated Targets #0..#2 and a virtual service (recorded 
     targets.forEach((t, i) => {
       const text = r.textOf(t);
       assert.ok(r.textOf(t.querySelector('.ctopo-target-name')).startsWith(`#${i} `), `replica label #${i}`);
-      assert.ok(text.includes(`IP ${topo.networks.svc.targetIps[i]}`));
+      assert.ok(!faceOf(r, t).includes(topo.networks.svc.targetIps[i]), 'no IP on the card');
+      assert.ok(t.querySelector('title').textContent.includes(topo.networks.svc.targetIps[i]));
       assert.ok(text.includes(doc.replicas[i].state));
       assert.ok(text.includes(doc.image.ref));
       assert.equal(t.getAttribute('data-container'), topo.containers.targets[i]);
@@ -352,8 +355,7 @@ test('container view: one box per service holds its proxy and svc network box, b
       const rect = p.querySelector('rect');
       return { id: p.getAttribute('data-service'), x: num(rect, 'x'), y: num(rect, 'y'), w: num(rect, 'width'), h: num(rect, 'height') };
     });
-    // Same top and height; a visible gap between neighbours.
-    assert.equal(new Set(boxes.map((b) => `${b.y}/${b.h}`)).size, 1);
+    // A visible gap between neighbours.
     const sorted = [...boxes].sort((a, b) => a.x - b.x);
     sorted.slice(1).forEach((b, i) => assert.ok(b.x >= sorted[i].x + sorted[i].w + 4, `${sorted[i].id} / ${b.id}`));
     // The proxy card and the svc network box of each service are inside its box.
@@ -390,7 +392,7 @@ test('container view at 420px: the diagram scrolls inside its own box, the page 
     const svg = scroll.querySelector('svg');
     assert.ok(parseFloat(svg.style.minWidth) > 420, 'the diagram is wider than the viewport');
     assert.equal(svg.style.minWidth, `${svg.getAttribute('data-width')}px`);
-    assert.equal(svg.style.width, '100%');
+    assert.equal(svg.style.width, svg.style.minWidth);
     // The only element with a fixed width wider than the viewport is the SVG inside the scroll box.
     const wide = r.queryAll('[data-testid="container-topology"] *').filter((el) => {
       if (el.closest('[data-testid="ctopo-scroll"]')) return false;
@@ -440,13 +442,19 @@ test('dialog: every element is a keyboard-focusable button', async () => {
       ...r.queryAll('.ctopo-target'),
       ...r.queryAll('.ctopo-svcnet'),
       ...r.queryAll('.ctopo-edge'),
-      ...r.queryAll('.ctopo-lane-label'),
       r.query('[data-testid="ctopo-driver"]'),
       r.query('[data-testid="ctopo-host"]'),
       r.query('[data-testid="ctopo-ps"]'),
     ];
-    assert.equal(r.queryAll('.ctopo-lane-label').length, 3);
     assert.ok(r.queryAll('.ctopo-edge').length >= 5);
+    // The network caption: native buttons that open the network dialogs.
+    const nets = r.queryAll('.ctopo-net-btn');
+    assert.deepEqual(nets.map((b) => b.getAttribute('data-net')), ['ctl', 'sim', 'svc']);
+    for (const b of nets) {
+      assert.equal(b.tagName, 'BUTTON');
+      assert.equal(b.getAttribute('aria-haspopup'), 'dialog');
+      assert.ok(b.getAttribute('aria-label'), 'accessible name');
+    }
     for (const el of els) {
       assert.ok(el, 'element present');
       assert.equal(el.getAttribute('role'), 'button', el.getAttribute('class'));
@@ -723,7 +731,7 @@ test('dialog: driver, host and Protocol Server', async () => {
   }
 });
 
-test('dialog: network lane labels and svc network box — name, kind, subnet, gateway, members', async () => {
+test('dialog: network caption and svc network box — name, kind, subnet, gateway, members', async () => {
   const s = recorded();
   const { run } = s;
   const nets = run.topology.networks;
@@ -738,7 +746,7 @@ test('dialog: network lane labels and svc network box — name, kind, subnet, ga
     };
     const ipsOf = (root = dialog(r)) => tableRows(r, 'ctopo-net-members', root).map((row) => row[2]).sort();
 
-    await open(r.query('[data-testid="ctopo-lane-label-ctl"]'));
+    await open(r.query('[data-testid="ctopo-net-ctl"]'));
     assert.equal(dlgTitle(r), `네트워크 ${ctl.name}`);
     assert.ok(r.textOf(dialog(r)).includes('ctl — 제어 및 외부 노출용 네트워크입니다.'));
     assert.equal(field(r, 'kind'), 'ctl');
@@ -747,7 +755,7 @@ test('dialog: network lane labels and svc network box — name, kind, subnet, ga
     assert.deepEqual(ipsOf(), [run.topology.driver.ctl.ip, ...run.topology.services.map((x) => x.networks.ctl.ip)].sort());
     await press(r, dialog(r), 'Escape');
 
-    await open(r.query('[data-testid="ctopo-lane-label-sim"]'));
+    await open(r.query('[data-testid="ctopo-net-sim"]'));
     assert.equal(dlgTitle(r), `네트워크 ${sim.name}`);
     assert.ok(r.textOf(dialog(r)).includes('sim — 서비스 간 통신 네트워크입니다.'));
     assert.equal(field(r, 'subnet'), sim.subnet);
@@ -770,8 +778,8 @@ test('dialog: network lane labels and svc network box — name, kind, subnet, ga
     assert.ok(dialog(r).querySelector('[data-action="open-service"]'));
     await press(r, dialog(r), 'Escape');
 
-    // The svc lane label lists every svc network.
-    await open(r.query('[data-testid="ctopo-lane-label-svc"]'));
+    // The svc entry of the caption lists every svc network.
+    await open(r.query('[data-testid="ctopo-net-svc"]'));
     assert.equal(dlgTitle(r), 'svc 네트워크 (서비스별 격리망)');
     const svcNets = nets.filter((n) => n.kind === 'svc');
     for (const n of svcNets) {
