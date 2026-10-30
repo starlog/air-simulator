@@ -817,7 +817,7 @@ test('420 px with 12 services: the diagram scrolls inside its own box, the page 
   const fetch = fixtureFetch({
     [`GET ${BASE}`]: () => ({ status: 200, body: clone(s.run) }),
     [`GET ${BASE}/layout`]: () => ({ status: 200, body: clone(s.layout) }),
-    [`GET ${BASE}/metrics?*`]: (req) => ({ status: 200, body: req.query.get('groupBy') === 'serviceId,operationKey,decision,statusClass' ? recOf(fx, 'statusClass') : { series: s.peers } }),
+    [`GET ${BASE}/metrics?*`]: (req) => ({ status: 200, body: req.query.get('groupBy') === 'serviceId,operationKey,decision,statusClass,direction' ? recOf(fx, 'statusClass') : { series: s.peers } }),
     [`GET ${BASE}/coverage`]: () => ({ status: 200, body: recOf(fx, '/coverage') }),
     [`GET ${BASE}/events?*`]: loadFixture('events-open'),
   });

@@ -815,7 +815,7 @@ test('dashboard: the service view gets the run, the container view its legend', 
   const fetch = fixtureFetch({
     [`GET ${BASE}`]: () => ({ status: 200, body: clone(s.run) }),
     [`GET ${BASE}/layout`]: () => ({ status: 200, body: clone(s.layout) }),
-    [`GET ${BASE}/metrics?*`]: (req) => ({ status: 200, body: req.query.get('groupBy') === 'serviceId,operationKey,decision,statusClass' ? rec('statusClass') : rec('direction') }),
+    [`GET ${BASE}/metrics?*`]: (req) => ({ status: 200, body: req.query.get('groupBy') === 'serviceId,operationKey,decision,statusClass,direction' ? rec('statusClass') : rec('direction') }),
     [`GET ${BASE}/coverage`]: () => ({ status: 200, body: rec('/coverage') }),
     [`GET ${BASE}/events?*`]: loadFixture('events-open'),
   });

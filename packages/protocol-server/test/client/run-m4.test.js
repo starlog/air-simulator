@@ -34,7 +34,7 @@ function fetchOf(s, { run = s.run, layout = s.layout } = {}) {
   return fixtureFetch({
     [`GET ${BASE}`]: () => ({ status: 200, body: clone(run) }),
     [`GET ${BASE}/layout`]: () => ({ status: 200, body: clone(layout) }),
-    [`GET ${BASE}/metrics?*`]: (req) => (req.query.get('groupBy') === 'serviceId,operationKey,decision,statusClass' ? s.ops : s.peers),
+    [`GET ${BASE}/metrics?*`]: (req) => (req.query.get('groupBy') === 'serviceId,operationKey,decision,statusClass,direction' ? s.ops : s.peers),
     [`GET ${BASE}/coverage`]: s.coverage,
     [`GET ${BASE}/events?*`]: openEvents,
     [`GET ${BASE}/services/store/logs?*`]: s.storeLogs,

@@ -147,7 +147,7 @@ try {
   await sleep(HEARTBEAT_WAIT_MS);
 
   // 6. Recorded responses.
-  const ops = 'serviceId,operationKey,decision,statusClass';
+  const ops = 'serviceId,operationKey,decision,statusClass,direction';
   const gets = [
     ['me', '/api/sim/me'],
     ['runs', '/api/sim/runs'],

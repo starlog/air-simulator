@@ -131,8 +131,8 @@ test('wsMessages: message type table', async () => {
   await check({ type: 'wsMessages', data: { ops: [...apiOps, ...wsRows] } }, (r, text) => {
     const rows = r.queryAll('tbody tr').map((tr) => tr.textContent);
     assert.equal(rows.length, 2);
-    assert.match(rows[0], /^\/trips\/\{tripId\} › etaUpdated500%$/);
-    assert.match(rows[1], /subscribe520%/);
+    assert.match(rows[0], /^etaUpdated · \/trips\/\{tripId\}500%$/);
+    assert.match(rows[1], /^subscribe · \/trips\/\{tripId\}520%$/);
     assert.doesNotMatch(text, /GET /);
   });
 });

@@ -250,7 +250,7 @@ async function main() {
     const record = async (into) => {
       await call('GET', R, into);
       await call('GET', `${R}/layout`, into);
-      await call('GET', `${R}/metrics?step=5s&groupBy=serviceId,operationKey,decision,statusClass`, into);
+      await call('GET', `${R}/metrics?step=5s&groupBy=serviceId,operationKey,decision,statusClass,direction`, into);
       await call('GET', `${R}/metrics?step=5s&groupBy=serviceId,peer,direction`, into);
       await call('GET', `${R}/coverage`, into);
       await call('GET', `${R}/services/store/logs?tail=200&container=target`, into);

@@ -40,7 +40,7 @@ function fixtures(getRun = () => run) {
       const q = req.query;
       assert.equal(q.get('step'), '5s');
       assert.ok(q.get('from'), 'from is set');
-      if (q.get('groupBy') === 'serviceId,operationKey,decision,statusClass') return ops.body;
+      if (q.get('groupBy') === 'serviceId,operationKey,decision,statusClass,direction') return ops.body;
       if (q.get('groupBy') === 'serviceId,peer,direction') return peers.body;
       throw new Error(`unexpected metrics query ${req.url}`);
     },

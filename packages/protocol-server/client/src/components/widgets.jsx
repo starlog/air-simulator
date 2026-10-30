@@ -424,13 +424,19 @@ function WsRates({ data }) {
   );
 }
 
+/** The message name first: table cells cut the end of the text, and the channel is the same on most rows. */
+function wsMessageLabel(key) {
+  const at = key.indexOf(SEP);
+  return at < 0 ? key : `${key.slice(at + SEP.length)} · ${key.slice(0, at)}`;
+}
+
 function WsMessages({ data, params }) {
   const l = useL();
   const agg = aggregate(wsRows(data), (r) => keyOf(r)).sort(byCount).slice(0, Number(params?.limit) || 10);
   if (!agg.length) return <Empty />;
   return (
     <div data-widget="wsMessages">
-      <Table head={[l.message, l.calls, l.errRate]} rows={agg.map((a) => [a.key, fmtNum(a.count), fmtPct(errRate(a))])} />
+      <Table head={[l.message, l.calls, l.errRate]} rows={agg.map((a) => [wsMessageLabel(a.key), fmtNum(a.count), fmtPct(errRate(a))])} />
     </div>
   );
 }

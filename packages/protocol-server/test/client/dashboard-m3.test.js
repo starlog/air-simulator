@@ -49,7 +49,7 @@ function server({ run = body('GET run (initial)'), layout = body('GET layout (in
     [`GET ${BASE}/layout`]: () => ({ status: 200, body: clone(state.layout) }),
     [`GET ${BASE}/metrics?*`]: (req) => {
       const g = req.query.get('groupBy');
-      if (g === 'serviceId,operationKey,decision,statusClass') return res('GET metrics ops');
+      if (g === 'serviceId,operationKey,decision,statusClass,direction') return res('GET metrics ops');
       if (g === 'serviceId,peer,direction') return res('GET metrics peers');
       throw new Error(`unexpected metrics query ${req.url}`);
     },

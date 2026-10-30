@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(here, 'fixtures/container-topology.json');
 const WINDOW_MS = 5 * 60 * 1000; // RunDashboardPage WINDOW_MS
-const OPS_GROUP_BY = 'serviceId,operationKey,decision,statusClass';
+const OPS_GROUP_BY = 'serviceId,operationKey,decision,statusClass,direction';
 const PEERS_GROUP_BY = 'serviceId,peer,direction';
 const log = (...a) => console.log('[record-container-topology]', ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

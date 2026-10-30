@@ -38,7 +38,9 @@ export const messages = {
     'dash.gap': '시뮬레이션 {simulate} / 거부 {reject} (전체 {total})',
     'dash.gapShort': '{simulate}/{reject}/{total}',
     'dash.noGap': '격차 없음',
-    'dash.calls': '호출',
+    'dash.calls': '받은 호출',
+    'dash.sent': '보낸 호출',
+    'dash.sentErrors': '오류 {n}',
     'dash.errors': '오류',
     'dash.virtual': '가상',
     'dash.replicas': '복제본 {ready}/{n}',
@@ -129,7 +131,9 @@ export const messages = {
     'dash.gap': 'simulate {simulate} / reject {reject} of {total}',
     'dash.gapShort': '{simulate}/{reject}/{total}',
     'dash.noGap': 'No gap',
-    'dash.calls': 'Calls',
+    'dash.calls': 'Calls received',
+    'dash.sent': 'Calls sent',
+    'dash.sentErrors': '{n} errors',
     'dash.errors': 'Errors',
     'dash.virtual': 'virtual',
     'dash.replicas': 'Replicas {ready}/{n}',
@@ -220,8 +224,10 @@ function writeTopoView(v) {
 const FINISHED = new Set(['stopped', 'failed']);
 const RATE_WINDOW_S = 30;
 const DEFAULT_KPIS = ['rps', 'errorRate', 'p95', 'decisionRatio', 'ingestLag', 'dropped', 'auditViolations'];
-const OPS_GROUP_BY = 'serviceId,operationKey,decision,statusClass';
+const OPS_GROUP_BY = 'serviceId,operationKey,decision,statusClass,direction';
 const PEERS_GROUP_BY = 'serviceId,peer,direction';
+/** A call this service made through its proxy, not one it received. */
+const isSent = (row) => row.group?.direction === 'egress';
 const STEP_SECONDS = { '5s': 5, '1m': 60, '5m': 300 };
 
 const WARN_MS = 15 * 60 * 1000;
@@ -262,7 +268,10 @@ export function spanFor(size, cols) {
   return Math.max(1, Math.min(want, cols));
 }
 
-/** Aggregates metric rows (grouped by service and decision, ...) into KPI values and per-service counters. */
+/**
+ * Aggregates metric rows (grouped by service and decision, ...) into KPI values and per-service counters. A service's
+ * count, errors and p95 are about the calls it received; the calls it made are kept apart in sent / sentErrors.
+ */
 export function summarizeMetrics(rows, now = Date.now()) {
   const decisions = { bypass: 0, simulate: 0, reject: 0 };
   const perService = {};
@@ -281,10 +290,15 @@ export function summarizeMetrics(rows, now = Date.now()) {
     if (d in decisions) decisions[d] += c;
     const sid = r.group?.service ?? r.group?.serviceId;
     if (sid) {
-      const s = (perService[sid] ||= { count: 0, errors: 0, p95: 0 });
-      s.count += c;
-      s.errors += r.errors || 0;
-      if (c > 0 && r.p95 > s.p95) s.p95 = r.p95;
+      const s = (perService[sid] ||= { count: 0, errors: 0, p95: 0, sent: 0, sentErrors: 0 });
+      if (isSent(r)) {
+        s.sent += c;
+        s.sentErrors += r.errors || 0;
+      } else {
+        s.count += c;
+        s.errors += r.errors || 0;
+        if (c > 0 && r.p95 > s.p95) s.p95 = r.p95;
+      }
     }
   }
   return {
@@ -787,6 +801,12 @@ function ServiceCard({
       <div className="dash-counters">
         <span>{t('dash.calls')} <b>{counters?.count ?? 0}</b></span>
         <span>{t('dash.errors')} <b>{counters?.errors ?? 0}</b></span>
+        {counters?.sent > 0 && (
+          <span data-testid="dash-sent">
+            {t('dash.sent')} <b>{counters.sent}</b>
+            {counters.sentErrors > 0 && <> ({t('dash.sentErrors', { n: counters.sentErrors })})</>}
+          </span>
+        )}
         {dropped > 0 && <span className="badge badge-warn">{t('dash.dropped')} {dropped}</span>}
       </div>
       {tabs.length > 0 ? (
@@ -1143,7 +1163,7 @@ export default function RunDashboardPage({ runId, me }) {
 
   const summary = useMemo(() => summarizeMetrics(rows, tickAt || Date.now()), [rows, tickAt]);
   const validationViolations = useMemo(() => coverage.reduce((n, c) => n + (Number(c?.violations) || 0), 0), [coverage]);
-  const opsBy = useMemo(() => byService(rows), [rows]);
+  const opsBy = useMemo(() => byService(rows.filter((r) => !isSent(r))), [rows]);
   const peersBy = useMemo(() => byService(peers), [peers]);
   const stepSeconds = STEP_SECONDS[step] || 5;
   const svcById = useMemo(() => new Map(arr(run?.services).map((s) => [str(s?.serviceId), s])), [run]);

@@ -162,7 +162,7 @@ function server({ run, plans, opsBody = ops }) {
     [`GET ${base}/metrics?*`]: (req) => {
       const g = req.query.get('groupBy');
       assert.equal(req.query.get('step'), '5s');
-      if (g === 'serviceId,operationKey,decision,statusClass') return opsBody;
+      if (g === 'serviceId,operationKey,decision,statusClass,direction') return opsBody;
       if (g === 'serviceId,peer,direction') return peers;
       throw new Error(`unexpected metrics query ${req.url}`);
     },
@@ -421,4 +421,35 @@ test('dashboard: metrics.tick refetches the metrics (throttled) and feeds the li
     await r.unmount();
   }
   assertNoErrors(r);
+});
+
+test('dashboard: a card counts the calls it received; the calls it made are shown apart and stay out of its widgets', async () => {
+  const body = goldenOps();
+  const received = body.series.filter((x) => x.group.serviceId === 'store-api');
+  const base = received[0];
+  const count = received.reduce((n, x) => n + x.count, 0);
+  const errors = received.reduce((n, x) => n + (x.errors || 0), 0);
+  for (const x of received) x.group.direction = 'ingress';
+  // The shape of a recorded egress row: no operation, decision passthrough.
+  body.series.push(deriveRow(base, { serviceId: 'store-api', operationKey: null, decision: 'passthrough', statusClass: '2xx', direction: 'egress' }, { count: 60, errors: 0 }));
+  body.series.push(deriveRow(base, { serviceId: 'store-api', operationKey: null, decision: 'passthrough', statusClass: '5xx', direction: 'egress' }, { count: 2, errors: 2 }));
+  const srv = server({ ...goldenRun(), opsBody: body });
+  const r = await renderPage(PAGE, { props: { runId: RUN_ID, me: owner }, fetch: srv.fetch });
+  try {
+    const counters = () => r.textOf(cardEl(r, 'store-api')?.querySelector('.dash-counters') || r.document.createElement('i'));
+    await r.waitFor(() => counters().includes('보낸 호출 62'));
+    assert.ok(counters().includes(`받은 호출 ${count}`), counters());
+    assert.ok(counters().includes(`오류 ${errors}`), counters());
+    assert.ok(counters().includes('(오류 2)'), counters());
+    // A service that made no calls has no such counter.
+    assert.equal(cardEl(r, 'fleet-gw').querySelector('[data-testid="dash-sent"]'), null);
+    // The widgets of the protocol tab only hold received calls: no 5xx bar and no passthrough from the calls made.
+    const bars = r.textOf(cardEl(r, 'store-api').querySelector('[data-widget="statusCodes"]'));
+    assert.doesNotMatch(bars, /5xx/);
+    assert.ok(bars.includes(String(count)), bars);
+    const panel = r.textOf(cardEl(r, 'store-api').querySelector('[role=tabpanel]'));
+    assert.doesNotMatch(panel, /패스스루/);
+  } finally {
+    await r.unmount();
+  }
 });

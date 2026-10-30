@@ -283,7 +283,7 @@ async function main() {
     // Before any change.
     await call('GET', R, undefined, { key: 'GET run (initial)', expect: 200 });
     await call('GET', `${R}/layout`, undefined, { key: 'GET layout (initial)', expect: 200 });
-    await call('GET', `${R}/metrics?step=5s&groupBy=serviceId,operationKey,decision,statusClass`, undefined, { key: 'GET metrics ops', expect: 200 });
+    await call('GET', `${R}/metrics?step=5s&groupBy=serviceId,operationKey,decision,statusClass,direction`, undefined, { key: 'GET metrics ops', expect: 200 });
     await call('GET', `${R}/metrics?step=5s&groupBy=serviceId,peer,direction`, undefined, { key: 'GET metrics peers', expect: 200 });
     await call('GET', `${R}/coverage`, undefined, { key: 'GET coverage', expect: 200 });
 
