@@ -1,0 +1,3638 @@
+{
+ "_recorded": {
+  "at": "2026-10-30T03:06:17.471Z",
+  "by": "packages/protocol-server/test/client/record-run-m4.mjs",
+  "runId": "r-20261030-96v5",
+  "replicatedService": "store",
+  "egressService": "web"
+ },
+ "responses": {
+  "GET /api/sim/runs/r-20261030-96v5": {
+   "status": 200,
+   "body": {
+    "name": "replicas-egress-tls",
+    "description": "",
+    "config": {
+     "apiVersion": "airsim/v1",
+     "name": "replicas-egress-tls",
+     "protocols": [
+      {
+       "ref": "Online Store API",
+       "version": "2.0.0"
+      }
+     ],
+     "run": {
+      "audit": {
+       "onViolation": "stop"
+      },
+      "cleanupOnFailure": true,
+      "keepContainers": false,
+      "allowUnsafe": false,
+      "ttl": 28800000,
+      "idleTimeout": 7200000,
+      "archive": true,
+      "tls": {
+       "enabled": true
+      }
+     },
+     "services": [
+      {
+       "id": "web",
+       "image": "acme/web:1",
+       "egress": {
+        "allow": [
+         "api.stripe.com",
+         "*.github.com:443",
+         "hooks.slack.com"
+        ]
+       },
+       "serves": [
+        {
+         "protocol": "http",
+         "port": 3000
+        }
+       ],
+       "dependsOn": [
+        {
+         "service": "store",
+         "condition": "started"
+        }
+       ],
+       "consumes": [
+        "store"
+       ],
+       "resources": {
+        "cpus": 2,
+        "memory": 2147483648,
+        "memoryReservation": 268435456
+       },
+       "pidsLimit": 1024,
+       "healthcheck": {
+        "interval": 2000,
+        "timeout": 1000,
+        "retries": 3
+       },
+       "startupTimeout": 120000,
+       "failFast": true,
+       "restart": "no",
+       "stopGracePeriod": 10000,
+       "proxy": {
+        "decisionHeader": true,
+        "upstreamTimeout": 30000
+       },
+       "simulation": {
+        "changeSensitivity": "any",
+        "addedPolicy": "simulate",
+        "changedPolicy": "simulate",
+        "removedPolicy": "reject",
+        "unknownPolicy": "bypass",
+        "legacyPathPolicy": "bypass",
+        "pendingPolicy": "simulate",
+        "validateRequests": "log",
+        "enforceAuth": false,
+        "scopePolicy": "reject",
+        "stateful": false,
+        "rejectResponse": {
+         "rest": {
+          "status": 410
+         },
+         "jsonrpc": {
+          "code": -32601
+         },
+         "wsHandshake": {
+          "status": 404
+         }
+        },
+        "changedClientPolicy": "forward",
+        "changedPushPolicy": "synthesize",
+        "strictTransform": false,
+        "enumMap": {},
+        "wsRejectClose": null,
+        "overrides": [],
+        "stubs": [],
+        "triggers": []
+       },
+       "capture": {
+        "maxBodyBytes": 65536,
+        "redact": [],
+        "redactDefaults": true,
+        "bodySampleRate": 1,
+        "fullBody": false,
+        "fullBodyMaxBytes": 10485760,
+        "loadSampleRate": 0.01
+       },
+       "strictMetadata": false,
+       "pullPolicy": "never",
+       "virtual": false,
+       "env": {},
+       "files": [],
+       "expose": [],
+       "metadataOverride": false
+      },
+      {
+       "id": "store",
+       "image": "acme/store:1",
+       "replicas": 3,
+       "serves": [
+        {
+         "protocol": "Online Store API",
+         "port": 8443,
+         "tls": "terminate"
+        }
+       ],
+       "resources": {
+        "cpus": 2,
+        "memory": 2147483648,
+        "memoryReservation": 268435456
+       },
+       "pidsLimit": 1024,
+       "healthcheck": {
+        "interval": 2000,
+        "timeout": 1000,
+        "retries": 3
+       },
+       "startupTimeout": 120000,
+       "failFast": true,
+       "restart": "no",
+       "stopGracePeriod": 10000,
+       "proxy": {
+        "decisionHeader": true,
+        "upstreamTimeout": 30000
+       },
+       "simulation": {
+        "changeSensitivity": "any",
+        "addedPolicy": "simulate",
+        "changedPolicy": "simulate",
+        "removedPolicy": "reject",
+        "unknownPolicy": "bypass",
+        "legacyPathPolicy": "bypass",
+        "pendingPolicy": "simulate",
+        "validateRequests": "log",
+        "enforceAuth": false,
+        "scopePolicy": "reject",
+        "stateful": false,
+        "rejectResponse": {
+         "rest": {
+          "status": 410
+         },
+         "jsonrpc": {
+          "code": -32601
+         },
+         "wsHandshake": {
+          "status": 404
+         }
+        },
+        "changedClientPolicy": "forward",
+        "changedPushPolicy": "synthesize",
+        "strictTransform": false,
+        "enumMap": {},
+        "wsRejectClose": null,
+        "overrides": [],
+        "stubs": [],
+        "triggers": []
+       },
+       "capture": {
+        "maxBodyBytes": 65536,
+        "redact": [],
+        "redactDefaults": true,
+        "bodySampleRate": 1,
+        "fullBody": false,
+        "fullBodyMaxBytes": 10485760,
+        "loadSampleRate": 0.01
+       },
+       "strictMetadata": false,
+       "pullPolicy": "never",
+       "virtual": false,
+       "env": {},
+       "files": [],
+       "dependsOn": [],
+       "expose": [],
+       "consumes": [],
+       "metadataOverride": false
+      },
+      {
+       "id": "ledger",
+       "virtual": true,
+       "serves": [
+        {
+         "protocol": "Wallet Ledger RPC",
+         "port": 9000
+        }
+       ],
+       "resources": {
+        "cpus": 2,
+        "memory": 2147483648,
+        "memoryReservation": 268435456
+       },
+       "pidsLimit": 1024,
+       "healthcheck": {
+        "interval": 2000,
+        "timeout": 1000,
+        "retries": 3
+       },
+       "startupTimeout": 120000,
+       "failFast": true,
+       "restart": "no",
+       "stopGracePeriod": 10000,
+       "proxy": {
+        "decisionHeader": true,
+        "upstreamTimeout": 30000
+       },
+       "simulation": {
+        "changeSensitivity": "any",
+        "addedPolicy": "simulate",
+        "changedPolicy": "simulate",
+        "removedPolicy": "reject",
+        "unknownPolicy": "bypass",
+        "legacyPathPolicy": "bypass",
+        "pendingPolicy": "simulate",
+        "validateRequests": "log",
+        "enforceAuth": false,
+        "scopePolicy": "reject",
+        "stateful": false,
+        "rejectResponse": {
+         "rest": {
+          "status": 410
+         },
+         "jsonrpc": {
+          "code": -32601
+         },
+         "wsHandshake": {
+          "status": 404
+         }
+        },
+        "changedClientPolicy": "forward",
+        "changedPushPolicy": "synthesize",
+        "strictTransform": false,
+        "enumMap": {},
+        "wsRejectClose": null,
+        "overrides": [],
+        "stubs": [],
+        "triggers": []
+       },
+       "capture": {
+        "maxBodyBytes": 65536,
+        "redact": [],
+        "redactDefaults": true,
+        "bodySampleRate": 1,
+        "fullBody": false,
+        "fullBodyMaxBytes": 10485760,
+        "loadSampleRate": 0.01
+       },
+       "strictMetadata": false,
+       "pullPolicy": "never",
+       "env": {},
+       "files": [],
+       "dependsOn": [],
+       "expose": [],
+       "consumes": [],
+       "metadataOverride": false
+      }
+     ],
+     "conformance": {
+      "timeout": 10000
+     },
+     "compat": []
+    },
+    "configHash": "a49ffaf2a2f6cf89fd4dc2cf14e8d472c68fb852599380578455a91b021d918a",
+    "status": "running",
+    "cleanup": null,
+    "protocols": [
+     {
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "name": "Online Store API",
+      "type": "rest",
+      "targetVersion": "2.0.0",
+      "versionDocId": "895ab603-de24-483d-a1e9-9f7ea8db6046",
+      "requested": "2.0.0"
+     },
+     {
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "name": "Wallet Ledger RPC",
+      "type": "jsonrpc",
+      "targetVersion": "2.0.0",
+      "versionDocId": "33487125-d559-41c0-a7a5-8d189553ac38"
+     }
+    ],
+    "eventCount": 0,
+    "swaps": [],
+    "expose": [],
+    "owner": {
+     "kind": "user",
+     "id": "092536f6-1047-411e-8c3d-629bc3f57e81",
+     "email": "alice@team.test"
+    },
+    "externalEgress": [
+     {
+      "serviceId": "web",
+      "hosts": [
+       "api.stripe.com",
+       "*.github.com:443",
+       "hooks.slack.com"
+      ]
+     }
+    ],
+    "lastActivityAt": "2026-10-30T03:06:17.263Z",
+    "createdAt": "2026-10-30T03:06:17.264Z",
+    "updatedAt": "2026-10-30T03:06:17.391Z",
+    "statusHistory": [
+     {
+      "status": "pending",
+      "at": "2026-10-30T03:06:17.264Z",
+      "reason": null
+     },
+     {
+      "status": "preparing",
+      "at": "2026-10-30T03:06:17.265Z",
+      "reason": null
+     },
+     {
+      "status": "starting",
+      "at": "2026-10-30T03:06:17.298Z",
+      "reason": null
+     },
+     {
+      "status": "running",
+      "at": "2026-10-30T03:06:17.391Z",
+      "reason": null
+     }
+    ],
+    "network": {
+     "subnet": "10.234.0.0/20",
+     "ctl": "10.234.0.0/26",
+     "sim": "10.234.0.64/26",
+     "services": {
+      "web": "10.234.0.128/26",
+      "store": "10.234.0.192/26"
+     }
+    },
+    "proxyImage": {
+     "ref": "aircode/air-proxy:0.1.0",
+     "id": "sha256:proxy"
+    },
+    "topology": {
+     "runId": "r-20261030-96v5",
+     "subnet": "10.234.0.0/20",
+     "ctlGateway": "10.234.0.1",
+     "simGateway": "10.234.0.65",
+     "networks": [
+      {
+       "kind": "ctl",
+       "name": "airsim_r-20261030-96v5_ctl",
+       "subnet": "10.234.0.0/26",
+       "gateway": "10.234.0.1"
+      },
+      {
+       "kind": "sim",
+       "name": "airsim_r-20261030-96v5_sim",
+       "subnet": "10.234.0.64/26",
+       "gateway": "10.234.0.65"
+      },
+      {
+       "kind": "svc",
+       "serviceId": "web",
+       "name": "airsim_r-20261030-96v5_svc_web",
+       "subnet": "10.234.0.128/26",
+       "gateway": "10.234.0.129",
+       "proxyIp": "10.234.0.130",
+       "targetIp": "10.234.0.131"
+      },
+      {
+       "kind": "svc",
+       "serviceId": "store",
+       "name": "airsim_r-20261030-96v5_svc_store",
+       "subnet": "10.234.0.192/26",
+       "gateway": "10.234.0.193",
+       "proxyIp": "10.234.0.194",
+       "targetIp": "10.234.0.195"
+      }
+     ],
+     "driver": {
+      "container": "airsim_r-20261030-96v5_driver",
+      "ctl": {
+       "name": "airsim_r-20261030-96v5_ctl",
+       "ip": "10.234.0.13"
+      },
+      "sim": {
+       "name": "airsim_r-20261030-96v5_sim",
+       "ip": "10.234.0.77"
+      }
+     },
+     "services": [
+      {
+       "serviceId": "web",
+       "virtual": false,
+       "containers": {
+        "target": "airsim_r-20261030-96v5_web",
+        "proxy": "airsim_r-20261030-96v5_web_proxy"
+       },
+       "networks": {
+        "ctl": {
+         "name": "airsim_r-20261030-96v5_ctl",
+         "ip": "10.234.0.10"
+        },
+        "sim": {
+         "name": "airsim_r-20261030-96v5_sim",
+         "ip": "10.234.0.74"
+        },
+        "svc": {
+         "name": "airsim_r-20261030-96v5_svc_web",
+         "proxyIp": "10.234.0.130",
+         "targetIp": "10.234.0.131"
+        }
+       },
+       "proxyAliasesOnSvc": [
+        "store",
+        "ledger"
+       ],
+       "targetAlias": "target",
+       "ingress": [
+        {
+         "port": 3000,
+         "mode": "http"
+        }
+       ],
+       "egress": [
+        {
+         "port": 8443,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "store",
+           "simIp": "10.234.0.75",
+           "port": 8443,
+           "tls": "terminate"
+          }
+         ],
+         "tls": "terminate"
+        },
+        {
+         "port": 9000,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "ledger",
+           "simIp": "10.234.0.76",
+           "port": 9000
+          }
+         ]
+        }
+       ],
+       "peers": {
+        "10.234.0.75": "store",
+        "10.234.0.76": "ledger",
+        "10.234.0.77": "driver"
+       },
+       "ctlGateway": "10.234.0.1"
+      },
+      {
+       "serviceId": "store",
+       "virtual": false,
+       "containers": {
+        "target": "airsim_r-20261030-96v5_store",
+        "proxy": "airsim_r-20261030-96v5_store_proxy",
+        "targets": [
+         "airsim_r-20261030-96v5_store",
+         "airsim_r-20261030-96v5_store-r1",
+         "airsim_r-20261030-96v5_store-r2"
+        ]
+       },
+       "networks": {
+        "ctl": {
+         "name": "airsim_r-20261030-96v5_ctl",
+         "ip": "10.234.0.11"
+        },
+        "sim": {
+         "name": "airsim_r-20261030-96v5_sim",
+         "ip": "10.234.0.75"
+        },
+        "svc": {
+         "name": "airsim_r-20261030-96v5_svc_store",
+         "proxyIp": "10.234.0.194",
+         "targetIp": "10.234.0.195",
+         "targetIps": [
+          "10.234.0.195",
+          "10.234.0.196",
+          "10.234.0.197"
+         ]
+        }
+       },
+       "proxyAliasesOnSvc": [
+        "web",
+        "ledger"
+       ],
+       "targetAlias": "target",
+       "ingress": [
+        {
+         "port": 8443,
+         "mode": "protocol"
+        }
+       ],
+       "egress": [
+        {
+         "port": 3000,
+         "mode": "http",
+         "destinations": [
+          {
+           "serviceId": "web",
+           "simIp": "10.234.0.74",
+           "port": 3000
+          }
+         ]
+        },
+        {
+         "port": 9000,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "ledger",
+           "simIp": "10.234.0.76",
+           "port": 9000
+          }
+         ]
+        }
+       ],
+       "peers": {
+        "10.234.0.74": "web",
+        "10.234.0.76": "ledger",
+        "10.234.0.77": "driver"
+       },
+       "ctlGateway": "10.234.0.1",
+       "replicas": 3
+      },
+      {
+       "serviceId": "ledger",
+       "virtual": true,
+       "containers": {
+        "target": null,
+        "proxy": "airsim_r-20261030-96v5_ledger_proxy"
+       },
+       "networks": {
+        "ctl": {
+         "name": "airsim_r-20261030-96v5_ctl",
+         "ip": "10.234.0.12"
+        },
+        "sim": {
+         "name": "airsim_r-20261030-96v5_sim",
+         "ip": "10.234.0.76"
+        }
+       },
+       "proxyAliasesOnSvc": [],
+       "targetAlias": "target",
+       "ingress": [
+        {
+         "port": 9000,
+         "mode": "protocol"
+        }
+       ],
+       "egress": [
+        {
+         "port": 3000,
+         "mode": "http",
+         "destinations": [
+          {
+           "serviceId": "web",
+           "simIp": "10.234.0.74",
+           "port": 3000
+          }
+         ]
+        },
+        {
+         "port": 8443,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "store",
+           "simIp": "10.234.0.75",
+           "port": 8443,
+           "tls": "terminate"
+          }
+         ],
+         "tls": "terminate"
+        }
+       ],
+       "peers": {
+        "10.234.0.74": "web",
+        "10.234.0.75": "store",
+        "10.234.0.77": "driver"
+       },
+       "ctlGateway": "10.234.0.1"
+      }
+     ]
+    },
+    "warnings": [
+     {
+      "serviceId": "ledger",
+      "protocol": "Wallet Ledger RPC",
+      "code": "target-latest",
+      "message": "\"Wallet Ledger RPC\" is not listed in protocols:; using the latest release 2.0.0 as target"
+     }
+    ],
+    "startedAt": "2026-10-30T03:06:17.390Z",
+    "runId": "r-20261030-96v5",
+    "services": [
+     {
+      "_id": "r-20261030-96v5:driver",
+      "containers": {
+       "proxy": "airsim_r-20261030-96v5_driver"
+      },
+      "createdAt": "2026-10-30T03:06:17.295Z",
+      "docker": {
+       "simIp": "10.234.0.77",
+       "ctlIp": "10.234.0.13",
+       "proxyId": "c4"
+      },
+      "planRevision": 1,
+      "role": "driver",
+      "runId": "r-20261030-96v5",
+      "serviceId": "driver",
+      "updatedAt": "2026-10-30T03:06:17.386Z",
+      "virtual": true,
+      "status": "healthy",
+      "statusAt": "2026-10-30T03:06:17.386Z",
+      "statusReason": null,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T03:06:17.295Z"
+      }
+     },
+     {
+      "_id": "r-20261030-96v5:ledger",
+      "containers": {
+       "target": null,
+       "proxy": "airsim_r-20261030-96v5_ledger_proxy"
+      },
+      "createdAt": "2026-10-30T03:06:17.292Z",
+      "docker": {
+       "simIp": "10.234.0.76",
+       "ctlIp": "10.234.0.12",
+       "targetIp": null,
+       "proxyId": "c3",
+       "targetId": null
+      },
+      "image": null,
+      "metadata": null,
+      "planRevision": 1,
+      "restarts": 0,
+      "role": "service",
+      "runId": "r-20261030-96v5",
+      "serves": [
+       {
+        "protocol": "Wallet Ledger RPC",
+        "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+        "name": "Wallet Ledger RPC",
+        "type": "jsonrpc",
+        "port": 9000,
+        "supportedVersion": "none",
+        "supportedResolvedBy": "none",
+        "supportedVersionDocId": null,
+        "targetVersion": "2.0.0",
+        "targetVersionDocId": "33487125-d559-41c0-a7a5-8d189553ac38",
+        "targetSpecified": true
+       }
+      ],
+      "serviceId": "ledger",
+      "updatedAt": "2026-10-30T03:06:17.386Z",
+      "virtual": true,
+      "status": "healthy",
+      "statusAt": "2026-10-30T03:06:17.386Z",
+      "statusReason": null,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T03:06:17.293Z"
+      }
+     },
+     {
+      "_id": "r-20261030-96v5:store",
+      "containers": {
+       "target": "airsim_r-20261030-96v5_store",
+       "proxy": "airsim_r-20261030-96v5_store_proxy",
+       "targets": [
+        "airsim_r-20261030-96v5_store",
+        "airsim_r-20261030-96v5_store-r1",
+        "airsim_r-20261030-96v5_store-r2"
+       ]
+      },
+      "createdAt": "2026-10-30T03:06:17.288Z",
+      "docker": {
+       "simIp": "10.234.0.75",
+       "ctlIp": "10.234.0.11",
+       "targetIp": "10.234.0.195",
+       "proxyId": "c2",
+       "targetId": "c5",
+       "targetIds": [
+        "c5",
+        "c6",
+        "c7"
+       ]
+      },
+      "image": {
+       "ref": "acme/store:1",
+       "id": "sha256:279d6ec7c14ff0de695693a039a090e85ec52e5c306afa89169828e1df3c7c9c",
+       "platform": "linux/arm64",
+       "labels": {
+        "io.aircode.sim.server.name": "store-api",
+        "io.aircode.sim.server.version": "3.6.0",
+        "io.aircode.sim.protocols": "[{\"name\":\"Online Store API\",\"version\":\"1.1.0\"}]"
+       },
+       "healthcheck": false
+      },
+      "metadata": {
+       "serverName": "store-api",
+       "releaseVersion": "3.6.0",
+       "protocols": [
+        {
+         "name": "Online Store API",
+         "version": "1.1.0"
+        }
+       ],
+       "metaEndpoint": null,
+       "sources": {
+        "serverName": "label",
+        "releaseVersion": "label",
+        "protocols": "label"
+       },
+       "unverified": false,
+       "platform": "linux/arm64",
+       "imageId": "sha256:279d6ec7c14ff0de695693a039a090e85ec52e5c306afa89169828e1df3c7c9c"
+      },
+      "planRevision": 1,
+      "replicas": [
+       {
+        "replica": 0,
+        "containerId": "c5",
+        "ip": "10.234.0.195",
+        "state": "healthy",
+        "restarts": 0
+       },
+       {
+        "replica": 1,
+        "containerId": "c6",
+        "ip": "10.234.0.196",
+        "state": "healthy",
+        "restarts": 0
+       },
+       {
+        "replica": 2,
+        "containerId": "c7",
+        "ip": "10.234.0.197",
+        "state": "healthy",
+        "restarts": 0
+       }
+      ],
+      "restarts": 0,
+      "role": "service",
+      "runId": "r-20261030-96v5",
+      "serves": [
+       {
+        "protocol": "Online Store API",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "name": "Online Store API",
+        "type": "rest",
+        "port": 8443,
+        "supportedVersion": "1.1.0",
+        "supportedResolvedBy": "metadata",
+        "supportedVersionDocId": "60c76a17-c8be-41d8-9fc3-c5b4b9e5a3f7",
+        "targetVersion": "2.0.0",
+        "targetVersionDocId": "895ab603-de24-483d-a1e9-9f7ea8db6046",
+        "targetSpecified": true,
+        "targetRequested": "2.0.0"
+       }
+      ],
+      "serviceId": "store",
+      "updatedAt": "2026-10-30T03:06:17.388Z",
+      "virtual": false,
+      "status": "healthy",
+      "statusAt": "2026-10-30T03:06:17.388Z",
+      "statusReason": null,
+      "restartCount": 0,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T03:06:17.289Z"
+      }
+     },
+     {
+      "_id": "r-20261030-96v5:web",
+      "containers": {
+       "target": "airsim_r-20261030-96v5_web",
+       "proxy": "airsim_r-20261030-96v5_web_proxy"
+      },
+      "createdAt": "2026-10-30T03:06:17.285Z",
+      "docker": {
+       "simIp": "10.234.0.74",
+       "ctlIp": "10.234.0.10",
+       "targetIp": "10.234.0.131",
+       "proxyId": "c1",
+       "targetId": "c8"
+      },
+      "image": {
+       "ref": "acme/web:1",
+       "id": "sha256:731fb691f36d753091c9b36dff03641b682bbe09e358b048de30cef94d59dd3a",
+       "platform": "linux/arm64",
+       "labels": {
+        "io.aircode.sim.server.name": "web",
+        "io.aircode.sim.server.version": "1.0.0"
+       },
+       "healthcheck": false
+      },
+      "metadata": {
+       "serverName": "web",
+       "releaseVersion": "1.0.0",
+       "protocols": [],
+       "metaEndpoint": null,
+       "sources": {
+        "serverName": "label",
+        "releaseVersion": "label",
+        "protocols": null
+       },
+       "unverified": false,
+       "platform": "linux/arm64",
+       "imageId": "sha256:731fb691f36d753091c9b36dff03641b682bbe09e358b048de30cef94d59dd3a"
+      },
+      "planRevision": 1,
+      "restarts": 0,
+      "role": "service",
+      "runId": "r-20261030-96v5",
+      "serves": [
+       {
+        "protocol": "http",
+        "type": "http",
+        "port": 3000
+       }
+      ],
+      "serviceId": "web",
+      "updatedAt": "2026-10-30T03:06:17.389Z",
+      "virtual": false,
+      "status": "healthy",
+      "statusAt": "2026-10-30T03:06:17.389Z",
+      "statusReason": null,
+      "restartCount": 0,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T03:06:17.286Z"
+      }
+     }
+    ],
+    "expiresAt": null
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/layout": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-96v5",
+    "revision": 5,
+    "generatedAt": "2026-10-30T03:06:17.422Z",
+    "kpis": [
+     {
+      "type": "rps"
+     },
+     {
+      "type": "errorRate"
+     },
+     {
+      "type": "p95"
+     },
+     {
+      "type": "decisionRatio"
+     },
+     {
+      "type": "ingestLag"
+     },
+     {
+      "type": "dropped"
+     },
+     {
+      "type": "auditViolations"
+     }
+    ],
+    "topology": {
+     "nodes": [
+      {
+       "serviceId": "ledger",
+       "group": "Wallet Ledger RPC",
+       "status": "healthy",
+       "protocols": [
+        "Wallet Ledger RPC"
+       ],
+       "virtual": true
+      },
+      {
+       "serviceId": "store",
+       "group": "Online Store API",
+       "status": "healthy",
+       "protocols": [
+        "Online Store API"
+       ],
+       "virtual": false
+      },
+      {
+       "serviceId": "web",
+       "group": "infra",
+       "status": "healthy",
+       "protocols": [
+        "http"
+       ],
+       "virtual": false
+      }
+     ],
+     "expectedEdges": [
+      {
+       "from": "web",
+       "to": "store"
+      }
+     ]
+    },
+    "mode": "cards",
+    "groups": [
+     {
+      "id": "Wallet Ledger RPC",
+      "title": "Wallet Ledger RPC",
+      "order": 0,
+      "cards": [
+       {
+        "serviceId": "ledger",
+        "size": "m",
+        "virtual": true,
+        "header": {
+         "status": "healthy",
+         "image": "",
+         "versions": [
+          {
+           "protocol": "Wallet Ledger RPC",
+           "supported": null,
+           "target": "2.0.0"
+          }
+         ],
+         "gap": {
+          "simulate": 14,
+          "reject": 0,
+          "total": 14
+         }
+        },
+        "tabs": [
+         {
+          "key": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+          "title": "Wallet Ledger RPC",
+          "widgets": [
+           {
+            "type": "rpcMethods"
+           },
+           {
+            "type": "rpcErrors"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "Online Store API",
+      "title": "Online Store API",
+      "order": 1,
+      "cards": [
+       {
+        "serviceId": "store",
+        "size": "m",
+        "virtual": false,
+        "header": {
+         "status": "healthy",
+         "image": "acme/store:1",
+         "versions": [
+          {
+           "protocol": "Online Store API",
+           "supported": "1.1.0",
+           "target": "2.0.0"
+          }
+         ],
+         "gap": {
+          "simulate": 14,
+          "reject": 1,
+          "total": 18
+         }
+        },
+        "tabs": [
+         {
+          "key": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+          "title": "Online Store API",
+          "widgets": [
+           {
+            "type": "statusCodes"
+           },
+           {
+            "type": "topOperations"
+           },
+           {
+            "type": "decisionDonut"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "infra",
+      "title": "infra",
+      "order": 2,
+      "cards": [
+       {
+        "serviceId": "web",
+        "size": "s",
+        "virtual": false,
+        "header": {
+         "status": "healthy",
+         "image": "acme/web:1",
+         "versions": [],
+         "gap": {
+          "simulate": 0,
+          "reject": 0,
+          "total": 0
+         }
+        },
+        "tabs": [
+         {
+          "key": "http",
+          "title": "HTTP",
+          "widgets": [
+           {
+            "type": "statusCodes"
+           },
+           {
+            "type": "topPaths"
+           }
+          ]
+         },
+         {
+          "key": "egress",
+          "title": "Egress",
+          "widgets": [
+           {
+            "type": "egressTargets"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/metrics?step=5s&groupBy=serviceId,operationKey,decision,statusClass": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-96v5",
+    "step": "5s",
+    "groupBy": [
+     "serviceId",
+     "operationKey",
+     "decision",
+     "statusClass"
+    ],
+    "series": []
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/metrics?step=5s&groupBy=serviceId,peer,direction": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-96v5",
+    "step": "5s",
+    "groupBy": [
+     "serviceId",
+     "peer",
+     "direction"
+    ],
+    "series": []
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/coverage": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-96v5",
+    "items": [
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.open",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.get",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.list",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.create",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.get",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.statement",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "system.health",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.quote",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.list",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.setStatus",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.reverse",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "hold.create",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "hold.capture",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "hold.release",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /categories",
+      "classification": "unchanged",
+      "decision": "bypass",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /products",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 15,
+       "cosmetic": 1,
+       "serverImpact": 6,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "optionalField",
+        "removed",
+        "type"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /products",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 8,
+       "cosmetic": 0,
+       "serverImpact": 5,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "optionalField",
+        "removed",
+        "type"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /products/{productId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 5,
+       "cosmetic": 0,
+       "serverImpact": 2,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "optionalField",
+        "removed",
+        "type"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "PUT /products/{productId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 8,
+       "cosmetic": 0,
+       "serverImpact": 5,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "optionalField",
+        "removed",
+        "type"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /customers",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 7,
+       "cosmetic": 0,
+       "serverImpact": 6,
+       "summary": [
+        "requiredField",
+        "requiredField",
+        "removed",
+        "requiredField",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /customers/{customerId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 3,
+       "cosmetic": 0,
+       "serverImpact": 2,
+       "summary": [
+        "requiredField",
+        "requiredField",
+        "removed"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /orders",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 22,
+       "cosmetic": 1,
+       "serverImpact": 11,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "type",
+        "requiredField",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /orders",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 16,
+       "cosmetic": 2,
+       "serverImpact": 9,
+       "summary": [
+        "removed",
+        "optionalField",
+        "requiredField",
+        "type",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /orders/{orderId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 10,
+       "cosmetic": 0,
+       "serverImpact": 6,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "type",
+        "requiredField",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /orders/{orderId}/cancel",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 12,
+       "cosmetic": 1,
+       "serverImpact": 7,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "type",
+        "requiredField",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /products/{productId}/reviews",
+      "classification": "unchanged",
+      "decision": "bypass",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /products/{productId}/reviews",
+      "classification": "unchanged",
+      "decision": "bypass",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "PATCH /customers/{customerId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 6,
+       "cosmetic": 0,
+       "serverImpact": 4,
+       "summary": [
+        "requiredField",
+        "requiredField",
+        "removed",
+        "optionalField",
+        "optionalField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /products/{productId}/archive",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "added"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /orders/{orderId}/payments",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "added"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /orders/{orderId}/payments",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "added"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "DELETE /products/{productId}",
+      "classification": "removed",
+      "decision": "reject",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "removed"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/services/store/logs?tail=200&container=target": {
+   "status": 200,
+   "body": {
+    "items": [
+     {
+      "ts": "2026-10-30T03:06:17.399Z",
+      "stream": "stdout",
+      "line": "store replica 0 listening on :8443 (tls)",
+      "replica": 0
+     },
+     {
+      "ts": "2026-10-30T03:06:17.399Z",
+      "stream": "stdout",
+      "line": "GET /health 200 1ms",
+      "replica": 0
+     },
+     {
+      "ts": "2026-10-30T03:06:17.399Z",
+      "stream": "stdout",
+      "line": "store replica 1 listening on :8443 (tls)",
+      "replica": 1
+     },
+     {
+      "ts": "2026-10-30T03:06:17.399Z",
+      "stream": "stdout",
+      "line": "GET /health 200 1ms",
+      "replica": 1
+     },
+     {
+      "ts": "2026-10-30T03:06:17.400Z",
+      "stream": "stdout",
+      "line": "store replica 2 listening on :8443 (tls)",
+      "replica": 2
+     },
+     {
+      "ts": "2026-10-30T03:06:17.400Z",
+      "stream": "stdout",
+      "line": "GET /health 200 1ms",
+      "replica": 2
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/services/web/logs?tail=200&container=target": {
+   "status": 200,
+   "body": {
+    "items": [
+     {
+      "ts": "2026-10-30T03:06:17.396Z",
+      "stream": "stdout",
+      "line": "web listening on :3000"
+     }
+    ]
+   }
+  }
+ },
+ "degraded": {
+  "GET /api/sim/runs/r-20261030-96v5": {
+   "status": 200,
+   "body": {
+    "name": "replicas-egress-tls",
+    "description": "",
+    "config": {
+     "apiVersion": "airsim/v1",
+     "name": "replicas-egress-tls",
+     "protocols": [
+      {
+       "ref": "Online Store API",
+       "version": "2.0.0"
+      }
+     ],
+     "run": {
+      "audit": {
+       "onViolation": "stop"
+      },
+      "cleanupOnFailure": true,
+      "keepContainers": false,
+      "allowUnsafe": false,
+      "ttl": 28800000,
+      "idleTimeout": 7200000,
+      "archive": true,
+      "tls": {
+       "enabled": true
+      }
+     },
+     "services": [
+      {
+       "id": "web",
+       "image": "acme/web:1",
+       "egress": {
+        "allow": [
+         "api.stripe.com",
+         "*.github.com:443",
+         "hooks.slack.com"
+        ]
+       },
+       "serves": [
+        {
+         "protocol": "http",
+         "port": 3000
+        }
+       ],
+       "dependsOn": [
+        {
+         "service": "store",
+         "condition": "started"
+        }
+       ],
+       "consumes": [
+        "store"
+       ],
+       "resources": {
+        "cpus": 2,
+        "memory": 2147483648,
+        "memoryReservation": 268435456
+       },
+       "pidsLimit": 1024,
+       "healthcheck": {
+        "interval": 2000,
+        "timeout": 1000,
+        "retries": 3
+       },
+       "startupTimeout": 120000,
+       "failFast": true,
+       "restart": "no",
+       "stopGracePeriod": 10000,
+       "proxy": {
+        "decisionHeader": true,
+        "upstreamTimeout": 30000
+       },
+       "simulation": {
+        "changeSensitivity": "any",
+        "addedPolicy": "simulate",
+        "changedPolicy": "simulate",
+        "removedPolicy": "reject",
+        "unknownPolicy": "bypass",
+        "legacyPathPolicy": "bypass",
+        "pendingPolicy": "simulate",
+        "validateRequests": "log",
+        "enforceAuth": false,
+        "scopePolicy": "reject",
+        "stateful": false,
+        "rejectResponse": {
+         "rest": {
+          "status": 410
+         },
+         "jsonrpc": {
+          "code": -32601
+         },
+         "wsHandshake": {
+          "status": 404
+         }
+        },
+        "changedClientPolicy": "forward",
+        "changedPushPolicy": "synthesize",
+        "strictTransform": false,
+        "enumMap": {},
+        "wsRejectClose": null,
+        "overrides": [],
+        "stubs": [],
+        "triggers": []
+       },
+       "capture": {
+        "maxBodyBytes": 65536,
+        "redact": [],
+        "redactDefaults": true,
+        "bodySampleRate": 1,
+        "fullBody": false,
+        "fullBodyMaxBytes": 10485760,
+        "loadSampleRate": 0.01
+       },
+       "strictMetadata": false,
+       "pullPolicy": "never",
+       "virtual": false,
+       "env": {},
+       "files": [],
+       "expose": [],
+       "metadataOverride": false
+      },
+      {
+       "id": "store",
+       "image": "acme/store:1",
+       "replicas": 3,
+       "serves": [
+        {
+         "protocol": "Online Store API",
+         "port": 8443,
+         "tls": "terminate"
+        }
+       ],
+       "resources": {
+        "cpus": 2,
+        "memory": 2147483648,
+        "memoryReservation": 268435456
+       },
+       "pidsLimit": 1024,
+       "healthcheck": {
+        "interval": 2000,
+        "timeout": 1000,
+        "retries": 3
+       },
+       "startupTimeout": 120000,
+       "failFast": true,
+       "restart": "no",
+       "stopGracePeriod": 10000,
+       "proxy": {
+        "decisionHeader": true,
+        "upstreamTimeout": 30000
+       },
+       "simulation": {
+        "changeSensitivity": "any",
+        "addedPolicy": "simulate",
+        "changedPolicy": "simulate",
+        "removedPolicy": "reject",
+        "unknownPolicy": "bypass",
+        "legacyPathPolicy": "bypass",
+        "pendingPolicy": "simulate",
+        "validateRequests": "log",
+        "enforceAuth": false,
+        "scopePolicy": "reject",
+        "stateful": false,
+        "rejectResponse": {
+         "rest": {
+          "status": 410
+         },
+         "jsonrpc": {
+          "code": -32601
+         },
+         "wsHandshake": {
+          "status": 404
+         }
+        },
+        "changedClientPolicy": "forward",
+        "changedPushPolicy": "synthesize",
+        "strictTransform": false,
+        "enumMap": {},
+        "wsRejectClose": null,
+        "overrides": [],
+        "stubs": [],
+        "triggers": []
+       },
+       "capture": {
+        "maxBodyBytes": 65536,
+        "redact": [],
+        "redactDefaults": true,
+        "bodySampleRate": 1,
+        "fullBody": false,
+        "fullBodyMaxBytes": 10485760,
+        "loadSampleRate": 0.01
+       },
+       "strictMetadata": false,
+       "pullPolicy": "never",
+       "virtual": false,
+       "env": {},
+       "files": [],
+       "dependsOn": [],
+       "expose": [],
+       "consumes": [],
+       "metadataOverride": false
+      },
+      {
+       "id": "ledger",
+       "virtual": true,
+       "serves": [
+        {
+         "protocol": "Wallet Ledger RPC",
+         "port": 9000
+        }
+       ],
+       "resources": {
+        "cpus": 2,
+        "memory": 2147483648,
+        "memoryReservation": 268435456
+       },
+       "pidsLimit": 1024,
+       "healthcheck": {
+        "interval": 2000,
+        "timeout": 1000,
+        "retries": 3
+       },
+       "startupTimeout": 120000,
+       "failFast": true,
+       "restart": "no",
+       "stopGracePeriod": 10000,
+       "proxy": {
+        "decisionHeader": true,
+        "upstreamTimeout": 30000
+       },
+       "simulation": {
+        "changeSensitivity": "any",
+        "addedPolicy": "simulate",
+        "changedPolicy": "simulate",
+        "removedPolicy": "reject",
+        "unknownPolicy": "bypass",
+        "legacyPathPolicy": "bypass",
+        "pendingPolicy": "simulate",
+        "validateRequests": "log",
+        "enforceAuth": false,
+        "scopePolicy": "reject",
+        "stateful": false,
+        "rejectResponse": {
+         "rest": {
+          "status": 410
+         },
+         "jsonrpc": {
+          "code": -32601
+         },
+         "wsHandshake": {
+          "status": 404
+         }
+        },
+        "changedClientPolicy": "forward",
+        "changedPushPolicy": "synthesize",
+        "strictTransform": false,
+        "enumMap": {},
+        "wsRejectClose": null,
+        "overrides": [],
+        "stubs": [],
+        "triggers": []
+       },
+       "capture": {
+        "maxBodyBytes": 65536,
+        "redact": [],
+        "redactDefaults": true,
+        "bodySampleRate": 1,
+        "fullBody": false,
+        "fullBodyMaxBytes": 10485760,
+        "loadSampleRate": 0.01
+       },
+       "strictMetadata": false,
+       "pullPolicy": "never",
+       "env": {},
+       "files": [],
+       "dependsOn": [],
+       "expose": [],
+       "consumes": [],
+       "metadataOverride": false
+      }
+     ],
+     "conformance": {
+      "timeout": 10000
+     },
+     "compat": []
+    },
+    "configHash": "a49ffaf2a2f6cf89fd4dc2cf14e8d472c68fb852599380578455a91b021d918a",
+    "status": "degraded",
+    "cleanup": null,
+    "protocols": [
+     {
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "name": "Online Store API",
+      "type": "rest",
+      "targetVersion": "2.0.0",
+      "versionDocId": "895ab603-de24-483d-a1e9-9f7ea8db6046",
+      "requested": "2.0.0"
+     },
+     {
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "name": "Wallet Ledger RPC",
+      "type": "jsonrpc",
+      "targetVersion": "2.0.0",
+      "versionDocId": "33487125-d559-41c0-a7a5-8d189553ac38"
+     }
+    ],
+    "eventCount": 0,
+    "swaps": [],
+    "expose": [],
+    "owner": {
+     "kind": "user",
+     "id": "092536f6-1047-411e-8c3d-629bc3f57e81",
+     "email": "alice@team.test"
+    },
+    "externalEgress": [
+     {
+      "serviceId": "web",
+      "hosts": [
+       "api.stripe.com",
+       "*.github.com:443",
+       "hooks.slack.com"
+      ]
+     }
+    ],
+    "lastActivityAt": "2026-10-30T03:06:17.263Z",
+    "createdAt": "2026-10-30T03:06:17.264Z",
+    "updatedAt": "2026-10-30T03:06:17.443Z",
+    "statusHistory": [
+     {
+      "status": "pending",
+      "at": "2026-10-30T03:06:17.264Z",
+      "reason": null
+     },
+     {
+      "status": "preparing",
+      "at": "2026-10-30T03:06:17.265Z",
+      "reason": null
+     },
+     {
+      "status": "starting",
+      "at": "2026-10-30T03:06:17.298Z",
+      "reason": null
+     },
+     {
+      "status": "running",
+      "at": "2026-10-30T03:06:17.391Z",
+      "reason": null
+     },
+     {
+      "status": "degraded",
+      "at": "2026-10-30T03:06:17.443Z",
+      "reason": "store:degraded"
+     }
+    ],
+    "network": {
+     "subnet": "10.234.0.0/20",
+     "ctl": "10.234.0.0/26",
+     "sim": "10.234.0.64/26",
+     "services": {
+      "web": "10.234.0.128/26",
+      "store": "10.234.0.192/26"
+     }
+    },
+    "proxyImage": {
+     "ref": "aircode/air-proxy:0.1.0",
+     "id": "sha256:proxy"
+    },
+    "topology": {
+     "runId": "r-20261030-96v5",
+     "subnet": "10.234.0.0/20",
+     "ctlGateway": "10.234.0.1",
+     "simGateway": "10.234.0.65",
+     "networks": [
+      {
+       "kind": "ctl",
+       "name": "airsim_r-20261030-96v5_ctl",
+       "subnet": "10.234.0.0/26",
+       "gateway": "10.234.0.1"
+      },
+      {
+       "kind": "sim",
+       "name": "airsim_r-20261030-96v5_sim",
+       "subnet": "10.234.0.64/26",
+       "gateway": "10.234.0.65"
+      },
+      {
+       "kind": "svc",
+       "serviceId": "web",
+       "name": "airsim_r-20261030-96v5_svc_web",
+       "subnet": "10.234.0.128/26",
+       "gateway": "10.234.0.129",
+       "proxyIp": "10.234.0.130",
+       "targetIp": "10.234.0.131"
+      },
+      {
+       "kind": "svc",
+       "serviceId": "store",
+       "name": "airsim_r-20261030-96v5_svc_store",
+       "subnet": "10.234.0.192/26",
+       "gateway": "10.234.0.193",
+       "proxyIp": "10.234.0.194",
+       "targetIp": "10.234.0.195"
+      }
+     ],
+     "driver": {
+      "container": "airsim_r-20261030-96v5_driver",
+      "ctl": {
+       "name": "airsim_r-20261030-96v5_ctl",
+       "ip": "10.234.0.13"
+      },
+      "sim": {
+       "name": "airsim_r-20261030-96v5_sim",
+       "ip": "10.234.0.77"
+      }
+     },
+     "services": [
+      {
+       "serviceId": "web",
+       "virtual": false,
+       "containers": {
+        "target": "airsim_r-20261030-96v5_web",
+        "proxy": "airsim_r-20261030-96v5_web_proxy"
+       },
+       "networks": {
+        "ctl": {
+         "name": "airsim_r-20261030-96v5_ctl",
+         "ip": "10.234.0.10"
+        },
+        "sim": {
+         "name": "airsim_r-20261030-96v5_sim",
+         "ip": "10.234.0.74"
+        },
+        "svc": {
+         "name": "airsim_r-20261030-96v5_svc_web",
+         "proxyIp": "10.234.0.130",
+         "targetIp": "10.234.0.131"
+        }
+       },
+       "proxyAliasesOnSvc": [
+        "store",
+        "ledger"
+       ],
+       "targetAlias": "target",
+       "ingress": [
+        {
+         "port": 3000,
+         "mode": "http"
+        }
+       ],
+       "egress": [
+        {
+         "port": 8443,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "store",
+           "simIp": "10.234.0.75",
+           "port": 8443,
+           "tls": "terminate"
+          }
+         ],
+         "tls": "terminate"
+        },
+        {
+         "port": 9000,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "ledger",
+           "simIp": "10.234.0.76",
+           "port": 9000
+          }
+         ]
+        }
+       ],
+       "peers": {
+        "10.234.0.75": "store",
+        "10.234.0.76": "ledger",
+        "10.234.0.77": "driver"
+       },
+       "ctlGateway": "10.234.0.1"
+      },
+      {
+       "serviceId": "store",
+       "virtual": false,
+       "containers": {
+        "target": "airsim_r-20261030-96v5_store",
+        "proxy": "airsim_r-20261030-96v5_store_proxy",
+        "targets": [
+         "airsim_r-20261030-96v5_store",
+         "airsim_r-20261030-96v5_store-r1",
+         "airsim_r-20261030-96v5_store-r2"
+        ]
+       },
+       "networks": {
+        "ctl": {
+         "name": "airsim_r-20261030-96v5_ctl",
+         "ip": "10.234.0.11"
+        },
+        "sim": {
+         "name": "airsim_r-20261030-96v5_sim",
+         "ip": "10.234.0.75"
+        },
+        "svc": {
+         "name": "airsim_r-20261030-96v5_svc_store",
+         "proxyIp": "10.234.0.194",
+         "targetIp": "10.234.0.195",
+         "targetIps": [
+          "10.234.0.195",
+          "10.234.0.196",
+          "10.234.0.197"
+         ]
+        }
+       },
+       "proxyAliasesOnSvc": [
+        "web",
+        "ledger"
+       ],
+       "targetAlias": "target",
+       "ingress": [
+        {
+         "port": 8443,
+         "mode": "protocol"
+        }
+       ],
+       "egress": [
+        {
+         "port": 3000,
+         "mode": "http",
+         "destinations": [
+          {
+           "serviceId": "web",
+           "simIp": "10.234.0.74",
+           "port": 3000
+          }
+         ]
+        },
+        {
+         "port": 9000,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "ledger",
+           "simIp": "10.234.0.76",
+           "port": 9000
+          }
+         ]
+        }
+       ],
+       "peers": {
+        "10.234.0.74": "web",
+        "10.234.0.76": "ledger",
+        "10.234.0.77": "driver"
+       },
+       "ctlGateway": "10.234.0.1",
+       "replicas": 3
+      },
+      {
+       "serviceId": "ledger",
+       "virtual": true,
+       "containers": {
+        "target": null,
+        "proxy": "airsim_r-20261030-96v5_ledger_proxy"
+       },
+       "networks": {
+        "ctl": {
+         "name": "airsim_r-20261030-96v5_ctl",
+         "ip": "10.234.0.12"
+        },
+        "sim": {
+         "name": "airsim_r-20261030-96v5_sim",
+         "ip": "10.234.0.76"
+        }
+       },
+       "proxyAliasesOnSvc": [],
+       "targetAlias": "target",
+       "ingress": [
+        {
+         "port": 9000,
+         "mode": "protocol"
+        }
+       ],
+       "egress": [
+        {
+         "port": 3000,
+         "mode": "http",
+         "destinations": [
+          {
+           "serviceId": "web",
+           "simIp": "10.234.0.74",
+           "port": 3000
+          }
+         ]
+        },
+        {
+         "port": 8443,
+         "mode": "protocol",
+         "destinations": [
+          {
+           "serviceId": "store",
+           "simIp": "10.234.0.75",
+           "port": 8443,
+           "tls": "terminate"
+          }
+         ],
+         "tls": "terminate"
+        }
+       ],
+       "peers": {
+        "10.234.0.74": "web",
+        "10.234.0.75": "store",
+        "10.234.0.77": "driver"
+       },
+       "ctlGateway": "10.234.0.1"
+      }
+     ]
+    },
+    "warnings": [
+     {
+      "serviceId": "ledger",
+      "protocol": "Wallet Ledger RPC",
+      "code": "target-latest",
+      "message": "\"Wallet Ledger RPC\" is not listed in protocols:; using the latest release 2.0.0 as target"
+     }
+    ],
+    "startedAt": "2026-10-30T03:06:17.390Z",
+    "runId": "r-20261030-96v5",
+    "services": [
+     {
+      "_id": "r-20261030-96v5:driver",
+      "containers": {
+       "proxy": "airsim_r-20261030-96v5_driver"
+      },
+      "createdAt": "2026-10-30T03:06:17.295Z",
+      "docker": {
+       "simIp": "10.234.0.77",
+       "ctlIp": "10.234.0.13",
+       "proxyId": "c4"
+      },
+      "planRevision": 1,
+      "role": "driver",
+      "runId": "r-20261030-96v5",
+      "serviceId": "driver",
+      "updatedAt": "2026-10-30T03:06:17.386Z",
+      "virtual": true,
+      "status": "healthy",
+      "statusAt": "2026-10-30T03:06:17.386Z",
+      "statusReason": null,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T03:06:17.295Z"
+      }
+     },
+     {
+      "_id": "r-20261030-96v5:ledger",
+      "containers": {
+       "target": null,
+       "proxy": "airsim_r-20261030-96v5_ledger_proxy"
+      },
+      "createdAt": "2026-10-30T03:06:17.292Z",
+      "docker": {
+       "simIp": "10.234.0.76",
+       "ctlIp": "10.234.0.12",
+       "targetIp": null,
+       "proxyId": "c3",
+       "targetId": null
+      },
+      "image": null,
+      "metadata": null,
+      "planRevision": 1,
+      "restarts": 0,
+      "role": "service",
+      "runId": "r-20261030-96v5",
+      "serves": [
+       {
+        "protocol": "Wallet Ledger RPC",
+        "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+        "name": "Wallet Ledger RPC",
+        "type": "jsonrpc",
+        "port": 9000,
+        "supportedVersion": "none",
+        "supportedResolvedBy": "none",
+        "supportedVersionDocId": null,
+        "targetVersion": "2.0.0",
+        "targetVersionDocId": "33487125-d559-41c0-a7a5-8d189553ac38",
+        "targetSpecified": true
+       }
+      ],
+      "serviceId": "ledger",
+      "updatedAt": "2026-10-30T03:06:17.386Z",
+      "virtual": true,
+      "status": "healthy",
+      "statusAt": "2026-10-30T03:06:17.386Z",
+      "statusReason": null,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T03:06:17.293Z"
+      }
+     },
+     {
+      "_id": "r-20261030-96v5:store",
+      "containers": {
+       "target": "airsim_r-20261030-96v5_store",
+       "proxy": "airsim_r-20261030-96v5_store_proxy",
+       "targets": [
+        "airsim_r-20261030-96v5_store",
+        "airsim_r-20261030-96v5_store-r1",
+        "airsim_r-20261030-96v5_store-r2"
+       ]
+      },
+      "createdAt": "2026-10-30T03:06:17.288Z",
+      "docker": {
+       "simIp": "10.234.0.75",
+       "ctlIp": "10.234.0.11",
+       "targetIp": "10.234.0.195",
+       "proxyId": "c2",
+       "targetId": "c5",
+       "targetIds": [
+        "c5",
+        "c6",
+        "c7"
+       ]
+      },
+      "image": {
+       "ref": "acme/store:1",
+       "id": "sha256:279d6ec7c14ff0de695693a039a090e85ec52e5c306afa89169828e1df3c7c9c",
+       "platform": "linux/arm64",
+       "labels": {
+        "io.aircode.sim.server.name": "store-api",
+        "io.aircode.sim.server.version": "3.6.0",
+        "io.aircode.sim.protocols": "[{\"name\":\"Online Store API\",\"version\":\"1.1.0\"}]"
+       },
+       "healthcheck": false
+      },
+      "metadata": {
+       "serverName": "store-api",
+       "releaseVersion": "3.6.0",
+       "protocols": [
+        {
+         "name": "Online Store API",
+         "version": "1.1.0"
+        }
+       ],
+       "metaEndpoint": null,
+       "sources": {
+        "serverName": "label",
+        "releaseVersion": "label",
+        "protocols": "label"
+       },
+       "unverified": false,
+       "platform": "linux/arm64",
+       "imageId": "sha256:279d6ec7c14ff0de695693a039a090e85ec52e5c306afa89169828e1df3c7c9c"
+      },
+      "planRevision": 1,
+      "replicas": [
+       {
+        "replica": 0,
+        "containerId": "c5",
+        "ip": "10.234.0.195",
+        "state": "healthy",
+        "restarts": 0
+       },
+       {
+        "replica": 1,
+        "containerId": "c6",
+        "ip": "10.234.0.196",
+        "state": "healthy",
+        "restarts": 0
+       },
+       {
+        "replica": 2,
+        "containerId": "c7",
+        "ip": "10.234.0.197",
+        "state": "exited",
+        "restarts": 0
+       }
+      ],
+      "restarts": 0,
+      "role": "service",
+      "runId": "r-20261030-96v5",
+      "serves": [
+       {
+        "protocol": "Online Store API",
+        "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+        "name": "Online Store API",
+        "type": "rest",
+        "port": 8443,
+        "supportedVersion": "1.1.0",
+        "supportedResolvedBy": "metadata",
+        "supportedVersionDocId": "60c76a17-c8be-41d8-9fc3-c5b4b9e5a3f7",
+        "targetVersion": "2.0.0",
+        "targetVersionDocId": "895ab603-de24-483d-a1e9-9f7ea8db6046",
+        "targetSpecified": true,
+        "targetRequested": "2.0.0"
+       }
+      ],
+      "serviceId": "store",
+      "updatedAt": "2026-10-30T03:06:17.441Z",
+      "virtual": false,
+      "status": "degraded",
+      "statusAt": "2026-10-30T03:06:17.441Z",
+      "statusReason": null,
+      "restartCount": 0,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T03:06:17.289Z"
+      }
+     },
+     {
+      "_id": "r-20261030-96v5:web",
+      "containers": {
+       "target": "airsim_r-20261030-96v5_web",
+       "proxy": "airsim_r-20261030-96v5_web_proxy"
+      },
+      "createdAt": "2026-10-30T03:06:17.285Z",
+      "docker": {
+       "simIp": "10.234.0.74",
+       "ctlIp": "10.234.0.10",
+       "targetIp": "10.234.0.131",
+       "proxyId": "c1",
+       "targetId": "c8"
+      },
+      "image": {
+       "ref": "acme/web:1",
+       "id": "sha256:731fb691f36d753091c9b36dff03641b682bbe09e358b048de30cef94d59dd3a",
+       "platform": "linux/arm64",
+       "labels": {
+        "io.aircode.sim.server.name": "web",
+        "io.aircode.sim.server.version": "1.0.0"
+       },
+       "healthcheck": false
+      },
+      "metadata": {
+       "serverName": "web",
+       "releaseVersion": "1.0.0",
+       "protocols": [],
+       "metaEndpoint": null,
+       "sources": {
+        "serverName": "label",
+        "releaseVersion": "label",
+        "protocols": null
+       },
+       "unverified": false,
+       "platform": "linux/arm64",
+       "imageId": "sha256:731fb691f36d753091c9b36dff03641b682bbe09e358b048de30cef94d59dd3a"
+      },
+      "planRevision": 1,
+      "restarts": 0,
+      "role": "service",
+      "runId": "r-20261030-96v5",
+      "serves": [
+       {
+        "protocol": "http",
+        "type": "http",
+        "port": 3000
+       }
+      ],
+      "serviceId": "web",
+      "updatedAt": "2026-10-30T03:06:17.389Z",
+      "virtual": false,
+      "status": "healthy",
+      "statusAt": "2026-10-30T03:06:17.389Z",
+      "statusReason": null,
+      "restartCount": 0,
+      "plan": {
+       "revision": 1,
+       "savedAt": "2026-10-30T03:06:17.286Z"
+      }
+     }
+    ],
+    "expiresAt": null
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/layout": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-96v5",
+    "revision": 6,
+    "generatedAt": "2026-10-30T03:06:17.458Z",
+    "kpis": [
+     {
+      "type": "rps"
+     },
+     {
+      "type": "errorRate"
+     },
+     {
+      "type": "p95"
+     },
+     {
+      "type": "decisionRatio"
+     },
+     {
+      "type": "ingestLag"
+     },
+     {
+      "type": "dropped"
+     },
+     {
+      "type": "auditViolations"
+     }
+    ],
+    "topology": {
+     "nodes": [
+      {
+       "serviceId": "ledger",
+       "group": "Wallet Ledger RPC",
+       "status": "healthy",
+       "protocols": [
+        "Wallet Ledger RPC"
+       ],
+       "virtual": true
+      },
+      {
+       "serviceId": "store",
+       "group": "Online Store API",
+       "status": "degraded",
+       "protocols": [
+        "Online Store API"
+       ],
+       "virtual": false
+      },
+      {
+       "serviceId": "web",
+       "group": "infra",
+       "status": "healthy",
+       "protocols": [
+        "http"
+       ],
+       "virtual": false
+      }
+     ],
+     "expectedEdges": [
+      {
+       "from": "web",
+       "to": "store"
+      }
+     ]
+    },
+    "mode": "cards",
+    "groups": [
+     {
+      "id": "Wallet Ledger RPC",
+      "title": "Wallet Ledger RPC",
+      "order": 0,
+      "cards": [
+       {
+        "serviceId": "ledger",
+        "size": "m",
+        "virtual": true,
+        "header": {
+         "status": "healthy",
+         "image": "",
+         "versions": [
+          {
+           "protocol": "Wallet Ledger RPC",
+           "supported": null,
+           "target": "2.0.0"
+          }
+         ],
+         "gap": {
+          "simulate": 14,
+          "reject": 0,
+          "total": 14
+         }
+        },
+        "tabs": [
+         {
+          "key": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+          "title": "Wallet Ledger RPC",
+          "widgets": [
+           {
+            "type": "rpcMethods"
+           },
+           {
+            "type": "rpcErrors"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "Online Store API",
+      "title": "Online Store API",
+      "order": 1,
+      "cards": [
+       {
+        "serviceId": "store",
+        "size": "m",
+        "virtual": false,
+        "header": {
+         "status": "degraded",
+         "image": "acme/store:1",
+         "versions": [
+          {
+           "protocol": "Online Store API",
+           "supported": "1.1.0",
+           "target": "2.0.0"
+          }
+         ],
+         "gap": {
+          "simulate": 14,
+          "reject": 1,
+          "total": 18
+         }
+        },
+        "tabs": [
+         {
+          "key": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+          "title": "Online Store API",
+          "widgets": [
+           {
+            "type": "statusCodes"
+           },
+           {
+            "type": "topOperations"
+           },
+           {
+            "type": "decisionDonut"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "infra",
+      "title": "infra",
+      "order": 2,
+      "cards": [
+       {
+        "serviceId": "web",
+        "size": "s",
+        "virtual": false,
+        "header": {
+         "status": "healthy",
+         "image": "acme/web:1",
+         "versions": [],
+         "gap": {
+          "simulate": 0,
+          "reject": 0,
+          "total": 0
+         }
+        },
+        "tabs": [
+         {
+          "key": "http",
+          "title": "HTTP",
+          "widgets": [
+           {
+            "type": "statusCodes"
+           },
+           {
+            "type": "topPaths"
+           }
+          ]
+         },
+         {
+          "key": "egress",
+          "title": "Egress",
+          "widgets": [
+           {
+            "type": "egressTargets"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/metrics?step=5s&groupBy=serviceId,operationKey,decision,statusClass": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-96v5",
+    "step": "5s",
+    "groupBy": [
+     "serviceId",
+     "operationKey",
+     "decision",
+     "statusClass"
+    ],
+    "series": []
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/metrics?step=5s&groupBy=serviceId,peer,direction": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-96v5",
+    "step": "5s",
+    "groupBy": [
+     "serviceId",
+     "peer",
+     "direction"
+    ],
+    "series": []
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/coverage": {
+   "status": 200,
+   "body": {
+    "runId": "r-20261030-96v5",
+    "items": [
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.open",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.get",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.list",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.create",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.get",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.statement",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "system.health",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.quote",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.list",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "account.setStatus",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "transfer.reverse",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "hold.create",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "hold.capture",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "ledger",
+      "protocolId": "182d9a1d-ae3c-4fc2-8874-c17a689e40dc",
+      "operationKey": "hold.release",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /categories",
+      "classification": "unchanged",
+      "decision": "bypass",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /products",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 15,
+       "cosmetic": 1,
+       "serverImpact": 6,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "optionalField",
+        "removed",
+        "type"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /products",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 8,
+       "cosmetic": 0,
+       "serverImpact": 5,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "optionalField",
+        "removed",
+        "type"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /products/{productId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 5,
+       "cosmetic": 0,
+       "serverImpact": 2,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "optionalField",
+        "removed",
+        "type"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "PUT /products/{productId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 8,
+       "cosmetic": 0,
+       "serverImpact": 5,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "optionalField",
+        "removed",
+        "type"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /customers",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 7,
+       "cosmetic": 0,
+       "serverImpact": 6,
+       "summary": [
+        "requiredField",
+        "requiredField",
+        "removed",
+        "requiredField",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /customers/{customerId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 3,
+       "cosmetic": 0,
+       "serverImpact": 2,
+       "summary": [
+        "requiredField",
+        "requiredField",
+        "removed"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /orders",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 22,
+       "cosmetic": 1,
+       "serverImpact": 11,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "type",
+        "requiredField",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /orders",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 16,
+       "cosmetic": 2,
+       "serverImpact": 9,
+       "summary": [
+        "removed",
+        "optionalField",
+        "requiredField",
+        "type",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /orders/{orderId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 10,
+       "cosmetic": 0,
+       "serverImpact": 6,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "type",
+        "requiredField",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /orders/{orderId}/cancel",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 12,
+       "cosmetic": 1,
+       "serverImpact": 7,
+       "summary": [
+        "optionalField",
+        "requiredField",
+        "type",
+        "requiredField",
+        "requiredField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /products/{productId}/reviews",
+      "classification": "unchanged",
+      "decision": "bypass",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /products/{productId}/reviews",
+      "classification": "unchanged",
+      "decision": "bypass",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 0,
+       "cosmetic": 0,
+       "serverImpact": 0,
+       "summary": []
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "PATCH /customers/{customerId}",
+      "classification": "changed",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 6,
+       "cosmetic": 0,
+       "serverImpact": 4,
+       "summary": [
+        "requiredField",
+        "requiredField",
+        "removed",
+        "optionalField",
+        "optionalField"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /products/{productId}/archive",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "added"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "POST /orders/{orderId}/payments",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "added"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "GET /orders/{orderId}/payments",
+      "classification": "added",
+      "decision": "simulate",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "added"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     },
+     {
+      "serviceId": "store",
+      "protocolId": "c48c5543-84b3-4f84-81d8-a5c3e57943e7",
+      "operationKey": "DELETE /products/{productId}",
+      "classification": "removed",
+      "decision": "reject",
+      "decidedBy": "classification",
+      "causes": {
+       "count": 1,
+       "cosmetic": 0,
+       "serverImpact": 1,
+       "summary": [
+        "removed"
+       ]
+      },
+      "calls": 0,
+      "errorRate": 0,
+      "p95": 0,
+      "violations": 0
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/services/store/logs?tail=200&container=target": {
+   "status": 200,
+   "body": {
+    "items": [
+     {
+      "ts": "2026-10-30T03:06:17.399Z",
+      "stream": "stdout",
+      "line": "store replica 0 listening on :8443 (tls)",
+      "replica": 0
+     },
+     {
+      "ts": "2026-10-30T03:06:17.399Z",
+      "stream": "stdout",
+      "line": "GET /health 200 1ms",
+      "replica": 0
+     },
+     {
+      "ts": "2026-10-30T03:06:17.399Z",
+      "stream": "stdout",
+      "line": "store replica 1 listening on :8443 (tls)",
+      "replica": 1
+     },
+     {
+      "ts": "2026-10-30T03:06:17.399Z",
+      "stream": "stdout",
+      "line": "GET /health 200 1ms",
+      "replica": 1
+     },
+     {
+      "ts": "2026-10-30T03:06:17.400Z",
+      "stream": "stdout",
+      "line": "store replica 2 listening on :8443 (tls)",
+      "replica": 2
+     },
+     {
+      "ts": "2026-10-30T03:06:17.400Z",
+      "stream": "stdout",
+      "line": "GET /health 200 1ms",
+      "replica": 2
+     }
+    ]
+   }
+  },
+  "GET /api/sim/runs/r-20261030-96v5/services/web/logs?tail=200&container=target": {
+   "status": 200,
+   "body": {
+    "items": [
+     {
+      "ts": "2026-10-30T03:06:17.396Z",
+      "stream": "stdout",
+      "line": "web listening on :3000"
+     }
+    ]
+   }
+  }
+ }
+}

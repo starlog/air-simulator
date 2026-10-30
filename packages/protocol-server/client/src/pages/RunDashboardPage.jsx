@@ -40,6 +40,13 @@ export const messages = {
     'dash.calls': '호출',
     'dash.errors': '오류',
     'dash.virtual': '가상',
+    'dash.replicas': '복제본 {ready}/{n}',
+    'dash.replicas.title': '복제본 상태',
+    'dash.egress': '외부 egress',
+    'dash.egress.title': '허용된 외부 호스트: {hosts}',
+    'dash.egress.panel': '외부 egress 허용',
+    'dash.tls': 'TLS',
+    'dash.tls.title': 'TLS {mode} (포트 {port})',
     'dash.noServices': '서비스가 없습니다.',
     'dash.live': '실시간',
     'dash.offline': '연결 끊김',
@@ -121,6 +128,13 @@ export const messages = {
     'dash.calls': 'Calls',
     'dash.errors': 'Errors',
     'dash.virtual': 'virtual',
+    'dash.replicas': 'Replicas {ready}/{n}',
+    'dash.replicas.title': 'Replica states',
+    'dash.egress': 'External egress',
+    'dash.egress.title': 'Allowed external hosts: {hosts}',
+    'dash.egress.panel': 'External egress allowed',
+    'dash.tls': 'TLS',
+    'dash.tls.title': 'TLS {mode} (port {port})',
     'dash.noServices': 'No services.',
     'dash.live': 'Live',
     'dash.offline': 'Disconnected',
@@ -607,9 +621,94 @@ function ServiceLinks({ runId, serviceId, canControl, busy, onRestart }) {
   );
 }
 
+/** Replica rows of a service doc (M4 §S5): only present for services with more than one Target. */
+function replicasOf(svc) {
+  return arr(svc?.replicas)
+    .filter((r) => r && typeof r === 'object')
+    .map((r, i) => ({ replica: Number.isInteger(r.replica) ? r.replica : i, state: str(r.state) || 'unknown', ip: str(r.ip), restarts: Number(r.restarts) || 0 }));
+}
+
+/** TLS serves of a service: the run config is the source (the service doc keeps no `tls` per serve). */
+function tlsServesOf(config, svc, serviceId) {
+  const fromDoc = arr(svc?.serves).filter((x) => x && typeof x === 'object' && str(x.tls));
+  const cfg = arr(config?.services).find((c) => str(c?.id) === serviceId);
+  const fromCfg = arr(cfg?.serves).filter((x) => x && typeof x === 'object' && str(x.tls));
+  return (fromDoc.length ? fromDoc : fromCfg).map((x) => ({ port: str(x.port), mode: str(x.tls) }));
+}
+
+/** Allowed external hosts of a service (run.externalEgress = [{ serviceId, hosts }]). */
+function egressHostsOf(run, serviceId) {
+  return arr(run?.externalEgress)
+    .filter((e) => str(e?.serviceId) === serviceId)
+    .flatMap((e) => arr(e.hosts).map((h) => str(h)).filter(Boolean));
+}
+
+/** Replica count / TLS / external egress badges of a service (card header and compact row). */
+function ServiceBadges({ replicas, tls, egress }) {
+  useLang();
+  const ready = replicas.filter((r) => r.state === 'healthy').length;
+  const states = replicas.map((r) => `#${r.replica} ${r.state}`).join(', ');
+  return (
+    <>
+      {replicas.length > 1 && (
+        <span
+          className={`badge dash-replicas-badge${ready < replicas.length ? ' badge-warn' : ''}`}
+          data-replicas={replicas.length}
+          title={`${t('dash.replicas.title')}: ${states}`}
+        >
+          {t('dash.replicas', { ready, n: replicas.length })}
+        </span>
+      )}
+      {tls.length > 0 && (
+        <span className="badge dash-tls-badge" title={tls.map((x) => t('dash.tls.title', { mode: x.mode, port: x.port })).join('\n')}>
+          {t('dash.tls')}{tls.every((x) => x.mode === tls[0].mode) ? ` ${tls[0].mode}` : ''}
+        </span>
+      )}
+      {egress.length > 0 && (
+        <span className="badge badge-warn dash-egress-badge" title={t('dash.egress.title', { hosts: egress.join(', ') })}>
+          {t('dash.egress')}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Per-replica state chips on the service card. */
+function ReplicaList({ replicas }) {
+  useLang();
+  if (replicas.length < 2) return null;
+  return (
+    <div className="row dash-replicas" data-testid="dash-replicas" aria-label={t('dash.replicas.title')} style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minWidth: 0 }}>
+      {replicas.map((r) => (
+        <span key={r.replica} className="dash-replica" data-replica={r.replica} data-state={r.state} title={`${r.ip}${r.restarts ? ` · ${r.restarts}` : ''}`}>
+          <Pill value={r.state}>{`#${r.replica} ${r.state}`}</Pill>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Run-level list of the services that may reach external hosts (egress.allow). */
+function EgressPanel({ items }) {
+  useLang();
+  const list = arr(items).filter((e) => str(e?.serviceId));
+  if (!list.length) return null;
+  return (
+    <div className="dash-egress" data-testid="dash-egress" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', minWidth: 0 }}>
+      <strong>{t('dash.egress.panel')}</strong>
+      {list.map((e) => (
+        <span key={str(e.serviceId)} className="dash-egress-item" data-service={str(e.serviceId)} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          <span className="badge badge-warn dash-egress-badge">{str(e.serviceId)}</span>{' '}
+          {arr(e.hosts).map((h) => <span key={str(h)} className="badge mono dash-egress-host">{str(h)}</span>)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function ServiceCard({
   runId, card, status, span, full, svc, counters, data, onRestart, busy, canControl,
-  actionsEnabled, swap, updates, protoName, onSwap, onApprove, approving,
+  actionsEnabled, swap, updates, protoName, onSwap, onApprove, approving, replicas = [], tls = [], egress = [],
 }) {
   const header = card.header || {};
   const [swapOpen, setSwapOpen] = useState(false);
@@ -635,12 +734,14 @@ function ServiceCard({
         <Pill value={status || 'unknown'}>{status || 'unknown'}</Pill>
         {card.virtual === true && <span className="badge badge-virtual">{t('dash.virtual')}</span>}
         <GapBadge gap={header.gap} />
+        <ServiceBadges replicas={replicas} tls={tls} egress={egress} />
         {swapStatus && (
           <span className={`badge dash-swap-badge swap-${swapStatus}`} data-swap-status={swapStatus} title={str(swap?.swapId)}>{swapLabel(swapStatus)}</span>
         )}
       </header>
       {image && <div className="row mono muted dash-image" title={image}>{tagOf(image)}</div>}
       <VersionList versions={header.versions} />
+      <ReplicaList replicas={replicas} />
       <TargetUpdate
         updates={updates || []}
         protoName={protoName}
@@ -706,7 +807,7 @@ const COMPACT_ROW_H_NARROW = 66;
 const COMPACT_GROUP_H = 34;
 
 /** Dense list of every service (layout.mode 'compact'), virtualized. */
-function CompactList({ runId, groups, statusOf, perService, canControl, busy, onRestart, narrow, updatesOf }) {
+function CompactList({ runId, groups, statusOf, perService, canControl, busy, onRestart, narrow, updatesOf, extrasOf }) {
   const items = useMemo(() => {
     const out = [];
     for (const g of groups) {
@@ -770,6 +871,7 @@ function CompactList({ runId, groups, statusOf, perService, canControl, busy, on
                   <b>{sid}</b>
                   {card.virtual === true && <span className="badge badge-virtual">{t('dash.virtual')}</span>}
                   {updatesOf?.(sid)?.length > 0 && <span className="badge badge-tupdate">{t('dash.tUpdate')}</span>}
+                  {extrasOf && <ServiceBadges {...extrasOf(sid)} />}
                 </span>
                 <span className="c-status"><Pill value={status || 'unknown'}>{status || 'unknown'}</Pill></span>
                 <span className="c-image mono muted" title={image}>{tagOf(image) || '—'}</span>
@@ -1035,6 +1137,11 @@ export default function RunDashboardPage({ runId, me }) {
     const running = arr(run?.swaps).filter((x) => str(x?.serviceId) === sid && x?.status === 'running').pop();
     return running ? { swapId: str(running.swapId), status: 'running', error: null } : null;
   };
+  const extrasOf = (sid) => ({
+    replicas: replicasOf(svcById.get(sid)),
+    tls: tlsServesOf(run?.config, svcById.get(sid), sid),
+    egress: egressHostsOf(run, sid),
+  });
   const dropped = services.reduce((n, s) => n + (Number(s?.proxy?.dropped) || 0), 0);
   const queued = services.reduce((n, s) => n + (Number(s?.proxy?.queue) || 0), 0);
   // Audit = network-isolation audit (services stopped in 'violation'); schema-validation
@@ -1247,6 +1354,8 @@ export default function RunDashboardPage({ runId, me }) {
         </div>
       )}
 
+      <EgressPanel items={run?.externalEgress} />
+
       <SwapTimeline swaps={arr(run?.swaps)} narrow={width < 1100} />
 
       {editDraft && (
@@ -1282,6 +1391,7 @@ export default function RunDashboardPage({ runId, me }) {
           onRestart={restart}
           narrow={width < 1100}
           updatesOf={updatesOf}
+          extrasOf={extrasOf}
         />
       )}
 
@@ -1301,6 +1411,7 @@ export default function RunDashboardPage({ runId, me }) {
                   span={spanFor(size, cols)}
                   full={size === 'l'}
                   svc={svcById.get(sid)}
+                  {...extrasOf(sid)}
                   counters={summary.perService[sid]}
                   data={{ ops: opsBy.get(sid) || [], peers: peersBy.get(sid) || [], live: ticks[sid] || null, stepSeconds }}
                   onRestart={restart}

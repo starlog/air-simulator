@@ -82,6 +82,17 @@ export const messages = {
     'svc.conn.kind': '종류',
     'svc.conn.actions': '동작',
     'svc.tab.logs': '컨테이너 로그',
+    'svc.replicas': '복제본 {ready}/{n}',
+    'svc.replicas.title': '복제본 (Target 컨테이너)',
+    'svc.replica': '복제본',
+    'svc.replica.container': '컨테이너',
+    'svc.replica.ip': 'IP',
+    'svc.replica.state': '상태',
+    'svc.replica.restarts': '재시작',
+    'svc.egress': '외부 egress',
+    'svc.egress.hosts': '허용된 외부 호스트',
+    'svc.tls': 'TLS',
+    'svc.tls.title': 'TLS {mode}',
     'svc.clog.container': '컨테이너',
     'svc.clog.target': 'Target',
     'svc.clog.proxy': 'Proxy',
@@ -177,6 +188,17 @@ export const messages = {
     'svc.conn.kind': 'Kind',
     'svc.conn.actions': 'Actions',
     'svc.tab.logs': 'Container logs',
+    'svc.replicas': 'Replicas {ready}/{n}',
+    'svc.replicas.title': 'Replicas (Target containers)',
+    'svc.replica': 'Replica',
+    'svc.replica.container': 'Container',
+    'svc.replica.ip': 'IP',
+    'svc.replica.state': 'State',
+    'svc.replica.restarts': 'Restarts',
+    'svc.egress': 'External egress',
+    'svc.egress.hosts': 'Allowed external hosts',
+    'svc.tls': 'TLS',
+    'svc.tls.title': 'TLS {mode}',
     'svc.clog.container': 'Container',
     'svc.clog.target': 'Target',
     'svc.clog.proxy': 'Proxy',
@@ -227,6 +249,26 @@ function text(v) {
   } catch {
     return '—';
   }
+}
+
+/** Replica rows of a service doc (only services with more than one Target have them). */
+function replicaRows(svc) {
+  return (Array.isArray(svc?.replicas) ? svc.replicas : [])
+    .filter((r) => r && typeof r === 'object')
+    .map((r, i) => ({
+      replica: Number.isInteger(r.replica) ? r.replica : i,
+      containerId: text(r.containerId),
+      ip: text(r.ip),
+      state: text(r.state) || 'unknown',
+      restarts: Number(r.restarts) || 0,
+    }));
+}
+
+/** serves[].tls of the service: the run config is the source (the service doc keeps no `tls` per serve). */
+function tlsModeOf(serve, cfgServes) {
+  if (typeof serve?.tls === 'string' && serve.tls) return serve.tls;
+  const m = cfgServes.find((c) => (c?.protocol === serve?.protocol || c?.protocol === serve?.name) && String(c?.port) === String(serve?.port));
+  return typeof m?.tls === 'string' ? m.tls : '';
 }
 
 function causeText(c) {
@@ -643,6 +685,7 @@ function ContainerLogs({ runId, serviceId }) {
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, height: v.size, transform: `translateY(${v.start}px)`, display: 'flex', gap: 8, padding: '0 8px', alignItems: 'center' }}
                 >
                   <span className="muted" style={{ flex: '0 0 auto' }}>{fmtTime(row.ts)}</span>
+                  {Number.isInteger(row.replica) && <span className="badge clog-replica" style={{ flex: '0 0 auto' }}>#{row.replica}</span>}
                   <span title={text(row.line)} style={{ flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' }}>{text(row.line)}</span>
                 </div>
               );
@@ -815,12 +858,14 @@ function OpenConnections({ runId, serviceId, refreshKey, canControl = true }) {
   );
 }
 
-function Overview({ svc, runId, connKey, canControl }) {
+function Overview({ svc, runId, connKey, canControl, egress = [], cfgServes = [] }) {
   useLang();
   const md = svc.metadata || {};
   const src = md.sources || {};
   const image = svc.image || {};
   const restarts = svc.restarts ?? svc.docker?.restarts ?? svc.proxy?.restarts ?? 0;
+  const replicas = replicaRows(svc);
+  const ready = replicas.filter((r) => r.state === 'healthy').length;
   return (
     <div className="dash-cols">
       <div className="dash-sec">
@@ -834,6 +879,41 @@ function Overview({ svc, runId, connKey, canControl }) {
             [t('svc.planRevision'), text(svc.planRevision ?? svc.plan?.revision)],
           ]}
         />
+        {egress.length > 0 && (
+          <p className="svc-egress" data-testid="svc-egress" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
+            <span className="badge badge-warn dash-egress-badge" title={t('svc.egress.hosts')}>{t('svc.egress')}</span>
+            {egress.map((h) => <span key={h} className="badge mono svc-egress-host">{h}</span>)}
+          </p>
+        )}
+        {replicas.length > 1 && (
+          <div className="svc-replicas" data-testid="svc-replicas">
+            <h3>
+              {t('svc.replicas.title')}{' '}
+              <span className={`badge${ready < replicas.length ? ' badge-warn' : ''}`}>{t('svc.replicas', { ready, n: replicas.length })}</span>
+            </h3>
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>{t('svc.replica')}</th><th>{t('svc.replica.container')}</th><th>{t('svc.replica.ip')}</th>
+                    <th>{t('svc.replica.state')}</th><th>{t('svc.replica.restarts')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {replicas.map((r) => (
+                    <tr key={r.replica} data-replica={r.replica} data-state={r.state}>
+                      <td>#{r.replica}</td>
+                      <td className="mono">{r.containerId}</td>
+                      <td className="mono">{r.ip}</td>
+                      <td><Pill value={r.state}>{r.state}</Pill></td>
+                      <td className="num">{r.restarts}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
       <div className="dash-sec">
         <h2>
@@ -864,7 +944,10 @@ function Overview({ svc, runId, connKey, canControl }) {
               <tbody>
                 {svc.serves.map((s, i) => (
                   <tr key={`${s.protocolId || s.protocol}-${i}`}>
-                    <td>{text(s.name || s.protocol)}</td>
+                    <td>
+                      {text(s.name || s.protocol)}
+                      {tlsModeOf(s, cfgServes) && <> <span className="badge svc-tls-badge" title={t('svc.tls.title', { mode: tlsModeOf(s, cfgServes) })}>{t('svc.tls')} {tlsModeOf(s, cfgServes)}</span></>}
+                    </td>
                     <td className="mono">{text(s.supportedVersion)}{s.floorOf ? ` (floor of ${text(s.floorOf)})` : ''}</td>
                     <td className="mono">{text(s.targetVersion)}{s.targetSpecified === false ? ' *' : ''}</td>
                     <td><span className="badge">{s.supportedResolvedBy ? text(s.supportedResolvedBy) : t('svc.basis.none')}</span></td>
@@ -891,6 +974,7 @@ export default function ServicePage({ runId, serviceId, me }) {
   const [plan, setPlan] = useState(null);
   const [busy, setBusy] = useState(false);
   const [owner, setOwner] = useState(null);
+  const [runInfo, setRunInfo] = useState({ egress: [], cfgServes: [] });
   // Same rule as the server (auth.canControlRun): admins and the run owner; local mode has no `me` limits.
   const canControl = !me || me.role === 'admin' || (owner?.id !== undefined && owner.id === me.id);
 
@@ -899,6 +983,13 @@ export default function ServicePage({ runId, serviceId, me }) {
       const run = await getJSON(`/runs/${enc(runId)}`);
       setSvc((run?.services || []).find((s) => s.serviceId === serviceId) || null);
       setOwner(run?.owner ?? null);
+      const cfg = (Array.isArray(run?.config?.services) ? run.config.services : []).find((c) => c?.id === serviceId);
+      setRunInfo({
+        egress: (Array.isArray(run?.externalEgress) ? run.externalEgress : [])
+          .filter((e) => e?.serviceId === serviceId)
+          .flatMap((e) => (Array.isArray(e.hosts) ? e.hosts : []).filter((h) => typeof h === 'string')),
+        cfgServes: Array.isArray(cfg?.serves) ? cfg.serves : [],
+      });
       setError(null);
     } catch (e) {
       setError(e);
@@ -981,6 +1072,12 @@ export default function ServicePage({ runId, serviceId, me }) {
         <h1 className="page-title">{serviceId}</h1>
         {svc && <Pill value={svc.status || 'unknown'}>{svc.status || 'unknown'}</Pill>}
         {svc?.virtual && <span className="badge badge-virtual">virtual</span>}
+        {replicaRows(svc).length > 1 && (
+          <span className={`badge${replicaRows(svc).some((r) => r.state !== 'healthy') ? ' badge-warn' : ''}`} data-testid="svc-replicas-badge">
+            {t('svc.replicas', { ready: replicaRows(svc).filter((r) => r.state === 'healthy').length, n: replicaRows(svc).length })}
+          </span>
+        )}
+        {runInfo.egress.length > 0 && <span className="badge badge-warn dash-egress-badge" title={runInfo.egress.join(', ')}>{t('svc.egress')}</span>}
         <span className="spacer" />
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/services/${enc(serviceId)}/plan`}>{t('svc.planGap')}</a>
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs?service=${enc(serviceId)}`}>{t('svc.logs')}</a>
@@ -989,7 +1086,7 @@ export default function ServicePage({ runId, serviceId, me }) {
       <ErrorBanner error={error} onRetry={() => { loadRun(); loadCoverage(); }} />
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
       <div style={{ paddingTop: 12 }}>
-        {tab === 'overview' && (svc ? <Overview svc={svc} runId={runId} connKey={connKey} canControl={canControl} /> : !error && <EmptyState title={t('common.loading')} />)}
+        {tab === 'overview' && (svc ? <Overview svc={svc} runId={runId} connKey={connKey} canControl={canControl} egress={runInfo.egress} cfgServes={runInfo.cfgServes} /> : !error && <EmptyState title={t('common.loading')} />)}
         {tab === 'coverage' && <CoverageTable items={coverage} plan={plan} />}
         {tab === 'sent' && <SentRequests runId={runId} serviceId={serviceId} />}
         {tab === 'logs' && <ContainerLogs runId={runId} serviceId={serviceId} />}
