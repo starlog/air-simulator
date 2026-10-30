@@ -8,31 +8,38 @@
 //          --profile <dir> (write a V8 CPU profile of the proxy process into <dir>)
 //          --baseline (also measure a minimal keep-alive Node proxy, to separate the cost of any extra
 //                      process hop on this machine from the cost of air-proxy itself)
+//          --h2c (M4 §X6: the client speaks HTTP/2 prior knowledge, `connections` sessions with one stream in flight
+//                 each, to both the Target (which then accepts h2c too) and the proxy ingress; proxy → Target stays
+//                 HTTP/1.1. Report only: the AC-15 environment limits of docs/m2-acceptance.md apply.)
 
 import http from 'node:http';
+import http2 from 'node:http2';
+import { performance } from 'node:perf_hooks';
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import autocannon from 'autocannon';
 import { compilePlan } from '../../packages/protocol-server/server/compiler/index.js';
-import { startIngress } from '../../packages/proxy/src/ingress.js';
+import { createSniffingServer, startIngress } from '../../packages/proxy/src/ingress.js';
 
 const MAX_OVERHEAD_MS = 3;
 
 function parseArgs(argv) {
-  const o = { rate: 1000, duration: 20, connections: 50, rounds: 2, json: false, assert: false, profile: null, baseline: false };
+  const o = { rate: 1000, duration: 20, connections: 50, rounds: 2, json: false, assert: false, profile: null, baseline: false, h2c: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') o.json = true;
     else if (a === '--assert') o.assert = true;
     else if (a === '--profile') o.profile = argv[++i];
     else if (a === '--baseline') o.baseline = true;
+    else if (a === '--h2c') o.h2c = true;
     else if (['--rate', '--duration', '--connections', '--rounds'].includes(a)) {
       const n = Number(argv[++i]);
       if (!Number.isFinite(n) || n <= 0) throw new Error(`${a} needs a positive number`);
       o[a.slice(2)] = n;
     } else throw new Error(`unknown option ${a}`);
   }
+  if (o.h2c && o.baseline) throw new Error('--baseline measures an HTTP/1.1 proxy hop; it cannot be combined with --h2c');
   return o;
 }
 
@@ -68,6 +75,78 @@ function run(url, { rate, duration, connections }) {
   });
 }
 
+/** Opens one HTTP/2 prior-knowledge (h2c) session. */
+function h2Session(origin) {
+  return new Promise((resolve, reject) => {
+    const s = http2.connect(origin);
+    s.once('connect', () => { s.removeListener('error', reject); s.on('error', () => {}); resolve(s); });
+    s.once('error', reject);
+  });
+}
+
+/**
+ * h2c load (autocannon has no HTTP/2): `connections` sessions, each with one stream in flight (like autocannon
+ * connections with pipelining 1), started on a shared schedule of `rate` requests per second. Latency = request
+ * start → stream close, recorded for every answered request like autocannon's 'response' event.
+ */
+async function runH2(url, { rate, duration, connections }) {
+  const u = new URL(url);
+  const sessions = await Promise.all(Array.from({ length: connections }, () => h2Session(u.origin)));
+  const times = [];
+  let requests = 0;
+  let failed = 0;
+  const start = performance.now();
+  const end = start + duration * 1000;
+  const interval = 1000 / rate;
+  let next = 0;
+  const one = (session) => new Promise((resolve) => {
+    const t0 = performance.now();
+    let status = 0;
+    let stream;
+    try {
+      stream = session.request({ ':method': 'GET', ':path': `${u.pathname}${u.search}` });
+    } catch {
+      failed += 1;
+      return resolve();
+    }
+    stream.on('response', (h) => { status = Number(h[':status']); });
+    stream.on('data', () => {});
+    stream.on('error', () => {});
+    stream.on('close', () => {
+      if (status) {
+        requests += 1;
+        times.push(performance.now() - t0);
+      }
+      if (!(status >= 200 && status < 300)) failed += 1;
+      resolve();
+    });
+    stream.end();
+  });
+  const worker = async (session) => {
+    for (;;) {
+      const at = start + (next++) * interval;
+      if (at >= end) return;
+      const wait = at - performance.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      await one(session);
+    }
+  };
+  try {
+    await Promise.all(sessions.map(worker));
+  } finally {
+    for (const s of sessions) s.close();
+  }
+  times.sort((a, b) => a - b);
+  return {
+    requests,
+    failed,
+    samples: times.length,
+    p50: percentile(times, 50),
+    p95: percentile(times, 95),
+    p99: percentile(times, 99),
+  };
+}
+
 const merge = (runs) => {
   const all = {
     requests: runs.reduce((s, r) => s + r.requests, 0),
@@ -83,12 +162,16 @@ const merge = (runs) => {
 
 // Target and proxy each run in their own child process (like their containers), so neither shares an
 // event loop with the other or with the load generator.
-async function startTarget() {
+async function startTarget(h2c = false) {
   const body = JSON.stringify([{ id: 'c1', name: 'Books' }, { id: 'c2', name: 'Games' }]);
-  const target = http.createServer((req, res) => {
+  const handler = (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
     res.end(body);
-  });
+  };
+  // --h2c: the direct measurement also uses HTTP/2, so the Target accepts h2c and HTTP/1.1 (from the proxy) on one port.
+  const target = h2c
+    ? createSniffingServer({ h1: http.createServer(handler), h2: http2.createServer({}, handler) })
+    : http.createServer(handler);
   await new Promise((r) => target.listen(0, '127.0.0.1', r));
   return { port: target.address().port };
 }
@@ -167,7 +250,7 @@ function stopServer(child) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const target = await spawnServer('target');
+  const target = await spawnServer('target', opts.h2c ? ['h2c'] : []);
   const profileArgs = opts.profile ? ['--cpu-prof', '--cpu-prof-dir', opts.profile] : [];
   const proxy = await spawnServer('proxy', [String(target.port)], profileArgs);
   const minimal = opts.baseline ? await spawnServer('minimal', [String(target.port)]) : null;
@@ -178,18 +261,20 @@ async function main() {
   const proxyUrl = `http://127.0.0.1:${proxyPort}/v2/categories`;
   const warm = { ...opts, duration: Math.max(1, Math.min(3, opts.duration)) };
   const log = (m) => { if (!opts.json) console.log(m); };
+  const measure = opts.h2c ? runH2 : run;
+  const label = opts.h2c ? ', h2c' : '';
 
   const direct = [];
   const proxied = [];
   const baseline = [];
   try {
     for (let round = 1; round <= opts.rounds; round++) {
-      log(`round ${round}/${opts.rounds}: warm-up + measure (direct)`);
-      await run(directUrl, warm);
-      direct.push(await run(directUrl, opts));
-      log(`round ${round}/${opts.rounds}: warm-up + measure (proxy)`);
-      await run(proxyUrl, warm);
-      proxied.push(await run(proxyUrl, opts));
+      log(`round ${round}/${opts.rounds}: warm-up + measure (direct${label})`);
+      await measure(directUrl, warm);
+      direct.push(await measure(directUrl, opts));
+      log(`round ${round}/${opts.rounds}: warm-up + measure (proxy${label})`);
+      await measure(proxyUrl, warm);
+      proxied.push(await measure(proxyUrl, opts));
       if (minimal) {
         const url = `http://127.0.0.1:${minimal.port}/v2/categories`;
         log(`round ${round}/${opts.rounds}: warm-up + measure (minimal proxy baseline)`);
@@ -207,6 +292,7 @@ async function main() {
   const failed = d.failed + p.failed;
   const ok = failed === 0 && overheadP95 <= MAX_OVERHEAD_MS;
   const summary = {
+    mode: opts.h2c ? 'h2c' : 'http1',
     rate: opts.rate, duration: opts.duration, connections: opts.connections, rounds: opts.rounds,
     direct: d, proxy: p, overheadP95Ms: Number(overheadP95.toFixed(3)), thresholdMs: MAX_OVERHEAD_MS, failed, ok,
   };
@@ -228,14 +314,14 @@ async function main() {
       console.log(`minimal  ${f(b.p50)} ${f(b.p95)} ${f(b.p99)} ${String(b.requests).padStart(9)} ${String(b.failed).padStart(7)}`);
       console.log(`p95 of a minimal Node proxy hop: ${summary.baselineOverheadP95Ms.toFixed(2)} ms; air-proxy over it: ${summary.proxyOverBaselineP95Ms.toFixed(2)} ms`);
     }
-    console.log(`p95 overhead: ${overheadP95.toFixed(2)} ms (limit ${MAX_OVERHEAD_MS} ms) -> ${ok ? 'OK' : 'EXCEEDED/FAILED'}`);
+    console.log(`p95 overhead${opts.h2c ? ' (h2c)' : ''}: ${overheadP95.toFixed(2)} ms (limit ${MAX_OVERHEAD_MS} ms) -> ${ok ? 'OK' : 'EXCEEDED/FAILED'}`);
   }
   if (opts.assert && !ok) process.exitCode = 1;
 }
 
 if (process.argv[2] === '--server') {
   const role = process.argv[3];
-  const start = role === 'target' ? startTarget()
+  const start = role === 'target' ? startTarget(process.argv[4] === 'h2c')
     : role === 'minimal' ? startMinimalProxy(Number(process.argv[4]))
     : startProxy(Number(process.argv[4]));
   process.on('message', (m) => { if (m === 'stop') process.exit(0); });
