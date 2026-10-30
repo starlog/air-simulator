@@ -302,10 +302,25 @@ test('all M4 keys together', () => {
   assert.deepEqual(r.warnings.map((w) => w.code).sort(), ['external-egress', 'tcp-payload-unmasked']);
 });
 
+const M4_FIXTURE_CONFIGS = ['tcp-decoders.yaml', 'replicas.yaml', 'tls.yaml', 'egress-allow.yaml'];
+
+test('M4 fixture configs parse; egress-allow warns external-egress', async () => {
+  const dir = fileURLToPath(new URL('../../../examples/golden-store/', import.meta.url));
+  for (const f of M4_FIXTURE_CONFIGS) {
+    const loaded = await loadConfigFile(join(dir, f), { env: {} });
+    assert.deepEqual(loaded.errors, [], f);
+    const r = parseConfig(loaded.config);
+    assert.equal(r.ok, true, `${f}: ${JSON.stringify(r.errors)}`);
+    if (f === 'egress-allow.yaml') assert.ok(r.warnings.some((w) => w.code === 'external-egress'), f);
+  }
+});
+
 test('examples/golden-store/*.yaml still parse with no new (M4) warnings', async () => {
   const dir = fileURLToPath(new URL('../../../examples/golden-store/', import.meta.url));
   const files = readdirSync(dir).filter((f) => f.endsWith('.yaml'))
-    .filter((f) => /^apiVersion:/m.test(readFileSync(join(dir, f), 'utf8')));
+    .filter((f) => /^apiVersion:/m.test(readFileSync(join(dir, f), 'utf8')))
+    // The M4 fixture configs use the new keys on purpose; they are parsed below.
+    .filter((f) => !M4_FIXTURE_CONFIGS.includes(f));
   assert.ok(files.length >= 4, `golden configs found: ${files.join(', ')}`);
   for (const f of files) {
     const loaded = await loadConfigFile(join(dir, f), { env: {} });
