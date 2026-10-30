@@ -12,7 +12,7 @@ export const messages = {
     'runs.col.errorRate': '오류율', 'runs.col.cleanup': '정리 결과', 'runs.col.actions': '작업',
     'runs.open': '열기', 'runs.stop': '중지', 'runs.delete': '삭제', 'runs.confirmDelete': '삭제할까요?',
     'runs.yes': '예', 'runs.no': '아니오', 'runs.refresh': '새로고침',
-    'runs.new': '새 실행', 'runs.validate': '검증', 'runs.preview': '계획 미리보기', 'runs.start': '시작',
+    'runs.new': '새 실행', 'runs.validate': '검증', 'runs.preview': '계획 미리보기', 'runs.start': '시작', 'runs.clear': '지우기',
     'runs.valid': '구성이 유효합니다.', 'runs.invalid': '구성에 오류가 있습니다.',
     'runs.warnings': '경고', 'runs.noWarnings': '경고 없음', 'runs.plan': '계획',
     'runs.op.key': '오퍼레이션', 'runs.op.class': '분류', 'runs.op.decision': '결정', 'runs.op.by': '결정 근거',
@@ -27,7 +27,7 @@ export const messages = {
     'runs.col.errorRate': 'Error rate', 'runs.col.cleanup': 'Cleanup', 'runs.col.actions': 'Actions',
     'runs.open': 'Open', 'runs.stop': 'Stop', 'runs.delete': 'Delete', 'runs.confirmDelete': 'Delete?',
     'runs.yes': 'Yes', 'runs.no': 'No', 'runs.refresh': 'Refresh',
-    'runs.new': 'New Run', 'runs.validate': 'Validate', 'runs.preview': 'Preview plan', 'runs.start': 'Start',
+    'runs.new': 'New Run', 'runs.validate': 'Validate', 'runs.preview': 'Preview plan', 'runs.start': 'Start', 'runs.clear': 'Clear',
     'runs.valid': 'The configuration is valid.', 'runs.invalid': 'The configuration has errors.',
     'runs.warnings': 'Warnings', 'runs.noWarnings': 'No warnings', 'runs.plan': 'Plan',
     'runs.op.key': 'Operation', 'runs.op.class': 'Classification', 'runs.op.decision': 'Decision', 'runs.op.by': 'Decided by',
@@ -406,6 +406,7 @@ function NewRun() {
   const [valid, setValid] = useState(null);
   const [plan, setPlan] = useState(null);
   const gutterRef = useRef(null);
+  const editorRef = useRef(null);
 
   const lineNumbers = useMemo(() => {
     const n = yaml.split('\n').length;
@@ -438,6 +439,14 @@ function NewRun() {
     if (id) window.location.hash = `#/runs/${encodeURIComponent(id)}`;
   });
 
+  const onClear = () => {
+    setYaml('');
+    setValid(null);
+    setError(null);
+    setPlan(null);
+    editorRef.current?.focus();
+  };
+
   const errs = (error?.errors ?? []).map((e) => (typeof e === 'string' ? { message: e } : e));
 
   return (
@@ -447,6 +456,7 @@ function NewRun() {
       <div className="editor" style={{ marginTop: 8 }}>
         <div className="gutter" ref={gutterRef} aria-hidden="true">{lineNumbers}</div>
         <textarea
+          ref={editorRef}
           aria-label={t('runs.editorLabel')}
           spellCheck={false}
           value={yaml}
@@ -458,6 +468,7 @@ function NewRun() {
         <button type="button" className="btn" disabled={!!busy} onClick={onValidate}>{t('runs.validate')}</button>
         <button type="button" className="btn" disabled={!!busy} onClick={onPreview}>{t('runs.preview')}</button>
         <button type="button" className="btn btn-primary" disabled={!!busy} onClick={onStart}>{t('runs.start')}</button>
+        <button type="button" className="btn" disabled={!!busy || !yaml} onClick={onClear}>{t('runs.clear')}</button>
         {busy && <span className="muted">{t('runs.busy')}</span>}
       </Toolbar>
       {valid && <div className="ok-note">{t('runs.valid')}</div>}

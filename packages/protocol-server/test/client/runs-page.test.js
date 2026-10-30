@@ -56,3 +56,39 @@ test('single-protocol runs keep the 44px row', async () => {
   }
   assertNoErrors(r);
 });
+
+test('new run: "지우기" empties the editor, the result of the last check and the line numbers; the editor keeps the focus', async () => {
+  const r = await renderPage('pages/RunsPage.jsx', {
+    fetch: fixtureFetch({
+      'GET /api/sim/me': me,
+      'GET /api/sim/runs?*': listOf([]),
+      'GET /api/sim/runs': listOf([]),
+      'POST /api/sim/configs/validate': { ok: false, errors: [{ path: 'services', message: 'required' }] },
+    }),
+  });
+  try {
+    const editor = await r.waitFor(() => r.query('.new-run textarea'));
+    const clear = r.byText('지우기', 'button');
+    assert.ok(editor.value.length > 0, 'starts with the example');
+    assert.equal(clear.disabled, false);
+
+    await r.click(r.byText('검증', 'button'));
+    await r.waitFor(() => r.query('.new-run [role="alert"]'));
+
+    await r.click(clear);
+    assert.equal(editor.value, '');
+    assert.equal(r.query('.new-run .gutter').textContent, '1');
+    assert.equal(r.query('.new-run [role="alert"]'), null, 'the old errors are gone');
+    assert.equal(r.document.activeElement, editor);
+    assert.equal(clear.disabled, true, 'nothing left to clear');
+
+    await r.type(editor, 'name: x');
+    assert.equal(editor.value, 'name: x');
+    assert.equal(clear.disabled, false);
+    await r.click(clear);
+    assert.equal(editor.value, '');
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
