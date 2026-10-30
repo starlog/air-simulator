@@ -16,6 +16,7 @@ import { createProber } from './probe.js';
 import { runConformance, runScenario } from './driver.js';
 import { injectMessage } from './ws.js';
 import { startDnsStub } from './dns.js';
+import { handleReplay } from './replay.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -127,10 +128,10 @@ function listenersOf(plan, ips) {
 
 /**
  * Control command handlers keyed by command type (dispatched by connectControl).
- * @param {object} ctx { cfg, ips, state (live { plan, validator, capture, prober }), planClient, ingest, metrics,
- *   shutdown(code) }
+ * @param {object} ctx { cfg, ips, state (live { plan, validator, capture, prober, ingressListeners }), planClient,
+ *   ingest, metrics, shutdown(code) }
  * @returns {object} { 'plan.updated', 'swap.begin', 'swap.end', flush, 'probe.meta', 'conform.run', 'scenario.run',
- *   'ws.inject', shutdown }
+ *   'ws.inject', replay, shutdown }
  */
 export function createControlHandlers(ctx) {
   const { cfg, ips, state, planClient, ingest, metrics, shutdown } = ctx;
@@ -194,6 +195,14 @@ export function createControlHandlers(ctx) {
       const { eventId } = injectMessage({ connectionId: cmd.connectionId, message: cmd.message, payload: cmd.payload });
       return { ok: true, eventId };
     },
+    // §X3: { type: 'replay', requestId, eventId, request } → ack { ok: true, eventId: <new event id> };
+    // failures are acked with the error text 'replay-failed: <reason>'.
+    replay: async (cmd) =>
+      handleReplay(cmd, {
+        ips,
+        plan: state.plan,
+        listeners: state.ingressListeners,
+      }),
     shutdown: async () => {
       setTimeout(() => shutdown(0), 50).unref?.();
       return { ok: true };
@@ -265,7 +274,16 @@ async function start(options) {
   const metrics = createMetrics();
   const ingest = createIngestClient(cfg);
   const planClient = createPlanClient(cfg);
-  const state = { plan: null, matcher: null, validator: null, capture: null, prober: null, swapping: false, swapEnded: false };
+  const state = {
+    plan: null,
+    matcher: null,
+    validator: null,
+    capture: null,
+    prober: null,
+    swapping: false,
+    swapEnded: false,
+    ingressListeners: null,
+  };
   const servers = [];
   let heartbeatTimer = null;
   let control = null;
@@ -347,7 +365,12 @@ async function start(options) {
   // ---- listeners ----
   if (cfg.mode === 'proxy') {
     const need = listenerKinds(state.plan);
-    if (need.ingress) servers.push(await startIngress(deps));
+    if (need.ingress) {
+      const ingress = await startIngress(deps);
+      servers.push(ingress);
+      // §X3: replayed requests go to the bound ingress listeners.
+      state.ingressListeners = ingress.listeners;
+    }
     if (need.egress) servers.push(await startEgress(deps));
     if (need.tcp) servers.push(await startTcpRelay(deps));
     // §X12: DNS stub on the svc IP (no `listeners` property: not part of the ready listener report).

@@ -268,6 +268,7 @@ export function handleWsUpgrade(ctx, h) {
     peer,
     traceId,
     request: { method: req.method || 'GET', path, query, headers: req.headers },
+    replayOf: null,
   });
   const virtual = !protocol?.supported;
   const synthetic = !!ch && (channel.classification === 'added' || virtual);
@@ -518,12 +519,14 @@ function injectError(code, detail) {
  * Sends a server message to the client of an open connection (control command 'ws.inject', §X8).
  * The frame is recorded as a 'ws-message' event with decision 'simulate', decidedBy 'override',
  * reason 'injected'.
- * @param {object} cmd { connectionId, message: '<channel> › <message>' (or the bare message name), payload? }
- *   payload replaces the T sample of the message when given.
+ * @param {object} cmd { connectionId, message: '<channel> › <message>' (or the bare message name), payload?, frame?,
+ *   replayOf? } payload replaces the T sample of the message when given. frame (§X3 replay) is a whole recorded
+ *   frame text (envelope included): its payload is unwrapped with the connection's wire settings and used when
+ *   payload is not given. replayOf (§X3) records the event as a replay of that event (reason 'replay').
  * @returns {{ eventId: string }}
- * @throws {Error} code 'connection-not-found' | 'message-not-server-direction' | 'message-not-found'
+ * @throws {Error} code 'connection-not-found' | 'message-not-server-direction' | 'message-not-found' | 'invalid-frame'
  */
-export function injectMessage({ connectionId, message, payload } = {}) {
+export function injectMessage({ connectionId, message, payload, frame, replayOf } = {}) {
   const entry = connectionId === undefined || connectionId === null ? null : connections.get(String(connectionId));
   if (!entry) throw injectError('connection-not-found', `no open WebSocket connection ${connectionId}`);
   const text = String(message ?? '').trim();
@@ -541,8 +544,46 @@ export function injectMessage({ connectionId, message, payload } = {}) {
     }
     throw injectError('message-not-found', `${channelAddress}${SEP}${name} is not a message of this channel`);
   }
-  const eventId = entry.sendSynthesized(op, 'injected', undefined, { payload, decidedBy: 'override' });
+  let value = payload;
+  if (value === undefined && frame !== undefined && frame !== null) {
+    const parsed = parseEnvelope(String(frame), entry.wire, name);
+    if (!parsed.ok) throw injectError('invalid-frame', `the recorded frame cannot be unwrapped: ${parsed.message}`);
+    if (parsed.name !== name) throw injectError('invalid-frame', `the recorded frame is a ${parsed.name} message, not ${name}`);
+    value = parsed.payload;
+  }
+  const eventId = entry.sendSynthesized(op, replayOf ? 'replay' : 'injected', undefined, {
+    payload: value,
+    decidedBy: 'override',
+    ...(replayOf && { replayOf: String(replayOf) }),
+  });
   if (!eventId) throw injectError('message-not-found', `${channelAddress}${SEP}${name} is not defined in the target version`);
+  return { eventId };
+}
+
+/**
+ * Replays a client frame to the Target over an open connection (§X3, control command 'replay' with
+ * wsDirection 'client'). The frame takes the path of a frame sent by the client (decision, transform,
+ * validation) and is recorded as a 'ws-message' event with replayOf.
+ * @param {object} cmd { connectionId, payload: string (text frame) | Buffer/Uint8Array (binary frame), replayOf? }
+ * @returns {{ eventId: string }}
+ * @throws {Error} code 'connection-not-found' | 'payload-required'
+ */
+export function replayToTarget({ connectionId, payload, replayOf } = {}) {
+  const entry = connectionId === undefined || connectionId === null ? null : connections.get(String(connectionId));
+  if (!entry) throw injectError('connection-not-found', `no open WebSocket connection ${connectionId}`);
+  if (!entry.open()) throw injectError('connection-not-found', `WebSocket connection ${connectionId} is closing`);
+  let data;
+  let isBinary;
+  if (typeof payload === 'string') {
+    data = Buffer.from(payload, 'utf8');
+    isBinary = false;
+  } else if (Buffer.isBuffer(payload) || payload instanceof Uint8Array) {
+    data = Buffer.from(payload);
+    isBinary = true;
+  } else {
+    throw injectError('payload-required', 'payload (frame text or bytes) is required');
+  }
+  const eventId = entry.replayClient(data, isBinary, replayOf ? String(replayOf) : undefined);
   return { eventId };
 }
 
@@ -590,13 +631,14 @@ function runConnection(s, client, upstream) {
     return true;
   };
 
-  const startMsg = (wsDirection, wsMessage, body) =>
+  const startMsg = (wsDirection, wsMessage, body, replayOf) =>
     s.capture.startEvent({
       kind: 'ws-message',
       direction: 'ingress',
       peer: s.peer,
       traceId: conn.traceId,
       connectionId: conn.connectionId,
+      ...(replayOf && { replayOf }),
       request: { path, headers: {}, wsDirection, wsMessage, body },
     });
 
@@ -613,7 +655,8 @@ function runConnection(s, client, upstream) {
 
   /**
    * Sends a synthesized server message (T sample, optional echo) and records its event.
-   * opts { payload, decidedBy }: an explicit payload replaces the sample (ws.inject, §X8).
+   * opts { payload, decidedBy, replayOf }: an explicit payload replaces the sample (ws.inject, §X8); replayOf marks
+   * a replayed server message (§X3).
    * @returns {string|false} The ws-message event id, or false when the op has no T message.
    */
   const sendSynthesized = (op, reason, echoFrom, opts = {}) => {
@@ -622,7 +665,7 @@ function runConnection(s, client, upstream) {
     const payload =
       opts.payload !== undefined ? opts.payload : echoPayload(sampleValue(spec.payload, modelsOf(protocol, 'target'), spec.name), echoFrom);
     const text = JSON.stringify(wrapEnvelope(spec.name, payload, wire));
-    const erec = startMsg('server', spec.name, text);
+    const erec = startMsg('server', spec.name, text, opts.replayOf);
     const decidedBy = opts.decidedBy || (op.decidedBy === 'override' ? 'override' : 'classification');
     erec.setDecision(opDecision(op, { decision: 'simulate', decidedBy, reason }));
     if (!sendClient(text)) erec.setError('not-sent', 'client connection is not open');
@@ -647,29 +690,35 @@ function runConnection(s, client, upstream) {
   };
 
   // ── client -> server ──
-  const onClientMessage = (data, isBinary) => {
-    messagesIn += 1;
+  /**
+   * Decides and relays one client frame. opts.replayOf marks a frame replayed through the control channel
+   * (§X3 replayToTarget): it is recorded with replayOf and not counted as a client message.
+   * @returns {string} The ws-message event id.
+   */
+  const onClientMessage = (data, isBinary, opts = {}) => {
+    const replayOf = opts.replayOf || undefined;
+    if (!replayOf) messagesIn += 1;
     const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
     if (isBinary) {
-      const erec = startMsg('client', undefined, buf);
+      const erec = startMsg('client', undefined, buf, replayOf);
       erec.setDecision(unknownDecision('(binary)', 'client', { decision: s.synthetic ? 'simulate' : 'bypass', reason: 'binary-frame' }));
       erec.setError('parse-error', 'binary frame forwarded without a decision');
       if (!s.synthetic) sendUpstream(buf, true);
       h.completeExchange(erec);
-      return;
+      return erec.event._id;
     }
     const text = buf.toString('utf8');
     const parsed = parseEnvelope(text, wire, noneName('client', 'target'));
     if (!parsed.ok) {
-      const erec = startMsg('client', undefined, text);
+      const erec = startMsg('client', undefined, text, replayOf);
       erec.setDecision(unknownDecision('(unparsable)', 'client', { decision: s.synthetic ? 'simulate' : 'bypass', reason: 'parse-error' }));
       erec.setError('parse-error', parsed.message);
       if (!s.synthetic) sendUpstream(text);
       h.completeExchange(erec);
-      return;
+      return erec.event._id;
     }
     const { name, payload } = parsed;
-    const erec = startMsg('client', name, text);
+    const erec = startMsg('client', name, text, replayOf);
     const op = matcher.matchWsMessage(protocol, channel.address, 'client', name);
     let pendingReply = null;
     if (!op) {
@@ -697,7 +746,7 @@ function runConnection(s, client, upstream) {
           erec.setDecision(opDecision(op, { decision: 'reject', reason: op.decisionReason ?? 'removed in the target version' }));
           h.completeExchange(erec);
           rejectMessage();
-          return;
+          return erec.event._id;
         }
       } else {
         // changed: changedClientPolicy (FR-5-F).
@@ -734,6 +783,7 @@ function runConnection(s, client, upstream) {
       }, t.delayMs || 0);
       timers.add(timer);
     }
+    return erec.event._id;
   };
 
   // ── server -> client ──
@@ -805,7 +855,18 @@ function runConnection(s, client, upstream) {
   };
 
   // ── connection registry (ws.inject, §X8) ──
-  connections.set(conn.connectionId, { protocol, channel, matcher, sendSynthesized });
+  connections.set(conn.connectionId, {
+    protocol,
+    channel,
+    matcher,
+    sendSynthesized,
+    wire,
+    synthetic: !!s.synthetic,
+    /** Whether frames can still reach the Target (or the connection is synthesized by the proxy). */
+    open: () => !closed && client.readyState === WebSocket.OPEN && (s.synthetic || (!!upstream && upstream.readyState === WebSocket.OPEN)),
+    /** §X3: processes a replayed client frame like a frame of the client; returns the event id. */
+    replayClient: (data, isBinary, replayOf) => onClientMessage(data, isBinary, { replayOf }),
+  });
 
   // ── close handling ──
   const finish = () => {

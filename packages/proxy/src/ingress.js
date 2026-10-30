@@ -1,7 +1,7 @@
 // Ingress listener: receives traffic addressed to the module and applies plan decisions.
 import http from 'node:http';
 import net from 'node:net';
-import { createCapture } from './capture.js';
+import { createCapture, REPLAY_HEADER } from './capture.js';
 import { createMatcher } from './matcher.js';
 import { synthesize, synthesizeRpc, rejectResponse, delayFor, faultFor } from './synth.js';
 import { createStatefulStore } from './stateful.js';
@@ -92,15 +92,15 @@ function connectionTokens(headers) {
 }
 
 /**
- * Headers to send upstream: request headers without hop-by-hop headers and x-air-decision,
- * plus `extra` (e.g. x-air-trace-id).
+ * Headers to send upstream: request headers without hop-by-hop headers, x-air-decision and the
+ * replay marker x-air-replay-of (§X3), plus `extra` (e.g. x-air-trace-id).
  */
 export function upstreamRequestHeaders(headers, extra = {}) {
   const drop = new Set(connectionTokens(headers));
   const out = {};
   for (const [k, v] of Object.entries(headers || {})) {
     const l = k.toLowerCase();
-    if (HOP_BY_HOP.has(l) || drop.has(l) || l === 'x-air-decision' || v === undefined) continue;
+    if (HOP_BY_HOP.has(l) || drop.has(l) || l === 'x-air-decision' || l === REPLAY_HEADER || v === undefined) continue;
     if (Object.prototype.hasOwnProperty.call(extra, l)) continue;
     out[l] = v;
   }
@@ -135,6 +135,31 @@ export function upstreamTimeoutOf(plan) {
 export function maxBodyOf(plan) {
   const n = plan?.capture?.maxBodyBytes;
   return Number.isInteger(n) && n >= 0 ? n : DEFAULT_MAX_BODY;
+}
+
+/** Response header carrying the id of the event recorded for a replayed request (§X3). */
+export const EVENT_ID_HEADER = 'x-air-event-id';
+
+const plainAddress = (a) => {
+  const s = String(a || '');
+  return s.toLowerCase().startsWith('::ffff:') ? s.slice(7) : s;
+};
+
+/**
+ * The event id a request replays (§X3 header x-air-replay-of), or null. The marker is trusted only on
+ * connections the proxy opened to itself (remote address = local address: replay.js binds the replay
+ * request to the listener address), so clients cannot tag their own traffic as replays.
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {string|null}
+ */
+export function trustedReplayOf(req) {
+  const raw = req?.headers?.[REPLAY_HEADER];
+  if (raw === undefined || raw === null) return null;
+  const v = (Array.isArray(raw) ? String(raw[0] ?? '') : String(raw)).trim();
+  if (!v) return null;
+  const sock = req.socket;
+  if (!sock || !sock.remoteAddress || plainAddress(sock.remoteAddress) !== plainAddress(sock.localAddress)) return null;
+  return v;
 }
 
 /** Whether responses carry the x-air-decision header. */
@@ -844,6 +869,8 @@ export async function startIngress(deps) {
   function responseHeaders(plan, rec, decision) {
     const h = { 'x-air-trace-id': rec.traceId };
     if (decisionHeaderEnabled(plan)) h['x-air-decision'] = decision;
+    // §X3: replayed requests answer with the id of their new event (read by replay.js).
+    if (rec?.event?.replayOf && rec.event._id) h[EVENT_ID_HEADER] = rec.event._id;
     return h;
   }
 
@@ -1531,6 +1558,7 @@ export async function startIngress(deps) {
       direction: 'ingress',
       kind: 'http',
       peer: { from: peerFrom, to: serviceId },
+      replayOf: trustedReplayOf(req),
     });
     const ctx = {
       req,
@@ -1573,6 +1601,7 @@ export async function startIngress(deps) {
       direction: 'ingress',
       kind: 'http',
       peer: { from: capture.peerOf(socket.remoteAddress), to: serviceIdOf(plan) },
+      replayOf: trustedReplayOf(req),
     });
     rec.setDecision({ decision: 'passthrough', decidedBy: 'policy', reason: 'upgrade' });
     pipeUpgrade({

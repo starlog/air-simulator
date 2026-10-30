@@ -39,6 +39,23 @@ function lowerHeaders(headers) {
   return out;
 }
 
+/** Request header that marks a replayed request (§X3); stripped from recorded headers. */
+export const REPLAY_HEADER = 'x-air-replay-of';
+
+/**
+ * Event id a recorded request replays (§X3), from `info.replayOf` (set by ingress only for replay requests it
+ * trusts, see ingress.js trustedReplayOf). The x-air-replay-of header itself is never trusted here: it is
+ * stripped from the recorded headers by maskHeaders.
+ * @param {object} info startHttp / startEvent / openConnection info.
+ * @returns {string|null}
+ */
+function replayOfInfo(info) {
+  const v = info ? info.replayOf : undefined;
+  if (v === undefined || v === null) return null;
+  const s = String(v).trim();
+  return s || null;
+}
+
 function parsePath(expr) {
   if (typeof expr !== 'string' || !expr.startsWith('$')) return null;
   const tokens = [];
@@ -348,6 +365,8 @@ export function createCapture(plan, options = {}) {
 
   function maskHeaders(headers) {
     const h = lowerHeaders(headers);
+    // §X3/§V: the replay marker never reaches recorded headers (it becomes event.replayOf).
+    delete h[REPLAY_HEADER];
     if (redactDefaults) {
       for (const k of Object.keys(h)) if (SENSITIVE_HEADERS.has(k)) h[k] = maskValue(h[k]);
     }
@@ -576,6 +595,8 @@ export function createCapture(plan, options = {}) {
     };
     const parent = reqHeadersRaw['x-air-span-id'];
     if (parent) event.parentSpanId = parent;
+    const replayOf = replayOfInfo(reqInfo);
+    if (replayOf) event.replayOf = replayOf;
 
     const sampled = sampleBodies();
     const reqAcc = newAccumulator({ keep: sampled, full: fullBody ? { eventId: event._id, part: 'request' } : null });
@@ -877,6 +898,8 @@ export function createCapture(plan, options = {}) {
     };
     const parent = lowerHeaders(req.headers)['x-air-span-id'];
     if (parent) event.parentSpanId = parent;
+    const replayOf = replayOfInfo(info);
+    if (replayOf) event.replayOf = replayOf;
     return event;
   }
 
@@ -931,7 +954,7 @@ export function createCapture(plan, options = {}) {
   /**
    * Starts a message-level event: kind 'jsonrpc' | 'jsonrpc-batch' | 'ws-message' (phase 'complete').
    * Bodies are masked and truncated like startHttp bodies.
-   * @param {object} info { kind, direction, peer, traceId?, batchId?, connectionId?, request:
+   * @param {object} info { kind, direction, peer, traceId?, batchId?, connectionId?, replayOf? (§X3), request:
    *   { method?, path?, query?, headers?, body?, rpcId?, wsDirection?, wsMessage? } }
    * @returns {object} { event, traceId, spanId, setDecision, setValidation, setError, setTiming, setTransform,
    *   setRequestBody, setResponse, finish } - finish() returns the event (a Promise of it while an
