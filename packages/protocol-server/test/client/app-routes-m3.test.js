@@ -35,7 +35,7 @@ async function renderHash(hash) {
 }
 
 /** The runs page is the fallback for unknown routes; an M3 route must not end up there. */
-const isRunsFallback = (r) => [...r.queryAll('main h1, main h2')].some((h) => h.textContent.trim() === '실행 목록');
+const isRunsFallback = (r) => [...r.queryAll('main [role="tab"]')].some((h) => h.textContent.trim() === '실행 목록');
 
 const M3_ROUTES = ['#/readiness', '#/compat', '#/archives', `#/runs/${RUN}/traces/t-1`, `#/runs/${RUN}/services/api/plan`, '#/protocols/p-1/versions/1.0.0'];
 
@@ -78,7 +78,7 @@ test('existing routes still work', async () => {
   assertNoErrors(r);
   const r2 = await renderHash('#/nonexistent/x');
   try {
-    await r2.waitFor(() => (r2.query('main .runs, main table, main h2') ? true : null));
+    await r2.waitFor(() => (r2.query('main .runs-page') ? true : null));
   } finally {
     await r2.unmount();
   }

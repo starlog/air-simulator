@@ -27,6 +27,8 @@ async function renderRuns(body) {
   });
 }
 
+const tabOf = (r, label) => r.queryAll('[role="tab"]').find((b) => b.textContent === label) || null;
+const panelOf = (r, id) => r.query(`[role="tabpanel"][data-tab="${id}"]`);
 const topOf = (el) => Number(/translateY\((\d+(?:\.\d+)?)px\)/.exec(el.getAttribute('style'))?.[1]);
 const heightOf = (el) => Number(/(?:^|[;\s])height:\s*(\d+(?:\.\d+)?)px/.exec(el.getAttribute('style'))?.[1]);
 
@@ -70,7 +72,8 @@ test('new run: "지우기" empties the editor, the result of the last check and 
     }),
   });
   try {
-    const editor = await r.waitFor(() => r.query('.new-run textarea'));
+    await r.click(await r.waitFor(() => tabOf(r, '새 실행')));
+    const editor = r.query('.new-run textarea');
     const clear = r.byText('지우기', 'button');
     assert.ok(editor.value.length > 0, 'starts with the example');
     assert.equal(clear.disabled, false);
@@ -149,6 +152,7 @@ async function renderHelp(extra = {}) {
       ...extra,
     }),
   });
+  await r.click(await r.waitFor(() => tabOf(r, '새 실행')));
   await r.waitFor(() => r.query('[data-testid="run-config-help-open"]'));
   return r;
 }
@@ -245,6 +249,38 @@ test('help: without the document text the URLs stay, only the whole-document but
     await r.flush(30);
     assert.equal(inHelp(r, '문서 전체 복사'), null);
     assert.equal(help(r).querySelectorAll('[data-testid="rch-url"]').length, 2);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('tabs: the run list is the default, 새 실행 is the other tab, the editor text survives switching, the list loads again', async () => {
+  const r = await renderRuns(listOf([['Order API@1.1.0']]));
+  try {
+    await r.waitFor(() => r.query('.runs-row'));
+    assert.deepEqual(r.queryAll('[role="tab"]').map((b) => b.textContent), ['실행 목록', '새 실행']);
+    assert.equal(tabOf(r, '실행 목록').getAttribute('aria-selected'), 'true');
+    assert.equal(tabOf(r, '새 실행').getAttribute('aria-selected'), 'false');
+    assert.ok(panelOf(r, 'list'));
+    assert.equal(panelOf(r, 'new').hidden, true, 'the editor is not shown first');
+    const loads = () => r.requests.filter((q) => q.url.startsWith('/api/sim/runs')).length;
+
+    await r.click(tabOf(r, '새 실행'));
+    assert.equal(tabOf(r, '새 실행').getAttribute('aria-selected'), 'true');
+    assert.equal(panelOf(r, 'list'), null);
+    assert.equal(panelOf(r, 'new').hidden, false);
+    assert.equal(r.query('.runs-row'), null);
+    await r.type(r.query('.new-run textarea'), 'name: my-draft');
+
+    const before = loads();
+    await r.click(tabOf(r, '실행 목록'));
+    await r.waitFor(() => r.query('.runs-row'));
+    assert.ok(loads() > before, 'fresh rows');
+    assert.equal(panelOf(r, 'new').hidden, true);
+
+    await r.click(tabOf(r, '새 실행'));
+    assert.equal(r.query('.new-run textarea').value, 'name: my-draft');
+    assertNoErrors(r);
   } finally {
     await r.unmount();
   }

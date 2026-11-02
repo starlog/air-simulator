@@ -6,12 +6,11 @@
 .runs-page .runs-grid-head { font-weight: 600; color: var(--fg-muted); border-bottom: 1px solid var(--border); background: var(--surface); }
 .runs-page .runs-row { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .runs-page .runs-row:hover { background: var(--surface); }
-.runs-page .runs-scroll { overflow: auto; max-height: 420px; border: 1px solid var(--border); border-radius: var(--radius); }
+.runs-page .runs-scroll { overflow: auto; max-height: max(420px, calc(100vh - 170px)); border: 1px solid var(--border); border-radius: var(--radius); }
 .runs-page .runs-inner { position: relative; min-width: 1200px; }
 .runs-page .cell-targets { min-width: 0; line-height: 19px; }
 .runs-page .cell-targets > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-page .cell-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.runs-page .new-run { margin-top: 24px; }
 .runs-page .editor { display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
 .runs-page .editor .gutter {
   font-family: var(--mono); font-size: 13px; line-height: 1.5; padding: 8px 8px; text-align: right;

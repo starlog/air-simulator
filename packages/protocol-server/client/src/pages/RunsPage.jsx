@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { addMessages, t, useLang } from '../i18n.js';
 import { getJSON, postJSON, del, openStream } from '../api.js';
-import { Pill, EmptyState, ErrorBanner, Toolbar } from '../components/ui.jsx';
+import { Pill, EmptyState, ErrorBanner, Tabs, Toolbar } from '../components/ui.jsx';
 import { RunConfigHelp } from '../components/RunConfigHelp.jsx';
 import './runs.css';
 
@@ -304,7 +304,6 @@ function RunList() {
   return (
     <div>
       <Toolbar>
-        <h1 className="page-title">{t('runs.title')}</h1>
         <div role="group" style={{ display: 'inline-flex', gap: 4 }}>
           <button type="button" className={`btn btn-sm${filter === 'me' ? ' btn-primary' : ''}`} aria-pressed={filter === 'me'} onClick={() => chooseFilter('me')}>{t('runs.mine')}</button>
           <button type="button" className={`btn btn-sm${filter === 'all' ? ' btn-primary' : ''}`} aria-pressed={filter === 'all'} onClick={() => chooseFilter('all')}>{t('runs.all')}</button>
@@ -465,7 +464,6 @@ function NewRun() {
   return (
     <div className="new-run">
       <div className="new-run-head">
-        <h2>{t('runs.new')}</h2>
         <button type="button" className="btn btn-sm" data-testid="run-config-help-open" onClick={() => setHelpOpen(true)}>{t('runs.help')}</button>
       </div>
       <div className="muted">{t('runs.hint')}</div>
@@ -518,10 +516,17 @@ function NewRun() {
 
 export default function RunsPage() {
   useLang();
+  const [tab, setTab] = useState('list');
   return (
     <section className="page runs-page">
-      <RunList />
-      <NewRun />
+      <Tabs
+        tabs={[{ id: 'list', label: t('runs.title') }, { id: 'new', label: t('runs.new') }]}
+        active={tab}
+        onChange={setTab}
+      />
+      {tab === 'list' && <div role="tabpanel" data-tab="list"><RunList /></div>}
+      {/* Stays mounted: the text in the editor survives a look at the list. */}
+      <div role="tabpanel" data-tab="new" hidden={tab !== 'new'}><NewRun /></div>
     </section>
   );
 }
