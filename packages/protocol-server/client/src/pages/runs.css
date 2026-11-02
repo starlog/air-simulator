@@ -11,13 +11,14 @@
 .runs-page .cell-targets { min-width: 0; line-height: 19px; }
 .runs-page .cell-targets > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-page .cell-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.runs-page .editor { display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
+/* A fixed height: without it the line numbers would grow the box with the text. Long text scrolls inside, the box can be dragged taller. */
+.runs-page .editor { display: flex; height: 690px; min-height: 180px; resize: vertical; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
 .runs-page .editor .gutter {
-  font-family: var(--mono); font-size: 13px; line-height: 1.5; padding: 8px 8px; text-align: right;
+  font-family: var(--mono); font-size: 13px; line-height: 1.5; padding: 8px 8px 32px; text-align: right;
   color: var(--fg-muted); background: var(--surface); user-select: none; overflow: hidden; white-space: pre; border-right: 1px solid var(--border);
 }
 .runs-page .editor textarea {
-  flex: 1; border: 0; outline: 0; resize: vertical; min-height: 360px; padding: 8px; background: var(--bg); color: var(--fg);
+  flex: 1; min-width: 0; border: 0; outline: 0; resize: none; padding: 8px; background: var(--bg); color: var(--fg);
   font-family: var(--mono); font-size: 13px; line-height: 1.5; white-space: pre; overflow: auto; tab-size: 2;
 }
 .runs-page .plan-svc { margin-top: 12px; }
@@ -25,4 +26,4 @@
 .runs-page .warn-list { color: var(--warn); margin: 6px 0; padding-left: 20px; }
 .runs-page .ok-note { color: var(--ok); margin: 6px 0; }
 .runs-page .err-path { font-family: var(--mono); color: var(--fg-muted); }
-@media (max-width: 700px) { .runs-page .editor textarea { min-height: 260px; } }
+@media (max-width: 700px) { .runs-page .editor { height: 340px; } }

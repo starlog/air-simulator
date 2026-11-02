@@ -285,3 +285,23 @@ test('tabs: the run list is the default, 새 실행 is the other tab, the editor
     await r.unmount();
   }
 });
+
+test('new run: the editor scrolls inside its box and the line numbers follow; the box has a fixed height', async () => {
+  const css = readFileSync(new URL('../../client/src/pages/runs.css', import.meta.url), 'utf8');
+  assert.match(css, /\.runs-page \.editor \{[^}]*height: 690px/);
+  const r = await renderRuns(listOf([]));
+  try {
+    await r.click(await r.waitFor(() => tabOf(r, '새 실행')));
+    const editor = r.query('.new-run textarea');
+    const gutter = r.query('.new-run .gutter');
+    assert.equal(gutter.textContent.split('\n').length, editor.value.split('\n').length);
+    await r.act(async () => {
+      editor.scrollTop = 120;
+      editor.dispatchEvent(new r.window.Event('scroll', { bubbles: true }));
+    });
+    assert.equal(gutter.scrollTop, 120);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
