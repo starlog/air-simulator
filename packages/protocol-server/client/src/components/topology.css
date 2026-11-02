@@ -175,3 +175,8 @@
 @media (max-width: 640px) {
   .topology-svg { font-size: 12px; }
 }
+
+/* Zoom buttons of both topology views: stay in reach while a large diagram scrolls by. */
+.topo-zoom { position: sticky; top: 4px; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 4px; width: fit-content; margin: 4px 0 4px auto; padding: 2px; background: var(--bg); border-radius: 6px; }
+.topo-zoom-value { min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.topology-scroll { overflow-x: auto; max-width: 100%; }

@@ -32,6 +32,7 @@ import { getLanguage } from '../i18n.js';
 import ServicePage from '../pages/ServicePage.jsx';
 import LogsPage from '../pages/LogsPage.jsx';
 import { ProtoLegend, ProtoPill } from './Topology.jsx';
+import { useZoom, ZoomControls } from './TopologyZoom.jsx';
 import { KIND_IDS, PILL_H, kindOfService, pillWidth, protocolHref, protocolLegend, protocolText, protocolsOfService } from './protocolStyle.js';
 import './container-topology.css';
 
@@ -2168,6 +2169,7 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
   const T = L[lang] || L.ko;
   const [showCtl, setShowCtl] = useState(false);
   const [showProtos, setShowProtos] = useState(false);
+  const { zoom, scrollRef, controls: zoomControls } = useZoom();
   const [focusKind, setFocusKind] = useState(null);
   // Service box / card under the pointer and with the keyboard focus: its links are highlighted.
   const [hoverNode, setHoverNode] = useState(null);
@@ -2387,14 +2389,17 @@ export function ContainerTopology({ runId, run, peers, layout, statusOverrides, 
         {model.simNet ? netButton('sim', netText('sim', model.simNet), T.netTitle(model.simNet.name)) : null}
         {svcCount ? netButton('svc', T.netSvc(svcCount), T.svcNetsTitle) : null}
       </div>
-      <div className="ctopo-scroll" data-testid="ctopo-scroll" style={{ overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%' }}>
-        {/* No viewBox: user units are pixels (text never shrinks); wider than its box, the diagram scrolls inside it. */}
+      <ZoomControls controls={zoomControls} />
+      <div className="ctopo-scroll" data-testid="ctopo-scroll" ref={scrollRef} style={{ overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%' }}>
+        {/* User units are pixels at 1:1 and the view zooms them; wider than its box, the diagram scrolls inside it. */}
         <svg
           className="ctopo-svg"
-          width={geo.width}
-          height={geo.height}
-          style={{ width: geo.width, minWidth: geo.width, maxWidth: 'none' }}
+          viewBox={`0 0 ${geo.width} ${geo.height}`}
+          width={geo.width * zoom}
+          height={geo.height * zoom}
+          style={{ width: geo.width * zoom, minWidth: geo.width * zoom, maxWidth: 'none' }}
           data-width={geo.width}
+          data-zoom={zoom}
           role="group"
           onMouseOver={onMouseOver}
           onMouseLeave={() => {

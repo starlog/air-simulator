@@ -993,3 +993,68 @@ test('arrows: every line arrives level with some of it showing before the arrowh
     }
   }
 });
+
+
+const zoomBtn = (r, which) => r.query(`[data-testid="topo-zoom-${which}"]`);
+const zoomValue = (r) => r.textOf(r.query('[data-testid="topo-zoom-value"]'));
+
+test('zoom: starts at 100%; in, out and 1:1 scale the diagram, its coordinates and clicks stay', async () => {
+  const s = recorded();
+  const r = await render(s);
+  try {
+    const svg = r.query('.ctopo-svg');
+    const w = Number(svg.getAttribute('data-width'));
+    const h = Number(svg.getAttribute('height'));
+    assert.equal(zoomValue(r), '100%');
+    assert.equal(zoomBtn(r, 'actual').getAttribute('aria-pressed'), 'true');
+    assert.equal(svg.getAttribute('viewBox'), `0 0 ${w} ${h}`);
+    const before = JSON.stringify(positions(r).constructor === Object ? Object.entries(positions(r)).filter(([k]) => k !== 'size') : []);
+
+    await r.click(zoomBtn(r, 'in'));
+    assert.equal(zoomValue(r), '110%');
+    assert.equal(Number(svg.getAttribute('width')), w * 1.1);
+    assert.equal(Number(svg.getAttribute('height')), h * 1.1);
+    assert.equal(parseFloat(svg.style.minWidth), w * 1.1);
+    assert.equal(svg.getAttribute('viewBox'), `0 0 ${w} ${h}`, 'the drawing is the same, only its scale changes');
+    assert.equal(zoomBtn(r, 'actual').getAttribute('aria-pressed'), 'false');
+    assert.equal(JSON.stringify(Object.entries(positions(r)).filter(([k]) => k !== 'size')), before, 'cards keep their coordinates');
+
+    await r.click(zoomBtn(r, 'actual'));
+    assert.equal(zoomValue(r), '100%');
+    assert.equal(Number(svg.getAttribute('width')), w);
+
+    await r.click(zoomBtn(r, 'out'));
+    assert.equal(zoomValue(r), '90%');
+    assert.equal(Number(svg.getAttribute('width')), w * 0.9);
+
+    // Still works: an element opens its dialog, at any zoom.
+    await r.act(async () => r.query('.ctopo-proxy').dispatchEvent(new r.window.MouseEvent('click', { bubbles: true })));
+    assert.ok(r.query('[data-testid="ctopo-dialog"]'));
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('zoom: the buttons stop at both ends and every step is on the way', async () => {
+  const r = await render(recorded());
+  try {
+    const seen = [];
+    while (!zoomBtn(r, 'in').disabled) {
+      await r.click(zoomBtn(r, 'in'));
+      seen.push(zoomValue(r));
+    }
+    assert.deepEqual(seen, ['110%', '125%', '150%', '175%', '200%', '250%', '300%']);
+    assert.equal(zoomBtn(r, 'out').disabled, false);
+    await r.click(zoomBtn(r, 'actual'));
+    const down = [];
+    while (!zoomBtn(r, 'out').disabled) {
+      await r.click(zoomBtn(r, 'out'));
+      down.push(zoomValue(r));
+    }
+    assert.deepEqual(down, ['90%', '75%', '67%', '50%', '33%', '25%']);
+    assert.equal(zoomBtn(r, 'in').disabled, false);
+  } finally {
+    await r.unmount();
+  }
+});

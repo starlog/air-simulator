@@ -2,7 +2,7 @@
 // one compound cluster per layout group, observed edges from the peers metrics and expected edges
 // (consumes) from the layout; expected edges that were not observed are dashed. A link's colour is the protocol kind
 // of its callee (protocolStyle.js), its pill shows the kind's tag, the call count and the error rate.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { graphlib, layout as dagreLayout } from '@dagrejs/dagre';
 import { getLanguage } from '../i18n.js';
 import {
@@ -16,6 +16,7 @@ import {
   protocolText,
   protocolsOfService,
 } from './protocolStyle.js';
+import { useZoom, ZoomControls } from './TopologyZoom.jsx';
 import './topology.css';
 
 const L = {
@@ -256,6 +257,13 @@ export function Topology({ runId, run, layout, peers }) {
     return protocolLegend(run, layout, lang).filter((x) => drawn.has(x.kind));
   }, [run, layout, lang, model.edges]);
 
+  // Fits its box until a zoom button is used; while it fits, zooming goes on from the size it is drawn at.
+  const svgRef = useRef(null);
+  const { zoom, scrollRef, controls: zoomControls } = useZoom(null, () => {
+    const box = svgRef.current?.getBoundingClientRect();
+    return box && model.lay ? Math.min(box.width / model.lay.width, box.height / model.lay.height) : 1;
+  });
+
   if (!model.lay) {
     return (
       <div className="topology topology-empty" data-testid="topology">
@@ -274,11 +282,16 @@ export function Topology({ runId, run, layout, peers }) {
 
   return (
     <figure className="topology" data-testid="topology" aria-label={T.title}>
+      <ZoomControls controls={zoomControls} />
+      <div className="topology-scroll" ref={scrollRef} data-testid="topology-scroll">
       <svg
+        ref={svgRef}
         className="topology-svg"
         viewBox={`0 0 ${lay.width} ${lay.height}`}
         preserveAspectRatio="xMidYMin meet"
-        style={{ aspectRatio: `${lay.width} / ${lay.height}`, maxHeight: Math.max(240, Math.min(lay.height, 900)) }}
+        style={zoom === null
+          ? { aspectRatio: `${lay.width} / ${lay.height}`, maxHeight: Math.max(240, Math.min(lay.height, 900)) }
+          : { width: lay.width * zoom, height: lay.height * zoom, maxWidth: 'none', margin: '0 auto' }}
         role="group"
       >
         <defs>
@@ -369,6 +382,7 @@ export function Topology({ runId, run, layout, peers }) {
           </g>
         ))}
       </svg>
+      </div>
       <figcaption className="topology-legend">
         <ProtoLegend entries={legend} focus={focusKind} onFocus={setFocusKind} T={T} />
         <span className="lg lg-observed">{T.legendObserved}</span>

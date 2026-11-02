@@ -834,3 +834,34 @@ test('dashboard: the service view gets the run, the container view its legend', 
     await r.unmount();
   }
 });
+
+
+test('service view zoom: fits its box first, 1:1 is one user unit per pixel, in and out go on from there', async () => {
+  const s = recorded();
+  const r = await serviceView(s);
+  try {
+    const value = () => r.textOf(r.query('[data-testid="topo-zoom-value"]'));
+    const svg = r.query('.topology-svg');
+    assert.equal(value(), '맞춤');
+    assert.ok(svg.style.aspectRatio, 'fits');
+    assert.equal(svg.style.width, '');
+    const [, , w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
+
+    await r.click(r.query('[data-testid="topo-zoom-actual"]'));
+    assert.equal(value(), '100%');
+    assert.ok(Math.abs(parseFloat(svg.style.width) - w) < 0.01);
+    assert.equal(parseFloat(svg.style.height), h);
+    assert.equal(r.query('[data-testid="topo-zoom-actual"]').getAttribute('aria-pressed'), 'true');
+
+    await r.click(r.query('[data-testid="topo-zoom-in"]'));
+    assert.equal(value(), '110%');
+    assert.ok(Math.abs(parseFloat(svg.style.width) - w * 1.1) < 0.01);
+    await r.click(r.query('[data-testid="topo-zoom-out"]'));
+    await r.click(r.query('[data-testid="topo-zoom-out"]'));
+    assert.equal(value(), '90%');
+    assert.ok(Math.abs(parseFloat(svg.style.width) - w * 0.9) < 0.01);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
