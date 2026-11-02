@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { HttpError } from '../errors.js';
 import { serviceTokenIdOf } from '../auth/service-tokens.js';
 import { createRunService } from '../runs/service.js';
+import { configToYaml } from '../runs/config-yaml.js';
 
 /** Default SIM_SERVICE_MAX_RUNS (defined by the run service). */
 export { DEFAULT_SERVICE_MAX_RUNS } from '../runs/service.js';
@@ -103,6 +104,13 @@ export function createRunsRouter(ctx) {
     const out = { ...rest, runId: run.runId ?? _id, services, expose: run.expose || [], owner: run.owner ?? null, expiresAt: run.expiresAt ?? null };
     if (out.config !== undefined) out.config = visibleConfig(req, run);
     res.json(await maskRun(req, out));
+  }));
+
+  router.get('/:runId/config-yaml', wrap(async (req, res) => {
+    const run = await ctx.controller.getRun(req.params.runId);
+    if (!run?.config) throw new HttpError(404, 'run-config-missing', `Run ${req.params.runId} has no stored config`);
+    const visible = await maskRun(req, { ...run, config: visibleConfig(req, run) });
+    res.json(configToYaml(visible.config));
   }));
 
   router.post('/:runId/stop', wrap(async (req, res) => {

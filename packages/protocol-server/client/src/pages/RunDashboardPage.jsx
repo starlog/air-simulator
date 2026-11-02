@@ -35,6 +35,7 @@ export const messages = {
     'dash.restart': '재시작',
     'dash.stop': 'Run 중지',
     'dash.rerun': '다시 실행',
+    'dash.loadConfig': '설정 불러오기',
     'dash.stopConfirm': '이 Run을 중지할까요?',
     'dash.gap': '시뮬레이션 {simulate} / 거부 {reject} (전체 {total})',
     'dash.gapShort': '{simulate}/{reject}/{total}',
@@ -129,6 +130,7 @@ export const messages = {
     'dash.restart': 'Restart',
     'dash.stop': 'Stop run',
     'dash.rerun': 'Run again',
+    'dash.loadConfig': 'Load config',
     'dash.stopConfirm': 'Stop this run?',
     'dash.gap': 'simulate {simulate} / reject {reject} of {total}',
     'dash.gapShort': '{simulate}/{reject}/{total}',
@@ -1379,6 +1381,7 @@ export default function RunDashboardPage({ runId, me }) {
         {!finished && <span className={`badge${live ? '' : ' badge-warn'}`}>{live ? t('dash.live') : t('dash.offline')}</span>}
         <span className="spacer" />
         <a className="btn btn-sm" href={`#/runs/${enc(runId)}/logs`}>{t('dash.logs')}</a>
+        <a className="btn btn-sm" href={`#/runs?from=${enc(runId)}`}>{t('dash.loadConfig')}</a>
         {run && layout && canControl && !editDraft && (
           <button type="button" className="btn btn-sm" onClick={startEdit}>{t('dash.layout.edit')}</button>
         )}

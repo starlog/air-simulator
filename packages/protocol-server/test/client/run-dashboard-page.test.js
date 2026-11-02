@@ -181,3 +181,17 @@ test('RunDashboardPage: no "다시 실행" while the run is active, or for a vie
     await other.unmount();
   }
 });
+
+test('RunDashboardPage: "설정 불러오기" links to the New Run tab with this run, for a running and a stopped run', async () => {
+  const stopped = clone(run);
+  stopped.body.status = 'stopped';
+  for (const source of [run, stopped]) {
+    const r = await renderPage('pages/RunDashboardPage.jsx', { hash: `#/runs/${RUN_ID}`, props: { runId: RUN_ID, me: owner }, fetch: fixtures(() => source) });
+    try {
+      const link = await r.waitFor(() => r.queryAll('a').find((a) => a.textContent === '설정 불러오기') || null);
+      assert.equal(link.getAttribute('href'), `#/runs?from=${encodeURIComponent(RUN_ID)}`);
+    } finally {
+      await r.unmount();
+    }
+  }
+});

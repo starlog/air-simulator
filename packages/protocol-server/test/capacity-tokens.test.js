@@ -493,3 +493,34 @@ test('POST /runs/:id/rerun: a new run from the stored config of a finished run; 
   assert.equal(res.status, 409);
   assert.equal(res.body.code, 'run-archived');
 });
+
+test('GET /runs/:id/config-yaml: the config as YAML that validates; files are hidden from someone who cannot control the run; 404', async () => {
+  docker.memTotal = 64 * 1024 * MiB;
+  const created = await call(dev, 'POST', '/api/sim/runs', {
+    config: { ...goodConfig, services: [{ ...goodConfig.services[0], files: [{ path: '/etc/app.conf', content: 'private' }], startupTimeout: '3m' }] },
+    overlay: { images: {}, virtual: [], only: null, declare: [] },
+  });
+  assert.equal(created.status, 202, JSON.stringify(created.body));
+  const id = created.body.runId;
+
+  const mine = await call(dev, 'GET', `/api/sim/runs/${id}/config-yaml`);
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  assert.equal(mine.body.compact, true);
+  assert.equal(mine.body.masked, false);
+  assert.match(mine.body.yaml, /startupTimeout: 3m/);
+  assert.match(mine.body.yaml, /content: private/);
+  assert.doesNotMatch(mine.body.yaml, /overlay|pidsLimit/);
+  const check = await call(dev, 'POST', '/api/sim/configs/validate', { config: mine.body.yaml });
+  assert.equal(check.body.ok, true, JSON.stringify(check.body.errors));
+
+  const other = await call(eve, 'GET', `/api/sim/runs/${id}/config-yaml`);
+  assert.equal(other.status, 200);
+  assert.equal(other.body.masked, true);
+  assert.doesNotMatch(other.body.yaml, /private/);
+
+  assert.equal((await call(dev, 'GET', '/api/sim/runs/r-none/config-yaml')).status, 404);
+  await store.runs.create({ _id: 'r-noconf', status: 'stopped', owner: { id: dev.id } });
+  const none = await call(dev, 'GET', '/api/sim/runs/r-noconf/config-yaml');
+  assert.equal(none.status, 404);
+  assert.equal(none.body.code, 'run-config-missing');
+});

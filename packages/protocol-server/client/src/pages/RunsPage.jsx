@@ -13,7 +13,7 @@ export const messages = {
     'runs.col.errorRate': '오류율', 'runs.col.cleanup': '정리 결과', 'runs.col.actions': '작업',
     'runs.open': '열기', 'runs.stop': '중지', 'runs.delete': '삭제', 'runs.rerun': '다시 실행', 'runs.confirmDelete': '삭제할까요?',
     'runs.yes': '예', 'runs.no': '아니오', 'runs.refresh': '새로고침',
-    'runs.new': '새 실행', 'runs.validate': '검증', 'runs.preview': '계획 미리보기', 'runs.start': '시작', 'runs.clear': '지우기', 'runs.help': '작성 방법',
+    'runs.new': '새 실행', 'runs.validate': '검증', 'runs.preview': '계획 미리보기', 'runs.start': '시작', 'runs.clear': '지우기', 'runs.load': '설정 불러오기', 'runs.loaded': '{id}의 설정을 불러왔습니다. 주석과 기본값과 같은 항목은 빠져 있습니다.', 'runs.revert': '이전 내용으로 되돌리기', 'runs.loadedMasked': '가려진 값이 있습니다(비밀값 ****, 파일 내용). 실제 값으로 바꾼 뒤 시작하세요.', 'runs.help': '작성 방법',
     'runs.valid': '구성이 유효합니다.', 'runs.invalid': '구성에 오류가 있습니다.',
     'runs.warnings': '경고', 'runs.noWarnings': '경고 없음', 'runs.plan': '계획',
     'runs.op.key': '오퍼레이션', 'runs.op.class': '분류', 'runs.op.decision': '결정', 'runs.op.by': '결정 근거',
@@ -28,7 +28,7 @@ export const messages = {
     'runs.col.errorRate': 'Error rate', 'runs.col.cleanup': 'Cleanup', 'runs.col.actions': 'Actions',
     'runs.open': 'Open', 'runs.stop': 'Stop', 'runs.delete': 'Delete', 'runs.rerun': 'Run again', 'runs.confirmDelete': 'Delete?',
     'runs.yes': 'Yes', 'runs.no': 'No', 'runs.refresh': 'Refresh',
-    'runs.new': 'New Run', 'runs.validate': 'Validate', 'runs.preview': 'Preview plan', 'runs.start': 'Start', 'runs.clear': 'Clear', 'runs.help': 'How to write this',
+    'runs.new': 'New Run', 'runs.validate': 'Validate', 'runs.preview': 'Preview plan', 'runs.start': 'Start', 'runs.clear': 'Clear', 'runs.load': 'Load config', 'runs.loaded': 'Loaded the config of {id}. Comments and values equal to the defaults are left out.', 'runs.revert': 'Back to the previous text', 'runs.loadedMasked': 'Some values are hidden (secrets as ****, file contents). Replace them before you start.', 'runs.help': 'How to write this',
     'runs.valid': 'The configuration is valid.', 'runs.invalid': 'The configuration has errors.',
     'runs.warnings': 'Warnings', 'runs.noWarnings': 'No warnings', 'runs.plan': 'Plan',
     'runs.op.key': 'Operation', 'runs.op.class': 'Classification', 'runs.op.decision': 'Decision', 'runs.op.by': 'Decided by',
@@ -117,8 +117,8 @@ function fmtTime(v) {
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
 }
 
-const GRID = 'minmax(140px, 2fr) 90px minmax(120px, 1.2fr) 110px 150px 150px 70px 210px 70px 80px 110px 230px';
-const GRID_STYLE = { gridTemplateColumns: GRID, minWidth: 1500 };
+const GRID = 'minmax(140px, 2fr) 90px minmax(120px, 1.2fr) 110px 150px 150px 70px 210px 70px 80px 110px 310px';
+const GRID_STYLE = { gridTemplateColumns: GRID, minWidth: 1580 };
 const FILTER_KEY = 'airsim.runs.owner';
 
 function loadFilter() {
@@ -208,6 +208,7 @@ function RunRow({ run, style, onStop, onDelete, onRerun, busy, canControl }) {
         {canStop && (
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onStop(id)}>{t('runs.stop')}</button>
         )}
+        {!confirm && <a className="btn btn-sm" href={`#/runs?from=${encodeURIComponent(id)}`}>{t('runs.load')}</a>}
         {canRerun && !confirm && (
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onRerun(id)}>{t('runs.rerun')}</button>
         )}
@@ -407,7 +408,7 @@ function PlanView({ plan }) {
   );
 }
 
-function NewRun() {
+function NewRun({ loadFrom }) {
   useLang();
   const [yaml, setYaml] = useState(EXAMPLE_YAML);
   const [busy, setBusy] = useState(null);
@@ -418,6 +419,30 @@ function NewRun() {
   const editorRef = useRef(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const [loaded, setLoaded] = useState(null); // { id, masked, previous }
+  const currentText = useRef(yaml);
+  currentText.current = yaml;
+
+  // A run asked for from the list or the dashboard: its config replaces the text, which stays one click away.
+  useEffect(() => {
+    if (!loadFrom) return undefined;
+    let alive = true;
+    setBusy('load');
+    setError(null);
+    getJSON(`/runs/${encodeURIComponent(loadFrom.id)}/config-yaml`)
+      .then((res) => {
+        if (!alive) return;
+        setLoaded({ id: loadFrom.id, masked: res.masked === true, previous: currentText.current });
+        setYaml(res.yaml);
+        setValid(null);
+        setPlan(null);
+        if (editorRef.current) editorRef.current.scrollTop = 0;
+        if (gutterRef.current) gutterRef.current.scrollTop = 0;
+      })
+      .catch((e) => { if (alive) setError(e); })
+      .finally(() => { if (alive) setBusy(null); });
+    return () => { alive = false; };
+  }, [loadFrom]);
 
   const lineNumbers = useMemo(() => {
     const n = yaml.split('\n').length;
@@ -452,6 +477,7 @@ function NewRun() {
 
   const replaceText = (text) => {
     setYaml(text);
+    setLoaded(null);
     setValid(null);
     setError(null);
     setPlan(null);
@@ -478,6 +504,13 @@ function NewRun() {
           onScroll={(e) => { if (gutterRef.current) gutterRef.current.scrollTop = e.target.scrollTop; }}
         />
       </div>
+      {loaded && (
+        <div className="load-note" data-testid="load-note">
+          <span>{t('runs.loaded', { id: loaded.id })}</span>
+          {loaded.masked && <span className="load-warn" data-testid="load-masked">{t('runs.loadedMasked')}</span>}
+          <button type="button" className="btn btn-sm" onClick={() => replaceText(loaded.previous)}>{t('runs.revert')}</button>
+        </div>
+      )}
       <Toolbar>
         <button type="button" className="btn" disabled={!!busy} onClick={onValidate}>{t('runs.validate')}</button>
         <button type="button" className="btn" disabled={!!busy} onClick={onPreview}>{t('runs.preview')}</button>
@@ -517,6 +550,21 @@ function NewRun() {
 export default function RunsPage() {
   useLang();
   const [tab, setTab] = useState('list');
+  const [loadFrom, setLoadFrom] = useState(null);
+
+  // #/runs?from=<runId>: open the New Run tab with the config of that run. The request leaves the address once taken.
+  useEffect(() => {
+    const take = () => {
+      const m = /[?&]from=([^&]+)/.exec(window.location.hash);
+      if (!m) return;
+      setTab('new');
+      setLoadFrom({ id: decodeURIComponent(m[1]) });
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/runs`);
+    };
+    take();
+    window.addEventListener('hashchange', take);
+    return () => window.removeEventListener('hashchange', take);
+  }, []);
   return (
     <section className="page runs-page">
       <Tabs
@@ -526,7 +574,7 @@ export default function RunsPage() {
       />
       {tab === 'list' && <div role="tabpanel" data-tab="list"><RunList /></div>}
       {/* Stays mounted: the text in the editor survives a look at the list. */}
-      <div role="tabpanel" data-tab="new" hidden={tab !== 'new'}><NewRun /></div>
+      <div role="tabpanel" data-tab="new" hidden={tab !== 'new'}><NewRun loadFrom={loadFrom} /></div>
     </section>
   );
 }

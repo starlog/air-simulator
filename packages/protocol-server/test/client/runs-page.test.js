@@ -305,3 +305,92 @@ test('new run: the editor scrolls inside its box and the line numbers follow; th
     await r.unmount();
   }
 });
+
+// ---- Load the config of a run ----
+
+const LOADED_YAML = 'apiVersion: airsim/v1\nname: loaded-run\n';
+
+function renderLoad(answer, extra = {}) {
+  return renderPage('pages/RunsPage.jsx', {
+    hash: '#/runs?from=r-0',
+    strict: false,
+    fetch: fixtureFetch({
+      'GET /api/sim/me': me,
+      'GET /api/sim/runs?*': listOf([['Order API@1.1.0']]),
+      'GET /api/sim/runs': listOf([['Order API@1.1.0']]),
+      'GET /api/sim/runs/r-0/config-yaml': answer,
+      ...extra,
+    }),
+  });
+}
+
+test('load config: every row links to it; the address opens 새 실행 with the YAML, leaves the address, and the old text can come back', async () => {
+  const list = await renderRuns(listOf([['Order API@1.1.0'], ['Order API@1.1.0']]));
+  try {
+    const rows = await list.waitFor(() => { const x = list.queryAll('.runs-row'); return x.length === 2 ? x : null; });
+    const links = rows.map((row) => [...row.querySelectorAll('a')].find((a) => a.textContent === '설정 불러오기'));
+    assert.deepEqual(links.map((a) => a.getAttribute('href')), ['#/runs?from=r-0', '#/runs?from=r-1']);
+  } finally {
+    await list.unmount();
+  }
+
+  const r = await renderLoad({ yaml: LOADED_YAML, compact: true, masked: false });
+  try {
+    await r.waitFor(() => r.query('[data-testid="load-note"]'));
+    assert.equal(tabOf(r, '새 실행').getAttribute('aria-selected'), 'true');
+    assert.equal(panelOf(r, 'new').hidden, false);
+    const editor = r.query('.new-run textarea');
+    assert.equal(editor.value, LOADED_YAML);
+    assert.equal(r.query('.new-run .gutter').textContent, '1\n2\n3');
+    assert.ok(r.textOf(r.query('[data-testid="load-note"]')).includes('r-0'));
+    assert.equal(r.query('[data-testid="load-masked"]'), null);
+    assert.equal(r.window.location.hash, '#/runs', 'a reload does not load it again');
+
+    // The text before it is one click away, and it can be edited like any text.
+    await r.type(editor, 'name: edited');
+    assert.equal(editor.value, 'name: edited');
+    assert.ok(r.query('[data-testid="load-note"]'));
+    await r.click(r.byText('이전 내용으로 되돌리기', 'button'));
+    assert.match(editor.value, /Golden example/);
+    assert.equal(r.query('[data-testid="load-note"]'), null);
+    assertNoErrors(r);
+  } finally {
+    await r.unmount();
+  }
+});
+
+test('load config: from the list without a reload; hidden values get a warning; a failure shows in the tab and keeps the text', async () => {
+  const r = await renderPage('pages/RunsPage.jsx', {
+    fetch: fixtureFetch({
+      'GET /api/sim/me': me,
+      'GET /api/sim/runs?*': listOf([['Order API@1.1.0']]),
+      'GET /api/sim/runs': listOf([['Order API@1.1.0']]),
+      'GET /api/sim/runs/r-0/config-yaml': { yaml: LOADED_YAML, compact: true, masked: true },
+    }),
+  });
+  try {
+    await r.waitFor(() => r.query('.runs-row'));
+    await r.act(async () => {
+      r.window.location.hash = '#/runs?from=r-0';
+      r.window.dispatchEvent(new r.window.Event('hashchange'));
+    });
+    await r.waitFor(() => r.query('[data-testid="load-masked"]'));
+    assert.equal(tabOf(r, '새 실행').getAttribute('aria-selected'), 'true');
+    assert.ok(r.textOf(r.query('[data-testid="load-masked"]')).includes('****'));
+    assert.equal(r.query('.new-run textarea').value, LOADED_YAML);
+    await r.click(r.byText('지우기', 'button'));
+    assert.equal(r.query('[data-testid="load-note"]'), null);
+  } finally {
+    await r.unmount();
+  }
+
+  const failed = await renderLoad({ status: 404, body: { error: 'Run r-0 has no stored config', code: 'run-config-missing' } });
+  try {
+    await failed.waitFor(() => failed.query('.new-run [role="alert"]'));
+    assert.ok(failed.text().includes('has no stored config'));
+    assert.match(failed.query('.new-run textarea').value, /Golden example/);
+    assert.equal(failed.query('[data-testid="load-note"]'), null);
+  } finally {
+    await failed.unmount();
+  }
+});
